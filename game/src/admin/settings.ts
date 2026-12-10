@@ -7,6 +7,8 @@ export interface AdminSettings {
   hands: { c: number; fs: number; wt: number; t: number; i: number; wf: number; wd: number };
   /** The hand that holds someone's hand (Arjun walking Dadi across): curl, thumb, spread, wrist turn. */
   grip: { c: number; t: number; fs: number; wt: number };
+  /** The hand on a run: a loose fist (curl, thumb, spread, wrist bend, turn). */
+  run: { c: number; t: number; fs: number; wf: number; wt: number };
   /** Arjun's skin shift on his baked texture: tone -1 lighter .. +1 darker, warm -1 cooler .. +1 warmer. */
   skin: { tone: number; warm: number };
   /** Background music loudness (1 = as shipped). */
@@ -21,6 +23,7 @@ export interface AdminSettings {
 export const BUILT_IN: AdminSettings = {
   hands: { c: -0.05, fs: -0.98, wt: -0.47, t: 0.3, i: 0, wf: 0.08, wd: -0.45 },
   grip: { c: 0.62, t: 0.55, fs: -0.98, wt: -0.4 },
+  run: { c: 0.74, t: 0.58, fs: -0.98, wf: 0.15, wt: -0.32 },
   skin: { tone: 0, warm: 0 },
   music: 1,
   musicOff: [],
@@ -44,6 +47,7 @@ export function adminSettings(): AdminSettings {
   return {
     hands: { ...BUILT_IN.hands, ...s.hands },
     grip: { ...BUILT_IN.grip, ...s.grip },
+    run: { ...BUILT_IN.run, ...s.run },
     skin: { ...BUILT_IN.skin, ...s.skin },
     music: typeof s.music === "number" ? s.music : BUILT_IN.music,
     musicOff: Array.isArray(s.musicOff) ? s.musicOff : [],

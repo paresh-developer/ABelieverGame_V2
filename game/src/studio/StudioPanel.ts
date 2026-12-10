@@ -1,4 +1,4 @@
-import { HOLD_HAND, JOINT_KEYS, type Joints, REST_HAND } from "../npc/PersonModel";
+import { HOLD_HAND, JOINT_KEYS, type Joints, REST_HAND, RUN_HAND } from "../npc/PersonModel";
 import type { FacePose } from "../npc/SkinnedBody";
 import { adminSettings, BUILT_IN, saveAdminSettings } from "../admin/settings";
 import { ANIMS, LIGHTS, Studio, VIEWS } from "./Studio";
@@ -44,6 +44,10 @@ const HAND: [keyof typeof REST_HAND, string, number, number][] = [
 ];
 const GRIP: [keyof typeof HOLD_HAND, string, number, number][] = [
   ["c", "Grip: finger curl", -0.3, 1.2], ["t", "Grip: thumb curl", 0, 1], ["fs", "Grip: finger spread", -1, 1], ["wt", "Grip: rotate hand", -2, 2],
+];
+const RUN: [keyof typeof RUN_HAND, string, number, number][] = [
+  ["c", "Run: finger curl (open → fist)", -0.3, 1.05], ["t", "Run: thumb curl", 0, 1], ["fs", "Run: finger spread", -1, 1],
+  ["wf", "Run: wrist bend", -0.6, 0.8], ["wt", "Run: rotate hand", -2, 2],
 ];
 const FACE: [string, string, number, number][] = [
   ["smile", "Smile (frown → smile)", -1, 1], ["brow", "Brows (down → raised)", -1, 1],
@@ -292,19 +296,25 @@ export class StudioPanel {
       });
     });
 
-    this.section("✋ Hands (everyone's)", false, () => {
-      this.root.appendChild(this.el("div", "opacity:.75;font-size:12px", "The relaxed hand every character uses, and the hand that holds someone's (try “Holding a hand” with the Right hand camera)."));
+    this.section("✋ Hands (everyone's)", true, () => {
+      this.root.appendChild(this.el("div", "opacity:.75;font-size:12px", "Three hands every character shares. Pick the matching animation and a hand camera to see each."));
+      this.cap("Relaxed hand (standing, walking, idle)");
       const sets = HAND.map(([k, label, lo, hi]) => this.slider(label, lo, hi, REST_HAND[k], (v) => (REST_HAND[k] = v)));
+      this.cap("Running hand (Run; blends in as a walk speeds up)");
+      const rsets = RUN.map(([k, label, lo, hi]) => this.slider(label, lo, hi, RUN_HAND[k], (v) => (RUN_HAND[k] = v)));
+      this.cap("Holding someone's hand (Holding a hand)");
       const gsets = GRIP.map(([k, label, lo, hi]) => this.slider(label, lo, hi, HOLD_HAND[k], (v) => (HOLD_HAND[k] = v)));
       const note = this.el("div", "font-size:12px;margin-top:6px;opacity:.85");
       this.button("💾 Save as game defaults", () => {
-        saveAdminSettings({ ...adminSettings(), hands: { ...REST_HAND }, grip: { ...HOLD_HAND } });
+        saveAdminSettings({ ...adminSettings(), hands: { ...REST_HAND }, grip: { ...HOLD_HAND }, run: { ...RUN_HAND } });
         note.textContent = "Saved. The game uses these hands from its next start.";
       });
       this.button("Built-in hands", () => {
         Object.assign(REST_HAND, BUILT_IN.hands);
         Object.assign(HOLD_HAND, BUILT_IN.grip);
+        Object.assign(RUN_HAND, BUILT_IN.run);
         HAND.forEach(([k], i) => sets[i](REST_HAND[k]));
+        RUN.forEach(([k], i) => rsets[i](RUN_HAND[k]));
         GRIP.forEach(([k], i) => gsets[i](HOLD_HAND[k]));
         note.textContent = "Back to the built-in hands (not saved yet).";
       });

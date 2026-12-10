@@ -28,6 +28,8 @@ export interface FaceShape {
 export const REST_HAND = adminSettings().hands; // the admin page (admin.html) can change it
 /** The hand that holds someone else's (Arjun's right round Dadi's), also set from the admin page. */
 export const HOLD_HAND = adminSettings().grip;
+/** The hand on a run (a loose fist), blended in as a walk turns into a run; the admin studio tunes it. */
+export const RUN_HAND = adminSettings().run;
 
 /** A skin tone anywhere between the lightest and the deepest Indian tones (t 0..1). */
 export function skinTone(t: number, warm = 0): string {
@@ -967,11 +969,13 @@ export class PersonModel {
       j.eR = (-0.2 - swing * 0.35 - Math.max(0, sw) * 0.4) * (1 - r) + r * (-1.4 - Math.max(0, -w) * 0.18);
       // hands: loose and soft on a walk (wrists trail the swing a little); a relaxed, unclenched
       // fist on a run with the thumb resting on the index finger
-      j.cL = j.cR = REST_HAND.c + r * (0.74 - REST_HAND.c);
-      j.tL = j.tR = 0.3 + r * 0.28;
-      j.wfL = 0.1 + walkL * 0.12 * (1 - r) + r * 0.05;
-      j.wfR = 0.1 + walkR * 0.12 * (1 - r) + r * 0.05;
-      j.wtL = j.wtR = REST_HAND.wt + r * 0.15; // palms toward the thighs (as standing); running: a little more, toward the body
+      const RH = RUN_HAND;
+      j.cL = j.cR = REST_HAND.c + r * (RH.c - REST_HAND.c);
+      j.tL = j.tR = 0.3 + r * (RH.t - 0.3);
+      j.fsL = j.fsR = REST_HAND.fs + r * (RH.fs - REST_HAND.fs);
+      j.wfL = (0.1 + walkL * 0.12) * (1 - r) + r * RH.wf;
+      j.wfR = (0.1 + walkR * 0.12) * (1 - r) + r * RH.wf;
+      j.wtL = j.wtR = REST_HAND.wt + r * (RH.wt - REST_HAND.wt); // palms toward the thighs (as standing); running: a little more, toward the body
       // toes bend at the ball of the foot as the heel lifts to push off (stance, leg behind)
       const toe = (phase: number) => (Math.cos(phase) > 0 && Math.sin(phase) > 0 ? Math.min(0.75, (0.7 + r * 0.4) * Math.sin(phase) ** 2) : 0);
       j.toeL = toe(ph);
