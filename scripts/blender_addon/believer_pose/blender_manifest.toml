@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "believer_pose"
-version = "1.0.0"
+version = "1.1.0"
 name = "Believer pose sliders"
 tagline = "Sliders for every bone of the Believer game rig"
 maintainer = "A Believer project"

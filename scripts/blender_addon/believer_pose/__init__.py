@@ -3,14 +3,17 @@ Believer pose sliders: a sidebar tab (N panel -> "Believer") for the game rig (t
 game-engine skeleton every character in A Believer shares: Root, pelvis, spine_01..03, neck_01, head,
 clavicle/upperarm/lowerarm/hand, five fingers of three bones, thigh/calf/foot/ball, _l and _r).
 
-Two kinds of slider, both reading the pose as it is now (they follow the timeline) and writing it back:
+Three kinds of slider, all reading the pose as it is now (they follow the timeline) and writing it back:
 
-* Quick controls: one slider moves the joints a movement needs, with 0 = the rest pose
-  (fingers straight) and 1 = the whole movement (a fist, the elbow fully bent, the head turned
-  to the left). Two-way ones run -1..1. Which way each bone has to turn is worked out from the
-  skeleton itself when it is first used, so it fits every character.
-* Every bone: rotation, location and scale on X, Y and Z for the bone picked in the viewport or
-  from the lists by body part.
+* Every bone, by name: each bone's natural movements as named sliders with what the two ends look
+  like beside them ("open | Curl | closed", "back | Bend | forward"). 0 is the rest pose; one-way
+  sliders run 0..1, two-way ones -1..1. Pick a body part to see all its bones, or click a bone in
+  the viewport (Selected bone).
+* Quick controls: one slider moves the joints a movement needs (a fist, a nod, bending forward).
+* Raw numbers: rotation, location and scale on X, Y and Z of the selected bone (closed by default).
+
+Which way each bone has to turn is worked out from the skeleton itself when first used, so it fits
+every character; the elbow, knee, finger and thumb hinges are the axes the game's own clips bend on.
 
 With Auto Keying on (the record button in the timeline; there is a switch in the panel too) every
 change is keyed on the current frame, on the bones it moved.
@@ -73,10 +76,10 @@ CONTROLS = [
     # arms
     C("shoulder_up", "Shrug the shoulder", "Arms", True, True, [("clavicle_{s}", ("swing", "UP"), (-10, 20))]),
     C("shoulder_fwd", "Shoulder forward", "Arms", True, True, [("clavicle_{s}", ("swing", "FWD"), (-20, 20))]),
-    C("arm_raise", "Arm: -1 down, 0 out, 1 up", "Arms", True, True, [("upperarm_{s}", ("swing", "UP"), (-85, 90))]),
+    C("arm_raise", "Raise the arm (-1 at the side, 1 overhead)", "Arms", True, True, [("upperarm_{s}", ("swing", "UP"), (-40, 135))]),
     C("arm_fwd", "Arm forward", "Arms", True, True, [("upperarm_{s}", ("swing", "FWD"), (-45, 90))]),
     C("arm_twist", "Arm twist", "Arms", True, True, [("upperarm_{s}", ("twist", "FWD", "UP"), (-90, 90))]),
-    C("elbow", "Bend the elbow", "Arms", True, False, [("lowerarm_{s}", ("axis", 0, 1), (0, 145))]),
+    C("elbow", "Elbow (-1 straight, 1 fully bent)", "Arms", True, True, [("lowerarm_{s}", ("axis", 0, 1), (-47, 100))]),
     C("forearm_twist", "Turn the palm up", "Arms", True, True, [("lowerarm_{s}", ("twist", "PALM", "FWD"), (-90, 90))]),
     # hands
     C("wrist_bend", "Bend the wrist to the palm", "Hands", True, True, [("hand_{s}", ("swing", "PALM"), (-70, 80))]),
@@ -97,15 +100,105 @@ CONTROLS = [
 ]
 CONTROL = {c["key"]: c for c in CONTROLS}
 
-BONE_GROUPS = [
-    ("BODY", "Body", ["Root", "pelvis", "spine_01", "spine_02", "spine_03"]),
-    ("HEAD", "Head", ["neck_01", "head"]),
-    ("ARM_L", "Left arm", ["clavicle_l", "upperarm_l", "lowerarm_l", "hand_l"]),
-    ("ARM_R", "Right arm", ["clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"]),
-    ("HAND_L", "Left fingers", [f"{f}_0{i}_l" for f in ("thumb",) + FINGERS for i in (1, 2, 3)]),
-    ("HAND_R", "Right fingers", [f"{f}_0{i}_r" for f in ("thumb",) + FINGERS for i in (1, 2, 3)]),
-    ("LEG_L", "Left leg", ["thigh_l", "calf_l", "foot_l", "ball_l"]),
-    ("LEG_R", "Right leg", ["thigh_r", "calf_r", "foot_r", "ball_r"]),
+# ---------------------------------------------------------------------------------------------
+# Every bone, by name: each bone's natural movements as named sliders (no X/Y/Z). Each entry: key,
+# slider text, motion (as above), angles in degrees (metres for "move") at the two ends, and what the
+# two ends look like. The slider runs 0..1 when the first angle is 0 (0 = rest, 1 = the full movement),
+# else -1..1 (0 = rest).
+# ---------------------------------------------------------------------------------------------
+
+
+def J(key, label, motion, rng, ends):
+    return dict(key=key, label=label, motion=motion, rng=rng, ends=ends)
+
+
+def torso(bend, side, twist, nod=False):
+    return [J("bend", "Nod" if nod else "Bend", ("swing", "FWD"), bend, ("up", "down") if nod else ("back", "forward")),
+            J("side", "Tilt" if nod else "Side", ("swing", "LEFT"), side, ("right", "left")),
+            J("turn", "Turn" if nod else "Twist", ("turn", "FWD", "LEFT"), twist, ("right", "left"))]
+
+
+def curl(rng):
+    return J("curl", "Curl", ("axis", 0, -1), rng, ("open", "closed"))
+
+
+JOINT = ("Base joint", "Middle joint", "Tip joint")
+
+BONES = {
+    "pelvis": ("Hips (moves the whole body)", [
+        J("up", "Height", ("move", "UP"), (-1.0, 0.3), ("down", "up")),
+        J("fwd", "Forward", ("move", "FWD"), (-0.8, 0.8), ("back", "forward")),
+        J("side", "Sideways", ("move", "LEFT"), (-0.5, 0.5), ("right", "left")),
+        J("lean", "Lean", ("turn", "UP", "FWD"), (-45, 100), ("back", "forward")),
+        J("tilt", "Tilt", ("turn", "UP", "LEFT"), (-30, 30), ("right", "left")),
+        J("turn", "Turn", ("turn", "FWD", "LEFT"), (-90, 90), ("right", "left"))]),
+    "spine_01": ("Lower back", torso((-15, 30), (-15, 15), (-20, 20))),
+    "spine_02": ("Middle back", torso((-15, 30), (-15, 15), (-20, 20))),
+    "spine_03": ("Chest", torso((-10, 25), (-15, 15), (-20, 20))),
+    "neck_01": ("Neck", torso((-20, 25), (-15, 15), (-30, 30), nod=True)),
+    "head": ("Head", torso((-30, 35), (-20, 20), (-50, 50), nod=True)),
+    "clavicle_{s}": ("Shoulder", [
+        J("up", "Shrug", ("swing", "UP"), (-10, 20), ("down", "up")),
+        J("fwd", "Forward", ("swing", "FWD"), (-20, 20), ("back", "forward"))]),
+    "upperarm_{s}": ("Upper arm", [
+        J("raise", "Raise", ("swing", "UP"), (-40, 135), ("at side", "overhead")),
+        J("fwd", "Forward", ("swing", "FWD"), (-45, 90), ("back", "forward")),
+        J("twist", "Roll", ("twist", "FWD", "UP"), (-90, 90), ("palm front", "palm back"))]),
+    "lowerarm_{s}": ("Elbow and forearm", [
+        J("bend", "Elbow", ("axis", 0, 1), (-47, 100), ("straight", "bent")),
+        J("palm", "Palm", ("twist", "PALM", "FWD"), (-90, 90), ("down", "up"))]),
+    "hand_{s}": ("Wrist", [
+        J("bend", "Bend", ("swing", "PALM"), (-70, 80), ("back", "to palm")),
+        J("side", "Side", ("swing", "THUMB"), (-30, 25), ("pinky", "thumb"))]),
+    "thumb_01_{s}": ("Thumb, base joint", [
+        J("across", "Across palm", ("swing", "PINKY"), (-20, 45), ("out", "across")),
+        J("down", "To palm", ("swing", "PALM"), (-30, 40), ("away", "toward")),
+        J("roll", "Roll", ("twist", "PALM", "PINKY"), (-30, 30), ("out", "in"))]),
+    "thumb_02_{s}": ("Thumb, middle joint", [J("curl", "Curl", ("axis", 2, 1), (0, 60), ("open", "closed"))]),
+    "thumb_03_{s}": ("Thumb, tip joint", [J("curl", "Curl", ("axis", 2, 1), (0, 80), ("open", "closed"))]),
+    **{f"{f}_01_{{s}}": (f"{f.capitalize()} finger, base joint", [
+        curl((0, 90)),
+        J("spread", "Spread", ("swing", "THUMB" if f in ("index", "middle") else "PINKY"), sp,
+          ("pinky", "thumb") if f == "middle" else ("together", "apart"))])
+       for f, sp in (("index", (-10, 15)), ("middle", (-8, 8)), ("ring", (-8, 8)), ("pinky", (-10, 20)))},
+    **{f"{f}_0{i}_{{s}}": (f"{f.capitalize()} finger, {JOINT[i - 1].lower()}", [curl(rng)])
+       for f in FINGERS for i, rng in ((2, (0, 100)), (3, (0, 80)))},
+    "thigh_{s}": ("Hip (thigh)", [
+        J("fwd", "Forward", ("swing", "FWD"), (-40, 120), ("back", "forward")),
+        J("out", "Out", ("swing", "OUT"), (-20, 45), ("in", "out")),
+        J("twist", "Turn", ("twist", "FWD", "OUT"), (-45, 45), ("toes in", "toes out"))]),
+    "calf_{s}": ("Knee", [J("bend", "Knee", ("axis", 0, 1), (0, 150), ("straight", "bent"))]),
+    "foot_{s}": ("Ankle (foot)", [
+        J("up", "Up", ("swing", "UP"), (-50, 30), ("down", "up")),
+        J("out", "Point", ("swing", "OUT"), (-30, 30), ("in", "out")),
+        J("roll", "Roll", ("twist", "UP", "OUT"), (-25, 25), ("inner edge", "outer edge"))]),
+    "ball_{s}": ("Toes", [J("up", "Toes", ("swing", "UP"), (-40, 40), ("down", "up"))]),
+}
+
+
+def bone_spec(name):
+    """(side, title, joints) of a bone of the game rig, or None (Root, face, hair)."""
+    s = name[-1] if name[-2:] in ("_l", "_r") else ""
+    spec = BONES.get(name[:-1] + "{s}" if s else name)
+    return (s,) + spec if spec else None
+
+
+def bone_prop(name, key):
+    return f"b_{name}_{key}"
+
+
+PARTS = [
+    ("BODY", "Body", [("Hips", ["pelvis"]), ("Back", ["spine_01", "spine_02", "spine_03"])]),
+    ("HEAD", "Head and neck", [("Neck", ["neck_01"]), ("Head", ["head"])]),
+    *[(f"ARM_{s.upper()}", f"{side} arm", [(t, [f"{b}_{s}"]) for t, b in (
+        ("Shoulder", "clavicle"), ("Upper arm", "upperarm"), ("Elbow and forearm", "lowerarm"), ("Wrist", "hand"))])
+      for s, side in (("l", "Left"), ("r", "Right"))],
+    *[(f"HAND_{s.upper()}", f"{side} hand", [(f"{f.capitalize()}", [f"{f}_0{i}_{s}" for i in (1, 2, 3)])
+                                             for f in ("thumb",) + FINGERS])
+      for s, side in (("l", "Left"), ("r", "Right"))],
+    *[(f"LEG_{s.upper()}", f"{side} leg", [(t, [f"{b}_{s}"]) for t, b in (
+        ("Hip (thigh)", "thigh"), ("Knee", "calf"), ("Ankle (foot)", "foot"), ("Toes", "ball"))])
+      for s, side in (("l", "Left"), ("r", "Right"))],
 ]
 
 
@@ -276,7 +369,42 @@ def make_control_prop(c, s):
     return bpy.props.FloatProperty(name=c["label"], get=get, set=set, soft_min=lo, soft_max=1.0, min=-3.0, max=3.0, precision=2, step=1)
 
 
-# the bone the "Every bone" sliders work on: the active bone in Pose Mode, else the one picked
+def make_joint_prop(name, s, j):
+    """One named slider of one bone (mirrored to the other side's same bone with Both sides on)."""
+    motion = j["motion"]
+    rng = j["rng"] if motion[0] == "move" else (D(j["rng"][0]), D(j["rng"][1]))
+
+    def get(self):
+        ob = self.id_data
+        pb = ob.pose.bones.get(name) if is_game_rig(ob) else None
+        return to_value(bone_amount(ob, pb, motion, s), rng) if pb else 0.0
+
+    def set(self, v):
+        ob = self.id_data
+        if not is_game_rig(ob):
+            return
+        targets = [(name, s)]
+        if s and self.mirror:
+            other = "r" if s == "l" else "l"
+            targets.append((name[:-1] + other, other))
+        for n, side in targets:
+            pb = ob.pose.bones.get(n)
+            if pb is not None:
+                set_bone_amount(ob, pb, motion, side, to_amount(v, rng))
+
+    lo, hi = j["rng"]
+    unit = " m" if motion[0] == "move" else "°"
+    one_way = lo == 0
+    neg, pos = j["ends"]
+    desc = (f"0 = {neg} (rest pose), 1 = {pos} ({hi:g}{unit})" if one_way
+            else f"-1 = {neg} ({lo:g}{unit}), 0 = rest pose, 1 = {pos} ({hi:g}{unit})")
+    return bpy.props.FloatProperty(name=j["label"], description=desc, get=get, set=set,
+                                   soft_min=0.0 if one_way else -1.0, soft_max=1.0,
+                                   min=-0.5 if one_way else -1.5, max=1.5, precision=2, step=1)
+
+
+# the bone the "Selected bone" and "Raw numbers" panels work on: the active bone in Pose Mode, else the
+# one picked
 
 
 def picked_bone(props):
@@ -326,16 +454,28 @@ def make_channel_prop(path, i, name, **kw):
     return bpy.props.FloatProperty(name=name, get=get, set=set, **kw)
 
 
+def all_bone_names():
+    for pattern in BONES:
+        if "{s}" in pattern:
+            yield pattern.replace("{s}", "l"), "l"
+            yield pattern.replace("{s}", "r"), "r"
+        else:
+            yield pattern, ""
+
+
 def build_props():
     ann = {
         "mirror": bpy.props.BoolProperty(name="Both sides", description="Left and right move together (mirrored)", default=False),
         "follow_selection": bpy.props.BoolProperty(name="Follow the selected bone", description="Work on the bone selected in the viewport (Pose Mode)", default=True),
         "bone": bpy.props.StringProperty(name="Bone", description="The bone the sliders below work on"),
-        "group": bpy.props.EnumProperty(name="Body part", items=[(k, n, "") for k, n, _ in BONE_GROUPS], default="BODY"),
+        "part": bpy.props.EnumProperty(name="Body part", items=[(k, n, "") for k, n, _ in PARTS], default="HAND_L"),
     }
     for c in CONTROLS:
         for s in ("l", "r") if c["sided"] else ("",):
             ann[c["key"] + (f"_{s}" if s else "")] = make_control_prop(c, s)
+    for name, s in all_bone_names():
+        for j in bone_spec(name)[2]:
+            ann[bone_prop(name, j["key"])] = make_joint_prop(name, s, j)
     for i, ax in enumerate("xyz"):
         ann[f"rot_{ax}"] = make_channel_prop("rotation_euler", i, f"Rotation {ax.upper()}", subtype="ANGLE", unit="ROTATION",
                                              soft_min=-math.pi, soft_max=math.pi, min=-4 * math.pi, max=4 * math.pi, step=100, precision=1)
@@ -354,8 +494,18 @@ class BelieverPoseProps(bpy.types.PropertyGroup):
 # ---------------------------------------------------------------------------------------------
 
 
+def select_bone(ob, name):
+    if ob.mode == "POSE":
+        for pb in ob.pose.bones:
+            if hasattr(pb, "select"):
+                pb.select = pb.name == name
+            elif hasattr(pb.bone, "select"):
+                pb.bone.select = pb.name == name
+    ob.data.bones.active = ob.data.bones[name]
+
+
 class BELIEVER_OT_pick_bone(bpy.types.Operator):
-    """Work on this bone (selects it in Pose Mode)"""
+    """Select this bone"""
 
     bl_idname = "believer.pick_bone"
     bl_label = "Pick bone"
@@ -367,14 +517,7 @@ class BELIEVER_OT_pick_bone(bpy.types.Operator):
         if not is_game_rig(ob) or self.name not in ob.pose.bones:
             return {"CANCELLED"}
         ob.believer_pose.bone = self.name
-        bone = ob.data.bones[self.name]
-        if ob.mode == "POSE":
-            for pb in ob.pose.bones:
-                if hasattr(pb, "select"):
-                    pb.select = pb.name == self.name
-                elif hasattr(pb.bone, "select"):
-                    pb.bone.select = pb.name == self.name
-        ob.data.bones.active = bone
+        select_bone(ob, self.name)
         return {"FINISHED"}
 
 
@@ -402,23 +545,31 @@ class BELIEVER_OT_key_pose(bpy.types.Operator):
 
 
 class BELIEVER_OT_reset_bone(bpy.types.Operator):
-    """Put this bone back to its rest pose (rotation 0, location 0, scale 1)"""
+    """Put these bones back to the rest pose (every slider at 0)"""
 
     bl_idname = "believer.reset_bone"
-    bl_label = "Reset bone"
+    bl_label = "Reset"
     bl_options = {"REGISTER", "UNDO"}
+    names: bpy.props.StringProperty(description="Bone names, separated by commas; empty: the selected bone")
 
     def execute(self, context):
         ob = context.object
-        pb = picked_bone(ob.believer_pose) if is_game_rig(ob) else None
-        if pb is None:
+        if not is_game_rig(ob):
             return {"CANCELLED"}
-        euler_of(pb)
-        pb.rotation_euler = (0, 0, 0)
-        pb.location = (0, 0, 0)
-        pb.scale = (1, 1, 1)
-        for path in ("rotation_euler", "location", "scale"):
-            autokey(pb, path)
+        names = [n for n in self.names.split(",") if n] or [b.name for b in [picked_bone(ob.believer_pose)] if b]
+        if ob.believer_pose.mirror:
+            names += [mirror_name(n) for n in names if mirror_name(n)]
+        for n in names:
+            pb = ob.pose.bones.get(n)
+            if pb is None:
+                continue
+            euler_of(pb)
+            pb.rotation_euler = (0, 0, 0)
+            pb.location = (0, 0, 0)
+            pb.scale = (1, 1, 1)
+            autokey(pb, "rotation_euler")
+            if n == "pelvis":
+                autokey(pb, "location")
         return {"FINISHED"}
 
 
@@ -475,12 +626,58 @@ def make_group_panel(group, label):
         "bl_idname": f"BELIEVER_PT_quick_{group.lower()}",
         "bl_label": label,
         "bl_parent_id": "BELIEVER_PT_main",
-        "bl_options": {"DEFAULT_CLOSED"} if group not in ("Hands",) else set(),
+        "bl_options": {"DEFAULT_CLOSED"},
         "draw": draw,
     })
 
 
-QUICK_PANELS = [make_group_panel(g, l) for g, l in (("Body", "Body"), ("Head", "Head"), ("Arms", "Arms"), ("Hands", "Hands and fingers"), ("Legs", "Legs"))]
+QUICK_PANELS = [make_group_panel(g, l) for g, l in (("Body", "Whole body"), ("Head", "Head"), ("Arms", "Arms"), ("Hands", "Hands and fingers"), ("Legs", "Legs"))]
+
+
+def draw_joints(col, p, name):
+    """The named sliders of one bone: what the low end looks like | slider | what the high end looks like."""
+    spec = bone_spec(name)
+    if spec is None:
+        return
+    for j in spec[2]:
+        neg, pos = j["ends"]
+        split = col.split(factor=0.24, align=True)
+        left = split.row(align=True)
+        left.alignment = "RIGHT"
+        left.label(text=neg)
+        rest = split.split(factor=0.70, align=True)
+        rest.prop(p, bone_prop(name, j["key"]), text=j["label"], slider=True)
+        rest.label(text=pos)
+
+
+def box_head(box, title, names, active):
+    row = box.row(align=True)
+    op = row.operator("believer.pick_bone", text=title, icon="BONE_DATA", emboss=False, depress=active in names)
+    op.name = names[0]
+    op = row.operator("believer.reset_bone", text="", icon="LOOP_BACK", emboss=False)
+    op.names = ",".join(names)
+
+
+class BELIEVER_PT_selected(BelieverPanel, bpy.types.Panel):
+    bl_idname = "BELIEVER_PT_selected"
+    bl_label = "Selected bone"
+    bl_parent_id = "BELIEVER_PT_main"
+
+    def draw(self, context):
+        ob = context.object
+        p = ob.believer_pose
+        pb = picked_bone(p)
+        if pb is None:
+            self.layout.label(text="Click a bone in Pose Mode (Ctrl+Tab)", icon="BONE_DATA")
+            return
+        spec = bone_spec(pb.name)
+        if spec is None:
+            self.layout.label(text=f"{pb.name}: " + ("leave the Root at rest" if pb.name == "Root" else "not used by the animations"), icon="INFO")
+            return
+        side = {"l": "Left ", "r": "Right "}.get(spec[0], "")
+        box = self.layout.box()
+        box_head(box, side + spec[1].lower() if side else spec[1], [pb.name], pb.name)
+        draw_joints(box.column(align=True), p, pb.name)
 
 
 class BELIEVER_PT_bones(BelieverPanel, bpy.types.Panel):
@@ -492,24 +689,43 @@ class BELIEVER_PT_bones(BelieverPanel, bpy.types.Panel):
         ob = context.object
         p = ob.believer_pose
         layout = self.layout
-        layout.prop(p, "group", text="")
-        names = next(b for k, _, b in BONE_GROUPS if k == p.group)
-        pb = picked_bone(p)
-        grid = layout.grid_flow(row_major=True, columns=3, even_columns=True, align=True)
-        for n in names:
-            if n in ob.pose.bones:
-                op = grid.operator("believer.pick_bone", text=n, depress=pb is not None and pb.name == n)
-                op.name = n
+        layout.prop(p, "part", text="")
+        active = ob.data.bones.active.name if ob.data.bones.active else ""
+        boxes_ = next(b for k, _, b in PARTS if k == p.part)
+        for title, names in boxes_:
+            names = [n for n in names if n in ob.pose.bones]
+            if not names:
+                continue
+            box = layout.box()
+            box_head(box, title, names, active)
+            col = box.column(align=True)
+            for i, n in enumerate(names):
+                if len(names) > 1:
+                    col.label(text=JOINT[i] if n[:-2].endswith(("_01", "_02", "_03")) else bone_spec(n)[1])
+                draw_joints(col, p, n)
+
+
+class BELIEVER_PT_raw(BelieverPanel, bpy.types.Panel):
+    bl_idname = "BELIEVER_PT_raw"
+    bl_label = "Raw numbers (X, Y, Z)"
+    bl_parent_id = "BELIEVER_PT_main"
+    bl_options = {"DEFAULT_CLOSED"}
+
+    def draw(self, context):
+        ob = context.object
+        p = ob.believer_pose
+        layout = self.layout
         layout.prop(p, "follow_selection")
         if not p.follow_selection:
             layout.prop_search(p, "bone", ob.pose, "bones", text="Bone")
+        pb = picked_bone(p)
         if pb is None:
-            layout.label(text="Pick a bone above, or select one", icon="BONE_DATA")
+            layout.label(text="Select a bone", icon="BONE_DATA")
             return
         box = layout.box()
         head = box.row()
         head.label(text=pb.name, icon="BONE_DATA")
-        head.operator("believer.reset_bone", text="", icon="LOOP_BACK")
+        head.operator("believer.reset_bone", text="", icon="LOOP_BACK").names = pb.name
         col = box.column(align=True)
         col.label(text="Rotation")
         for ax in "xyz":
@@ -525,7 +741,8 @@ class BELIEVER_PT_bones(BelieverPanel, bpy.types.Panel):
             col.prop(p, f"scale_{ax}", text=ax.upper(), slider=True)
 
 
-CLASSES = [BelieverPoseProps, BELIEVER_OT_pick_bone, BELIEVER_OT_key_pose, BELIEVER_OT_reset_bone, BELIEVER_PT_main, *QUICK_PANELS, BELIEVER_PT_bones]
+CLASSES = [BelieverPoseProps, BELIEVER_OT_pick_bone, BELIEVER_OT_key_pose, BELIEVER_OT_reset_bone, BELIEVER_PT_main,
+           BELIEVER_PT_selected, BELIEVER_PT_bones, *QUICK_PANELS, BELIEVER_PT_raw]
 
 
 def register():
