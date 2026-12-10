@@ -159,6 +159,30 @@ for f in range(0, N, max(1, N // 60)):
 print(f"played back against the recording: worst {math.degrees(worst_a):.2f} deg ({where}), {worst_p * 1000:.1f} mm")
 scene.frame_set(1)
 
+# open ready to work on: the armature selected and active in Pose Mode with every bone selected,
+# and the animation editors showing every channel (by default they show only what is selected,
+# and the character files open with the backdrop selected, so the keys looked missing)
+vl = bpy.context.view_layer
+for o in vl.objects:
+    o.select_set(False)
+arm.hide_set(False)
+arm.select_set(True)
+vl.objects.active = arm
+for pb in arm.pose.bones:
+    target = pb if hasattr(pb, "select") else pb.bone
+    target.select = True
+try:
+    bpy.ops.object.mode_set(mode="POSE")
+except RuntimeError as e:
+    print("pose mode not set:", e)
+for sc in bpy.data.screens:
+    for area in sc.areas:
+        for sp in area.spaces:
+            ds = getattr(sp, "dopesheet", None)
+            if ds is not None:
+                ds.show_only_selected = False
+print("opens with", vl.objects.active.name, "active in", arm.mode, "mode")
+
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 bpy.ops.wm.save_as_mainfile(filepath=OUT, check_existing=False, compress=True, relative_remap=True)
 print("saved", OUT)
