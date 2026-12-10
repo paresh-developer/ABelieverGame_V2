@@ -1,0 +1,11 @@
+schema_version = "1.0.0"
+
+id = "believer_pose"
+version = "1.0.0"
+name = "Believer pose sliders"
+tagline = "Sliders for every bone of the Believer game rig"
+maintainer = "A Believer project"
+type = "add-on"
+tags = ["Animation", "Rigging"]
+blender_version_min = "4.2.0"
+license = ["SPDX:GPL-3.0-or-later"]
