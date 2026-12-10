@@ -55,6 +55,8 @@ export class AdminPanel {
   private seen = 0;
   private night = false;
   private repaint: (() => void)[] = [];
+  /** The game's state, from its last answer ("play", "start", "paused", ...). */
+  private mode = "play";
 
   constructor(host?: HTMLElement) {
     this.doc = host?.ownerDocument ?? document;
@@ -78,6 +80,7 @@ export class AdminPanel {
       if (m.type === "hello") this.push(); // a game tab (re)started: give it the panel's state
       if (m.type === "here") {
         this.seen = Date.now();
+        this.mode = m.mode ?? "play";
         if (m.night !== this.night) {
           this.night = m.night;
           this.repaint.forEach((f) => f());
@@ -112,8 +115,16 @@ export class AdminPanel {
 
   private connection() {
     const on = Date.now() - this.seen < 3500;
+    // Arjun and the people only move in play: on the start screen or paused, changes wait
+    const waiting: Record<string, string> = {
+      start: "it is on its start screen: press Start there, then changes show live.",
+      paused: "it is paused: press Esc or Resume there, then changes show live.",
+      ledger: "it shows the karma ledger: close it there, then changes show live.",
+    };
     this.conn.innerHTML = on
-      ? '<span style="color:#9fdc7c">● Game connected</span>: changes show there live.'
+      ? waiting[this.mode]
+        ? `<span style="color:#f3c77a">● Game connected</span>, but ${waiting[this.mode]}`
+        : '<span style="color:#9fdc7c">● Game connected</span>: changes show there live.'
       : '<span style="color:#f08a6a">○ No game open.</span> <a href="./" target="_blank" style="color:#f3c77a">Open the game ↗</a> in another tab.';
   }
 
@@ -186,6 +197,17 @@ export class AdminPanel {
     );
     this.cap("Arjun holds a pose");
     this.row(POSES.map((x) => x[0]), (i) => this.setPose(i), () => POSES.findIndex((x) => x[0] === this.pose));
+    // the hand that holds Dadi's has its own sliders: they sit right under the poses, shown with that pose
+    const grip = this.el("div", "margin:4px 0 2px;padding:4px 8px 6px;border-left:3px solid #d08a2c;background:rgba(208,138,44,.12);border-radius:4px");
+    const box = this.root;
+    this.root = grip;
+    this.cap("His right hand, holding Dadi's: these Grip sliders shape it. (The hand sliders below shape his free hand and everyone's relaxed hands.)");
+    for (const sl of GRIP) this.slider(sl.label, sl.min, sl.max, this.s.grip[sl.key], (v) => (this.s.grip[sl.key] = v));
+    this.root = box;
+    this.root.appendChild(grip);
+    const showGrip = () => (grip.style.display = POSES.find((x) => x[0] === this.pose)?.[1] === "holdHand" ? "" : "none");
+    showGrip();
+    this.repaint.push(showGrip);
     this.cap("Camera looks at");
     this.row(WHO, (i) => {
       this.who = WHO[i];
@@ -210,8 +232,6 @@ export class AdminPanel {
         this.touched.add(sl.key);
       });
     }
-    this.cap("The hand that holds Dadi's (pick “Holding Dadi's hand” and Right hand to see it)");
-    for (const sl of GRIP) this.slider(sl.label, sl.min, sl.max, this.s.grip[sl.key], (v) => (this.s.grip[sl.key] = v));
 
     // ---- face
     this.heading("🙂 Face");
@@ -371,6 +391,11 @@ sfx: ${JSON.stringify(r(this.s.sfx))}`;
     // play normally hands the camera back to the game; holding a pose starts from the front
     if (kind === undefined) this.view = null;
     else if (this.view === null) this.view = 0;
+    // holding Dadi's hand: look at Arjun's holding (right) hand, close up, so the Grip sliders show
+    if (kind === "holdHand") {
+      this.who = "Arjun";
+      this.focus = FOCUS.findIndex((x) => x[0] === "Right hand");
+    }
     this.repaint.forEach((f) => f());
     this.push();
   }

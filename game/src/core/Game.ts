@@ -84,6 +84,10 @@ export class Game implements GameCtx {
   health = 100;
   flags: Record<string, boolean | number> = {};
   private state: State = "start";
+  /** What the game is showing (the admin page says when it is not playing). */
+  get mode(): State {
+    return this.state;
+  }
   private minimap!: Minimap;
   private markers: Mesh[] = [];
   private aura!: Mesh;
@@ -238,6 +242,8 @@ export class Game implements GameCtx {
 
     scene.onBeforeRenderObservable.add(() => this.tick());
     // Esc while the mouse is captured releases the lock without a keydown: treat that as pause.
+    // Leaving the window (another tab or app, the admin page) also releases it: that is not a pause,
+    // the game just keeps going. Look a moment later, once the browser has said where the focus went.
     let lockedSince = 0;
     document.addEventListener("pointerlockchange", () => {
       if (this.input.locked) {
@@ -246,7 +252,11 @@ export class Game implements GameCtx {
       }
       const heldLongEnough = lockedSince > 0 && performance.now() - lockedSince > 400;
       lockedSince = 0;
-      if (heldLongEnough && this.state === "play" && !this.hud.dialogueActive) this.pause();
+      if (!heldLongEnough) return;
+      setTimeout(() => {
+        const left = document.hidden || !document.hasFocus();
+        if (!left && !this.input.locked && this.state === "play" && !this.hud.dialogueActive) this.pause();
+      }, 150);
     });
     this.showStart();
   }

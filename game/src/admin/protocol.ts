@@ -39,7 +39,7 @@ export type AdminMsg =
   | { type: "ping" }
   | { type: "bye" }
   | { type: "hello" }
-  | { type: "here"; night: boolean; tracks: string[]; playing: string | null };
+  | { type: "here"; night: boolean; tracks: string[]; playing: string | null; mode?: string };
 
 /** Pose to hold while tuning (undefined: leave Arjun alone and just play). */
 /** Poses only the admin page makes: holding Dadi's hand, walking and running on the spot. */

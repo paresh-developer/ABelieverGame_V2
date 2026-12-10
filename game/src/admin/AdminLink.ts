@@ -26,6 +26,9 @@ export class AdminLink {
   private holding = false;
   /** The model whose face the panel holds. */
   private faced: PersonModel | null = null;
+  /** Ticks from a worker that keep the game going while its tab is hidden (the browser stops drawing it). */
+  private bg: Worker | null = null;
+  private bgOn = false;
   private skinBusy = false;
   private skinAgain = false;
 
@@ -34,6 +37,39 @@ export class AdminLink {
     this.ch.onmessage = (e: MessageEvent<AdminMsg>) => this.on(e.data);
     this.send({ type: "hello" });
     game.scene.onBeforeRenderObservable.add(() => this.frame());
+    document.addEventListener("visibilitychange", () => this.keepAlive());
+  }
+
+  /**
+   * While a panel is connected and this tab is hidden, run the game from a worker's timer (about 30
+   * frames a second; a hidden tab gets no animation frames and its own timers are slowed to once a
+   * second), so music, people and the panel's changes carry on. Stops when the tab shows again or the
+   * panel closes; with no panel, a hidden game rests as before.
+   */
+  private keepAlive() {
+    const want = document.hidden && this.st !== null;
+    if (want === this.bgOn) return;
+    this.bgOn = want;
+    if (!this.bg) {
+      // one tick at a time: the worker waits for "next" (sent once a frame is done) before timing the
+      // next one, so a slow frame never lets ticks pile up behind it
+      const src = "let t;onmessage=(e)=>{clearTimeout(t);if(e.data)t=setTimeout(()=>postMessage(0),e.data)}";
+      this.bg = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+      this.bg.onmessage = () => {
+        if (!this.bgOn) return;
+        const t0 = performance.now();
+        const engine = this.game.scene.getEngine();
+        try {
+          engine.beginFrame();
+          this.game.scene.render();
+          engine.endFrame();
+        } finally {
+          // about 30 a second, and never more than half the time spent drawing
+          if (this.bgOn) this.bg!.postMessage(Math.max(33 - (performance.now() - t0), performance.now() - t0, 4));
+        }
+      };
+    }
+    this.bg.postMessage(want ? 33 : 0);
   }
 
   private send(m: AdminMsg) {
@@ -60,6 +96,7 @@ export class AdminLink {
       case "state": {
         const { type: _, ...st } = m;
         this.st = st;
+        this.keepAlive();
         if (st.pose !== this.pose) this.setPose(st.pose);
         const skin = `${st.s.skin.tone},${st.s.skin.warm}`;
         if (skin !== this.skin) {
@@ -92,13 +129,14 @@ export class AdminLink {
         break;
       case "bye":
         this.release();
+        this.keepAlive();
         break;
     }
   }
 
   private here() {
     const playing = this.game.audio.score?.current ?? null;
-    this.send({ type: "here", night: nightEnabled(), tracks: TRACKS.map((t) => t.name), playing });
+    this.send({ type: "here", night: nightEnabled(), tracks: TRACKS.map((t) => t.name), playing, mode: this.game.mode });
   }
 
   /** The panel closed: saved hands, skin and music, the game's camera, Arjun free again. */
