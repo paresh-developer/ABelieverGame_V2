@@ -15,3 +15,5 @@ for c in $IDS; do
   timeout 1500 "$B" --background "blend/characters/$c.blend" --python scripts/run.py -- scripts/assets/15_game_export.py "$c" "${TRIS:-6500}" >/dev/null 2>&1
   echo "export $c: $(grep -h 'Traceback\|Error:' "logs/15_game_export_${c}_${TRIS:-6500}.log" | head -2) $(grep -h 'removed hidden' "logs/15_game_export_${c}_${TRIS:-6500}.log" | tail -1) $(tail -n 1 "logs/15_game_export_${c}_${TRIS:-6500}.log")"
 done
+# the compressed GPU copies of any atlas the exports just changed (KTX2; see make_ktx2.mjs)
+node scripts/assets/make_ktx2.mjs | tail -n 1

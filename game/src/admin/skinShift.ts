@@ -41,7 +41,9 @@ const sources = new WeakMap<StandardMaterial, { data: ImageData; tex: DynamicTex
 export async function retintAtlas(scene: Scene, mat: StandardMaterial, tone: number, warm: number) {
   let s = sources.get(mat);
   if (!s) {
-    const url = (mat.diffuseTexture as Texture | null)?.url;
+    // the original JPG (a compressed .ktx2 atlas has no pixels to read)
+    const t = mat.diffuseTexture as Texture | null;
+    const url = (t?.metadata as { source?: string } | null)?.source ?? t?.url;
     if (!url) return;
     const img = new Image();
     img.src = url;

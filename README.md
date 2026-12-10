@@ -24,6 +24,7 @@ BelieverGame/
 │   ├── src/                   game code (see docs/prototype-design.md)
 │   ├── tests/                 Vitest tests for the karma system
 │   └── scripts/check-offline.mjs  fails if the build calls any outside URL
+│   (public/ktx2/: the KTX2 texture decoder, served locally; see its README.txt)
 ├── scripts/                   Blender Python scripts (run headless)
 │   ├── run.py                 wrapper: runs a script and writes logs/<script>.log
 │   ├── 01_base_human.py       step 1: base body via MPFB (MakeHuman)
@@ -31,7 +32,10 @@ BelieverGame/
 │   ├── render_back.py         back views (full body + shikha)
 │   ├── debug_materials.py     dumps all materials/nodes to a text file
 │   ├── debug_skin_group.py    dumps the MPFB skin node group
-│   └── assets/00_probe.py     checks the Blender version and whether MPFB loads
+│   ├── assets/00_probe.py     checks the Blender version and whether MPFB loads
+│   ├── assets/make_ktx2.mjs   compressed GPU copies (.ktx2) of the character textures (Node)
+│   ├── build_cast.sh          builds/exports the whole cast, then runs make_ktx2.mjs
+│   └── tools/basis/           the Basis Universal encoder (WASM) make_ktx2.mjs uses
 ├── blend/
 │   ├── brahman_base.blend     output of step 1 (body + rig, no costume)
 │   └── brahman_character.blend output of step 2 (dressed priest)
@@ -228,3 +232,4 @@ Controls: WASD move, Shift run, Space jump, E interact, F car, H horn, Q prana s
 | 2026-12-10 | Faces and hair move. The export (`15_game_export.py`, step 2b) adds small bones under the head from MakeHuman's own face markers (eye centres, eyelash rims, teeth, jaw hinge and chin): jaw, upper eyelids, brows, mouth corners and a hair bone at the crown, weights the skin round each (and hair strands by how far they stand off the scalp), adds a dark mouth inside behind the lips, and keeps more triangles round the eyes and mouth. In the game (`SkinnedBody.bindFace`, axes checked by turning each bone and seeing where a point moves) every person blinks every few seconds, moves the jaw while talking with the brows lifting on stressed words, shuts the eyes in pranam and meditation, smiles blessing or clapping, and shows passing feelings (`PersonModel.express`: happy, sad, surprised, angry, pain): Arjun smiles at a good deed and looks down at a bad one. The sadhu sits serene with lowered lids, the poor man looks tired and worried. Hair swings on a spring as people start, stop and turn, and stirs in the breeze. All characters re-exported (both bodies). |
 | 2026-12-10 | Model studio on the admin page (`src/studio`): a second tab that loads Babylon only when opened and draws only while shown. One person at a time (the story cast, the ten townsfolk bodies and the four stand-ins built in code) in their own scene with shadows, an orbit camera and three lights; 31 animations in groups, each looping; freeze, ×0.1 to ×2 and single frames; camera spots that track a hand, the face or the feet as they move; face, hands and every joint (`PersonModel.joints`, `JOINT_KEYS`, held through `tune`) as sliders. Shows each model's file, triangles, vertices, bones, texture size and load time, full or phone body. Switching models frees the last one, even if its body is still loading. |
 | 2026-12-10 | Running hand: the loose fist on a run was fixed numbers in the code, so no hand slider reached it. It is now a shared setting like the grip (`RUN_HAND`, saved as `run` in the admin settings: curl, thumb, spread, wrist bend, turn), blended in as a walk speeds into a run, with its own sliders in the Model studio's Hands section (now split into relaxed, running and holding hands). |
+| 2026-12-10 | Compressed character textures (KTX2). Every character atlas and detail texture (both bodies, 144 files) now has a `.ktx2` copy made on this PC by `scripts/assets/make_ktx2.mjs` (Basis Universal ETC1S with mipmaps; the encoder is in `scripts/tools/basis/`, and `build_cast.sh` runs it after exports). The GPU keeps them compressed (BC1/BC3 on PCs, ETC2 on phones): character texture memory went from 120 MB to 18 MB, and all texture memory from about 160 MB to 59 MB, with no visible change. The decoder is served from `game/public/ktx2/` (its CDN addresses changed to local); `src/core/ktx2.ts` loads the `.ktx2` and falls back to the JPG/PNG, which the admin skin re-tint still reads. `localStorage["aBeliever.ktx2"] = "0"` turns it off to compare. Also fixed: the second and later copies of a body (any repeated townsperson, or a model reloaded in the studio) lost their hair, eye and shoe materials, because the first copy disposed the shared placeholder material whose name picks them. |

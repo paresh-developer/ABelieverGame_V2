@@ -9,7 +9,6 @@ import {
   Quaternion,
   Scene,
   StandardMaterial,
-  Texture,
   TransformNode,
   Vector3,
   Mesh,
@@ -17,6 +16,7 @@ import {
   type FloatArray,
 } from "@babylonjs/core";
 import { adminSettings } from "../admin/settings";
+import { gpuTexture } from "../core/ktx2";
 import { retintAtlas } from "../admin/skinShift";
 
 /**
@@ -235,13 +235,13 @@ function mats(scene: Scene, id: string) {
   let m = materials.get(id);
   if (m) return m;
   const atlas = new StandardMaterial(`${id}_atlas`, scene);
-  atlas.diffuseTexture = new Texture(`assets/characters/${file(id)}_atlas${lowTextures ? "_512" : ""}.jpg`, scene, { invertY: false });
+  atlas.diffuseTexture = gpuTexture(`assets/characters/${file(id)}_atlas${lowTextures ? "_512" : ""}.jpg`, scene);
   atlas.specularColor = new Color3(0.07, 0.07, 0.07);
   atlas.specularPower = 24;
   atlas.backFaceCulling = false; // single-layer cloth (kurta hem, dhoti, saree) seen from inside
   atlas.twoSidedLighting = true; // ...lit as its own side, not as the dark back of the outside
   const detail = new StandardMaterial(`${id}_detail`, scene);
-  const dt = new Texture(`assets/characters/${file(id)}_detail${lowTextures ? "_256" : ""}.png`, scene, { invertY: false });
+  const dt = gpuTexture(`assets/characters/${file(id)}_detail${lowTextures ? "_256" : ""}.png`, scene);
   dt.hasAlpha = true;
   detail.diffuseTexture = dt;
   detail.useAlphaFromDiffuseTexture = false; // alpha test (cut-out hair cards, cornea)
@@ -310,7 +310,9 @@ export class SkinnedBody {
       const placeholder = mesh.material;
       const name = placeholder?.name ?? "";
       mesh.material = name.includes("detail") ? m.detail : m.atlas;
-      placeholder?.dispose(true, true);
+      // (the placeholder belongs to the cached container and is shared by every later copy of this
+      // body: disposing it here left the next copies with no material name, so their hair, eyes
+      // and shoes fell onto the atlas. It has no textures; it stays with the container.)
       if (name.includes("shoes")) body.shoes.push(mesh);
       mesh.receiveShadows = true;
       mesh.isPickable = false;
