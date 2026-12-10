@@ -5,19 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>A Believer: admin</title>
     <style>
-      html, body { margin: 0; height: 100%; background: #120c08; }
-      body { display: flex; }
-      /* the game itself, in its own page, so it runs exactly as players see it */
-      #game { flex: 1; border: 0; height: 100%; min-width: 0; }
-      /* the game's admin panel draws itself in here */
-      #admin-panel { width: 340px; flex: none; height: 100%; overflow-y: auto; background: #2a1c14; }
-      #admin-panel:empty::before { content: "Loading the game…"; display: block; padding: 16px; color: #f3c77a;
-                                   font: 600 14px system-ui, sans-serif; }
-      @media (max-width: 760px) { body { flex-direction: column; } #game { flex: 1 1 55%; } #admin-panel { width: auto; flex: 1 1 45%; } }
+      html, body { margin: 0; min-height: 100%; background: #1a120c; }
+      /* the panel alone: open the game itself in another tab (the panel links to it) */
+      #admin-panel { max-width: 460px; margin: 0 auto; min-height: 100vh; background: #2a1c14; }
     </style>
   </head>
   <body>
-    <iframe id="game" src="./?admin" title="A Believer" allow="autoplay; fullscreen"></iframe>
-    <aside id="admin-panel"></aside>
+    <main id="admin-panel"></main>
+    <script type="module" src="/src/admin/page.ts"></script>
   </body>
 </html>

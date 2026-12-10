@@ -1,19 +1,15 @@
-import { type StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
-import type { Game } from "../core/Game";
-import type { Antic } from "../npc/PersonModel";
-import { REST_HAND } from "../npc/PersonModel";
-import { type AdminSettings, BUILT_IN, adminSettings, clearAdminSettings, saveAdminSettings } from "../admin/settings";
-import { retintAtlas } from "../admin/skinShift";
-import { nightEnabled, setNightEnabled } from "../i18n/lang";
+import { type AdminSettings, adminSettings, clearAdminSettings, saveAdminSettings } from "../admin/settings";
+import { CHANNEL, FOCUS, POSES, VIEWS, WHO, type AdminMsg } from "../admin/protocol";
 
 /**
- * The admin panel: everything tunable by eye, live in the running game.
- *  - admin.html shows the game on the left and this panel on the right (the panel's code runs in
- *    the game's own page, so it drives the same Babylon scene);
+ * The admin panel: everything tunable by eye, applied live to the game.
+ *  - admin.html is the panel on its own page; open the game in another tab and the two talk over a
+ *    BroadcastChannel (see admin/protocol.ts; the game's end is admin/AdminLink.ts);
  *  - ?hands puts the same panel over the game.
  * Hands: pose, close-up camera and sliders for everyone's relaxed hand. Skin: Arjun's tone and
  * warmth. World: night and music loudness. "Save as game defaults" keeps it all in this browser,
  * and the game starts with it from then on; "Copy values" gives the numbers to make them built-in.
+ * No Babylon here, so the admin page loads at once.
  */
 
 const SLIDERS: { key: keyof AdminSettings["hands"]; label: string; min: number; max: number }[] = [
@@ -26,31 +22,11 @@ const SLIDERS: { key: keyof AdminSettings["hands"]; label: string; min: number; 
   { key: "wd", label: "Wrist side (thumb ↔ little finger)", min: -1, max: 0.6 },
 ];
 
-/** Pose to hold while tuning (undefined: leave Arjun alone and just play). */
-const POSES: [string, Antic | null | undefined][] = [
-  ["Play normally", undefined],
-  ["Standing", null],
-  ["Arm circles", "armCircles"],
-  ["Side bend", "sideBend"],
-  ["Toe touch", "toeTouch"],
-  ["Stretch", "stretch"],
-  ["Twist", "twist"],
-  ["Knee lift", "kneeLift"],
-  ["Garba", "garba"],
-];
-
-const VIEWS: [string, number | null][] = [
-  ["Front", 0],
-  ["Back", Math.PI],
-  ["Left", Math.PI / 2],
-  ["Right", -Math.PI / 2],
-  ["Game camera", null],
-];
-
-const FOCUS: [string, RegExp][] = [
-  ["Both hands", /(^|_)hand_[lr]$/],
-  ["Left hand", /(^|_)hand_l$/],
-  ["Right hand", /(^|_)hand_r$/],
+const GRIP: { key: keyof AdminSettings["grip"]; label: string; min: number; max: number }[] = [
+  { key: "c", label: "Grip: finger curl", min: -0.3, max: 1.2 },
+  { key: "t", label: "Grip: thumb curl", min: 0, max: 1 },
+  { key: "fs", label: "Grip: finger spread", min: -1, max: 1 },
+  { key: "wt", label: "Grip: rotate hand", min: -2, max: 2 },
 ];
 
 const BTN = "flex:1 1 auto;padding:5px 7px;border:0;border-radius:6px;font:12px system-ui;cursor:pointer;color:#2a1c12";
@@ -59,28 +35,32 @@ export class AdminPanel {
   private s: AdminSettings = adminSettings();
   /** Hand sliders moved since the page opened (only these shape the pose being tuned). */
   private touched = new Set<string>();
-  private pose = "Standing";
-  private view: number | null = 0;
+  private pose = "Play normally";
+  private view: number | null = null;
   private focus = 0;
+  private who = "Arjun";
+  private tracks: string[] = [];
+  private playing: string | null = null;
+  private tracksBox!: HTMLDivElement;
   private zoom = 1.1;
   private doc: Document;
   private root: HTMLElement;
   private out!: HTMLPreElement;
   private status!: HTMLDivElement;
-  private skinBusy = false;
-  private skinAgain = false;
+  private conn!: HTMLDivElement;
+  private ch = new BroadcastChannel(CHANNEL);
+  /** When a game tab last answered, and whether its night is on. */
+  private seen = 0;
+  private night = false;
+  private repaint: (() => void)[] = [];
 
-  constructor(
-    private game: Game,
-    host?: HTMLElement,
-  ) {
+  constructor(host?: HTMLElement) {
     this.doc = host?.ownerDocument ?? document;
     if (host) {
-      host.replaceChildren(); // (the game page reloaded: start the panel afresh)
+      host.replaceChildren();
       this.root = host;
       this.root.style.cssText += ";color:#f6ead8;font:13px system-ui,sans-serif;padding:12px 14px;box-sizing:border-box";
     } else {
-      this.pose = "Standing";
       this.root = this.doc.createElement("div");
       this.root.style.cssText =
         "position:fixed;right:8px;top:8px;z-index:50;width:300px;max-height:calc(100vh - 16px);overflow:auto;" +
@@ -91,12 +71,48 @@ export class AdminPanel {
       this.doc.body.appendChild(this.root);
     }
     this.build();
-    if (this.s.music !== BUILT_IN.music) this.game.audio.score?.setVolume(this.s.music);
-    const tick = () => {
-      this.frame();
-      requestAnimationFrame(tick);
+    this.ch.onmessage = (e: MessageEvent<AdminMsg>) => {
+      const m = e.data;
+      if (m.type === "hello") this.push(); // a game tab (re)started: give it the panel's state
+      if (m.type === "here") {
+        this.seen = Date.now();
+        if (m.night !== this.night) {
+          this.night = m.night;
+          this.repaint.forEach((f) => f());
+        }
+        if (m.tracks.join("|") !== this.tracks.join("|") || m.playing !== this.playing) {
+          this.tracks = m.tracks;
+          this.playing = m.playing;
+          this.trackList();
+        }
+        this.connection();
+      }
     };
-    requestAnimationFrame(tick);
+    addEventListener("pagehide", () => this.send({ type: "bye" }));
+    this.push();
+    const ping = () => {
+      this.send({ type: "ping" });
+      setTimeout(() => this.connection(), 600);
+    };
+    ping();
+    setInterval(ping, 2500);
+  }
+
+  private send(m: AdminMsg) {
+    this.ch.postMessage(m);
+  }
+
+  /** Send everything the panel shows to every open game tab. */
+  private push() {
+    if (this.out) this.show();
+    this.send({ type: "state", s: this.s, pose: this.pose, view: this.view, who: this.who, focus: this.focus, zoom: this.zoom, touched: [...this.touched] });
+  }
+
+  private connection() {
+    const on = Date.now() - this.seen < 3500;
+    this.conn.innerHTML = on
+      ? '<span style="color:#9fdc7c">● Game connected</span>: changes show there live.'
+      : '<span style="color:#f08a6a">○ No game open.</span> <a href="./" target="_blank" style="color:#f3c77a">Open the game ↗</a> in another tab.';
   }
 
   // ------------------------------------------------------------------ building blocks
@@ -129,6 +145,7 @@ export class AdminPanel {
     });
     const paint = () => bs.forEach((b, i) => (b.style.background = i === active() ? "#f0b45a" : "#e9dcc8"));
     paint();
+    this.repaint.push(paint);
     this.root.appendChild(r);
   }
 
@@ -146,6 +163,7 @@ export class AdminPanel {
       val.textContent = (+inp.value).toFixed(2);
       on(+inp.value);
       this.show();
+      this.push();
     };
     this.root.append(lab, inp);
   }
@@ -153,17 +171,36 @@ export class AdminPanel {
   private build() {
     this.root.appendChild(this.el("div", "font-weight:800;font-size:16px", "⚙ A Believer: admin"));
     this.root.appendChild(
-      this.el("div", "opacity:.75;font-size:12px;margin-top:2px", "Changes show live. Save as game defaults to keep them."),
+      this.el("div", "opacity:.75;font-size:12px;margin-top:2px", "Changes show live in the game. Save as game defaults to keep them."),
     );
+    this.conn = this.el("div", "margin-top:8px;font-size:12px;line-height:1.5");
+    this.root.appendChild(this.conn);
+    this.connection();
 
     // ---- hands
-    this.heading("✋ Hands (everyone's relaxed hand)");
-    this.cap("Hold a pose");
+    this.heading("✋ Hands and poses");
+    this.root.appendChild(
+      this.el("div", "opacity:.75;font-size:12px", "The hand sliders shape every character's relaxed hand. Arjun holds the poses; the camera can look at anyone."),
+    );
+    this.cap("Arjun holds a pose");
     this.row(POSES.map((x) => x[0]), (i) => this.setPose(i), () => POSES.findIndex((x) => x[0] === this.pose));
+    this.cap("Camera looks at");
+    this.row(WHO, (i) => {
+      this.who = WHO[i];
+      if (this.who !== "Arjun" && this.view === null) this.view = 0;
+      this.repaint.forEach((f) => f());
+      this.push();
+    }, () => WHO.indexOf(this.who));
     this.cap("Look from");
-    this.row(VIEWS.map((x) => x[0]), (i) => (this.view = VIEWS[i][1]), () => VIEWS.findIndex((x) => x[1] === this.view));
+    this.row(VIEWS.map((x) => x[0]), (i) => {
+      this.view = VIEWS[i][1];
+      this.push();
+    }, () => VIEWS.findIndex((x) => x[1] === this.view));
     this.cap("Close-up on");
-    this.row(FOCUS.map((x) => x[0]), (i) => (this.focus = i), () => this.focus);
+    this.row(FOCUS.map((x) => x[0]), (i) => {
+      this.focus = i;
+      this.push();
+    }, () => this.focus);
     this.slider("Camera distance", 0.6, 3, this.zoom, (v) => (this.zoom = v), 0.05);
     for (const sl of SLIDERS) {
       this.slider(sl.label, sl.min, sl.max, this.s.hands[sl.key], (v) => {
@@ -171,28 +208,33 @@ export class AdminPanel {
         this.touched.add(sl.key);
       });
     }
+    this.cap("The hand that holds Dadi's (pick “Holding Dadi's hand” and Right hand to see it)");
+    for (const sl of GRIP) this.slider(sl.label, sl.min, sl.max, this.s.grip[sl.key], (v) => (this.s.grip[sl.key] = v));
 
     // ---- skin
     this.heading("🎨 Arjun's skin");
-    this.slider("Skin tone (lighter → darker)", -1, 1, this.s.skin.tone, (v) => {
-      this.s.skin.tone = v;
-      void this.retint();
-    });
-    this.slider("Skin warmth (cooler → warmer)", -1, 1, this.s.skin.warm, (v) => {
-      this.s.skin.warm = v;
-      void this.retint();
-    });
+    this.slider("Skin tone (lighter → darker)", -1, 1, this.s.skin.tone, (v) => (this.s.skin.tone = v));
+    this.slider("Skin warmth (cooler → warmer)", -1, 1, this.s.skin.warm, (v) => (this.s.skin.warm = v));
 
     // ---- world
     this.heading("🌙 World");
     this.row(["Day", "Night"], (i) => {
-      setNightEnabled(i === 1);
-      this.game.hud.syncNight();
-    }, () => (nightEnabled() ? 1 : 0));
-    this.slider("Music volume", 0, 2, this.s.music, (v) => {
-      this.s.music = v;
-      this.game.audio.score?.setVolume(v);
-    });
+      this.night = i === 1;
+      this.send({ type: "night", on: this.night });
+    }, () => (this.night ? 1 : 0));
+
+    // ---- music
+    this.heading("🎵 Music");
+    this.root.appendChild(
+      this.el("div", "opacity:.75;font-size:12px", "Every track in the BelieverGame/music folder. Add or remove files there and reload the game."),
+    );
+    this.slider("Music volume", 0, 2, this.s.music, (v) => (this.s.music = v));
+    this.tracksBox = this.el("div", "margin-top:8px");
+    this.root.appendChild(this.tracksBox);
+    const skip = this.el("button", BTN + ";margin-top:6px;background:#e9dcc8", "⏭ Next track");
+    skip.onclick = () => this.send({ type: "music", skip: true });
+    this.root.appendChild(skip);
+    this.trackList();
 
     // ---- keep
     this.heading("💾 Keep");
@@ -207,9 +249,13 @@ export class AdminPanel {
       saveAdminSettings(this.s);
       this.say("Saved. Reload the game to see the hands on every character.");
     }, "#f0b45a");
-    mk("Reload game", () => location.reload());
+    mk("Reload game", () => {
+      this.send({ type: "reload" });
+      this.say("Game reloading…");
+    });
     mk("Back to built-in", () => {
       clearAdminSettings();
+      this.send({ type: "reload" });
       location.reload();
     });
     const copy = mk("Copy values", () => {
@@ -231,82 +277,59 @@ export class AdminPanel {
     if (this.s.skin.tone || this.s.skin.warm) this.say("Arjun's saved skin shift is on.");
   }
 
+  /** One row per track: in the playlist or not, and ▶ to play it now; the one playing is lit. */
+  private trackList() {
+    const box = this.tracksBox;
+    box.replaceChildren();
+    if (!this.tracks.length) {
+      box.appendChild(this.el("div", "opacity:.7;font-size:12px", "(the tracks show here once the game is open)"));
+      return;
+    }
+    for (const name of this.tracks) {
+      const on = !this.s.musicOff.includes(name);
+      const r = this.el("div", "display:flex;align-items:center;gap:6px;padding:3px 4px;border-radius:6px" + (name === this.playing ? ";background:rgba(240,180,90,.22)" : ""));
+      const cb = this.el("input");
+      cb.type = "checkbox";
+      cb.checked = on;
+      cb.title = "In the playlist";
+      cb.onchange = () => {
+        this.s.musicOff = cb.checked ? this.s.musicOff.filter((x) => x !== name) : [...this.s.musicOff, name];
+        this.show();
+        this.push();
+      };
+      const lab = this.el("span", "flex:1;font-size:12px" + (on ? "" : ";opacity:.5;text-decoration:line-through"), (name === this.playing ? "♪ " : "") + name);
+      const play = this.el("button", BTN + ";flex:none;background:#e9dcc8", "▶");
+      play.title = "Play now";
+      play.onclick = () => {
+        this.s.musicOff = this.s.musicOff.filter((x) => x !== name);
+        this.push();
+        this.send({ type: "music", play: name });
+      };
+      r.append(cb, lab, play);
+      box.appendChild(r);
+    }
+  }
+
   private say(t: string) {
     this.status.textContent = t;
   }
 
   private text() {
     const r = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, +v.toFixed(2)]));
-    return `pose: ${this.pose}\nhands: ${JSON.stringify(r(this.s.hands))}\nskin: ${JSON.stringify(r(this.s.skin))}\nmusic: ${this.s.music.toFixed(2)}`;
+    return `pose: ${this.pose}\nhands: ${JSON.stringify(r(this.s.hands))}\ngrip: ${JSON.stringify(r(this.s.grip))}\nskin: ${JSON.stringify(r(this.s.skin))}\nmusic: ${this.s.music.toFixed(2)}${this.s.musicOff.length ? `  (off: ${this.s.musicOff.join(", ")})` : ""}`;
   }
 
   private show() {
     this.out.textContent = this.text();
   }
 
-  // ------------------------------------------------------------------ live effects
-
   private setPose(i: number) {
     const [name, kind] = POSES[i];
     this.pose = name;
-    const m = this.game.player?.model;
-    if (!m) return;
-    m.stopAnticNow();
-    if (kind) m.doAntic(kind);
+    // play normally hands the camera back to the game; holding a pose starts from the front
     if (kind === undefined) this.view = null;
-  }
-
-  /** Re-colour Arjun's texture (one pass at a time; a move during a pass runs once more after it). */
-  private async retint() {
-    if (this.skinBusy) {
-      this.skinAgain = true;
-      return;
-    }
-    this.skinBusy = true;
-    try {
-      const mat = this.game.scene.getMaterialByName("arjun_atlas") as StandardMaterial | null;
-      if (mat) await retintAtlas(this.game.scene, mat, this.s.skin.tone, this.s.skin.warm);
-    } finally {
-      this.skinBusy = false;
-    }
-    if (this.skinAgain) {
-      this.skinAgain = false;
-      void this.retint();
-    }
-  }
-
-  private frame() {
-    const g = this.game;
-    const m = g.player?.model;
-    if (!m || !g.player.enabled) return;
-    const kind = POSES.find((x) => x[0] === this.pose)?.[1];
-    if (kind === undefined) {
-      // play normally: the sliders still shape every relaxed hand, nothing else is held
-      m.tune = null;
-      Object.assign(REST_HAND, this.s.hands);
-    } else {
-      // a warm-up plays on a loop while it is picked; standing stays standing
-      if (kind) {
-        if (!m.anticKind) m.doAntic(kind);
-      } else m.holdStill();
-      // the sliders shape the held pose only: holding Dadi's hand, gripping and gestures keep their own hands
-      const t: Record<string, number> = {};
-      for (const k of this.touched) t[`${k}L`] = t[`${k}R`] = this.s.hands[k as keyof AdminSettings["hands"]];
-      m.tune = this.touched.size && m.holdHand === 0 && (m.anticKind ?? null) === kind ? t : null;
-    }
-    if (this.view === null) {
-      if (g.cam.override && (g.cam.override as { hands?: boolean }).hands) g.cam.override = null;
-      return;
-    }
-    const hands = m.root.getDescendants(false, (n) => n instanceof TransformNode && FOCUS[this.focus][1].test(n.name)) as TransformNode[];
-    const target = hands.length
-      ? hands.reduce((a, n) => a.addInPlace(n.getAbsolutePosition()), new Vector3()).scaleInPlace(1 / hands.length)
-      : g.player.position.add(new Vector3(0, 0.9, 0));
-    const yaw = g.player.yaw + this.view;
-    // one hand: come in closer (half the distance) and aim at the fingers, a little below the wrist
-    const d = this.focus ? this.zoom * 0.5 : this.zoom;
-    if (this.focus) target.y -= 0.06;
-    const pos = target.add(new Vector3(Math.sin(yaw) * d, 0.12 + d * 0.1, Math.cos(yaw) * d));
-    g.cam.override = Object.assign({ pos, target }, { hands: true });
+    else if (this.view === null) this.view = 0;
+    this.repaint.forEach((f) => f());
+    this.push();
   }
 }

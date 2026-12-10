@@ -25,6 +25,8 @@ export interface FaceShape {
  *  reference photo: fingers long and side by side (curl c, spread fs), the hand turned (wt) so the
  *  palm faces the thigh with the thumb forward. Used wherever a hand just hangs or moves loosely. */
 export const REST_HAND = adminSettings().hands; // the admin page (admin.html) can change it
+/** The hand that holds someone else's (Arjun's right round Dadi's), also set from the admin page. */
+export const HOLD_HAND = adminSettings().grip;
 
 /** A skin tone anywhere between the lightest and the deepest Indian tones (t 0..1). */
 export function skinTone(t: number, warm = 0): string {
@@ -1142,8 +1144,9 @@ export class PersonModel {
       j.eR = -0.42;
     }
     // a hand that holds someone's hand closes round theirs
-    if (this.holdHand < 0) { j.cL = 0.62; j.tL = 0.55; j.wtL = -0.4; }
-    if (this.holdHand > 0) { j.cR = 0.62; j.tR = 0.55; j.wtR = -0.4; }
+    const H = HOLD_HAND;
+    if (this.holdHand < 0) { j.cL = H.c; j.tL = H.t; j.fsL = H.fs; j.wtL = H.wt; }
+    if (this.holdHand > 0) { j.cR = H.c; j.tR = H.t; j.fsR = H.fs; j.wtR = H.wt; }
     // carried things are gripped: briefcase handle or walking stick in the right hand
     if (this.grip && this.pose !== "pranam" && this.pose !== "dandavat" && this.pose !== "clap") {
       j.cR = 0.9; j.tR = 0.8; j.iR = 0;

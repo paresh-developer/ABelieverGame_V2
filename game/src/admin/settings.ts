@@ -5,17 +5,23 @@
 export interface AdminSettings {
   /** Everyone's relaxed open hand (see REST_HAND in PersonModel). */
   hands: { c: number; fs: number; wt: number; t: number; i: number; wf: number; wd: number };
+  /** The hand that holds someone's hand (Arjun walking Dadi across): curl, thumb, spread, wrist turn. */
+  grip: { c: number; t: number; fs: number; wt: number };
   /** Arjun's skin shift on his baked texture: tone -1 lighter .. +1 darker, warm -1 cooler .. +1 warmer. */
   skin: { tone: number; warm: number };
   /** Background music loudness (1 = as shipped). */
   music: number;
+  /** Tracks (file names without the extension) left out of the playlist. */
+  musicOff: string[];
 }
 
 /** The shipped values: hands tuned with the user against a standing reference photo. */
 export const BUILT_IN: AdminSettings = {
   hands: { c: -0.05, fs: -0.98, wt: -0.47, t: 0.3, i: 0, wf: 0.08, wd: -0.45 },
+  grip: { c: 0.62, t: 0.55, fs: -0.98, wt: -0.4 },
   skin: { tone: 0, warm: 0 },
   music: 1,
+  musicOff: [],
 };
 
 const KEY = "aBeliever.admin";
@@ -34,8 +40,10 @@ export function adminSettings(): AdminSettings {
   const s = stored();
   return {
     hands: { ...BUILT_IN.hands, ...s.hands },
+    grip: { ...BUILT_IN.grip, ...s.grip },
     skin: { ...BUILT_IN.skin, ...s.skin },
     music: typeof s.music === "number" ? s.music : BUILT_IN.music,
+    musicOff: Array.isArray(s.musicOff) ? s.musicOff : [],
   };
 }
 

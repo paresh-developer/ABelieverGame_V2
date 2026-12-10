@@ -1,6 +1,8 @@
 /**
- * The background score: the game's own music tracks (game/public/assets/music), played as a
- * shuffled playlist, one after another with a short fade between them.
+ * The background score: every track in the project's music folder (BelieverGame/music: drop an
+ * MP3, OGG, M4A or WAV in there and it is part of the game), played as a shuffled playlist, one
+ * after another with a short fade between them. The admin page can leave tracks out, play one now
+ * or skip to the next.
  *
  * Tracks are streamed through an <audio> element into the Web Audio graph (MediaElementSource), so
  * a 6 MB MP3 is never decoded whole into memory: important on low-memory phones. The element is
@@ -10,7 +12,11 @@
 
 import { adminSettings } from "../admin/settings";
 
-const TRACKS = ["abstract_ambient_beauty.mp3", "ocean.mp3", "vibes_of_nature.mp3", "inspirational.mp3"];
+const FILES = import.meta.glob("../../../music/*.{mp3,ogg,m4a,wav,opus}", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
+/** The tracks, by name (the file name without its extension), in name order. */
+export const TRACKS = Object.entries(FILES)
+  .map(([path, url]) => ({ name: path.split("/").pop()!.replace(/\.[^.]+$/, ""), url }))
+  .sort((a, b) => a.name.localeCompare(b.name));
 
 /** Loudness of the score at level 1 (it sits under the town, the voices and the bells). */
 const VOLUME = 0.32;
@@ -28,6 +34,10 @@ export class Score {
   private pauseAt = 0;
   /** Loudness multiplier from the admin page (1 = as shipped). */
   private volume = adminSettings().music;
+  /** Tracks left out of the playlist (admin page). */
+  private off = new Set(adminSettings().musicOff);
+  /** Name of the track loaded now (null: none). */
+  current: string | null = null;
 
   constructor(
     private ctx: AudioContext,
@@ -67,6 +77,26 @@ export class Score {
     this.out.gain.setTargetAtTime(this.level * VOLUME * this.volume, this.ctx.currentTime, 0.2);
   }
 
+  /** Leave these tracks out (the admin page's track switches). The one playing finishes unless it was switched off. */
+  setOff(names: string[]) {
+    this.off = new Set(names);
+    this.order = [];
+    if (this.current && this.off.has(this.current)) this.nextTrack();
+  }
+
+  /** Play this track now (it joins the playlist if it was off). */
+  playNow(name: string) {
+    const t = TRACKS.find((x) => x.name === name);
+    if (!t) return;
+    this.off.delete(name);
+    this.load(t.name, t.url, true);
+  }
+
+  /** Skip to the next track of the playlist. */
+  skip() {
+    this.nextTrack();
+  }
+
   dispose() {
     clearInterval(this.timer);
     this.audio.pause();
@@ -88,14 +118,27 @@ export class Score {
 
   /** The next track of a shuffled order; a new shuffle each time round (never the same twice running). */
   private nextTrack(play = true) {
+    const on = TRACKS.filter((t) => !this.off.has(t.name)).map((t) => t.name);
+    if (!on.length) {
+      // every track switched off: silence
+      this.current = null;
+      this.audio.pause();
+      this.audio.removeAttribute("src");
+      return;
+    }
     this.idx++;
     if (this.idx >= this.order.length) {
-      const last = this.order[this.order.length - 1];
-      this.order = [...TRACKS].sort(() => Math.random() - 0.5);
-      if (this.order[0] === last && this.order.length > 1) this.order.push(this.order.shift()!);
+      this.order = [...on].sort(() => Math.random() - 0.5);
+      if (this.order[0] === this.current && this.order.length > 1) this.order.push(this.order.shift()!);
       this.idx = 0;
     }
-    this.audio.src = `assets/music/${this.order[this.idx]}`;
+    const t = TRACKS.find((x) => x.name === this.order[this.idx])!;
+    this.load(t.name, t.url, play);
+  }
+
+  private load(name: string, url: string, play: boolean) {
+    this.current = name;
+    this.audio.src = url;
     const now = this.ctx.currentTime;
     this.trackGain.gain.cancelScheduledValues(now);
     this.trackGain.gain.setValueAtTime(0, now);

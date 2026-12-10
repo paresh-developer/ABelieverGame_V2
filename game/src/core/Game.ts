@@ -357,7 +357,9 @@ export class Game implements GameCtx {
       this.input.allowPointerLock = false;
       this.input.releasePointer();
       const s = this.karma.state;
-      this.hud.showLedger(s.ledger, s.punya, s.paap, s.sh);
+      this.hud.showLedger(s.ledger, s.punya, s.paap, s.sh, undefined, () => {
+        if (this.state === "ledger") this.enterPlay();
+      });
     } else if (this.state === "ledger") {
       this.enterPlay();
     }
@@ -935,7 +937,13 @@ export class Game implements GameCtx {
       input.endFrame();
       return;
     }
-    if (this.state === "ledger" && input.pressed("ledger")) this.toggleLedger();
+    // close the ledger with Tab or Esc; this frame's key press is used up here, or the play code
+    // below would read the same Tab and open the ledger again at once (it used to look stuck)
+    if (this.state === "ledger" && (input.pressed("ledger") || input.pressed("pause"))) {
+      this.toggleLedger();
+      input.endFrame();
+      return;
+    }
     if (this.state !== "play") {
       this.cam.update(dt, this.focus(), null);
       input.endFrame();

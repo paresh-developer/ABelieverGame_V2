@@ -668,12 +668,19 @@ export class Hud {
     this.controlsList(p);
   }
 
-  showLedger(entries: LedgerEntry[], punya: number, paap: number, sh: number, final?: { title: string; text: string; blessed: boolean; onAgain: () => void }) {
+  showLedger(
+    entries: LedgerEntry[],
+    punya: number,
+    paap: number,
+    sh: number,
+    final?: { title: string; text: string; blessed: boolean; onAgain: () => void },
+    onClose?: () => void,
+  ) {
     const o = this.makeOverlay(final ? 0.88 : 0.8);
     const p = this.panel(o, 760);
     const head = text(final ? "Chitragupta's Ledger" : "Karma Ledger", 40, SAFFRON, true);
     p.addControl(head);
-    p.addControl(text(final ? "The record of your day in Ratnapur" : "Your deeds so far  ·  [Tab] close", 16, "#d5b48a"));
+    p.addControl(text(final ? "The record of your day in Ratnapur" : "Your deeds so far  ·  [Tab] or [Esc] to go back", 16, "#d5b48a"));
     const totals = text(`Punya ${punya}    ·    Paap ${paap}    ·    Spiritual Health ${Math.round(sh)}`, 20, CREAM, true);
     totals.paddingTop = "10px";
     totals.paddingBottom = "8px";
@@ -700,6 +707,11 @@ export class Hud {
     }
     sv.addControl(list);
     p.addControl(sv);
+    if (onClose) {
+      const back = this.button("Back to game", onClose, true);
+      back.paddingTop = "14px";
+      p.addControl(back);
+    }
 
     if (final) {
       const v = text(final.title, 34, final.blessed ? "#ffd54f" : "#d5dbdb", true);

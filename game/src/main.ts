@@ -13,10 +13,9 @@ async function boot() {
   const game = new Game(engine, canvas, plugin);
   (window as unknown as { game: Game }).game = game; // handy for debugging in the console
   document.getElementById("boot")?.remove();
-  // admin panel: beside the game on admin.html (which opens the game with ?admin), or over it with ?hands
-  const q = new URLSearchParams(location.search);
-  const host = q.has("admin") && window.parent !== window ? window.parent.document.getElementById("admin-panel") : null;
-  if (host || q.has("hands")) void import("./ui/AdminPanel").then((m) => new m.AdminPanel(game, host ?? undefined));
+  // the admin page (admin.html, in another tab) drives this game through AdminLink; ?hands puts the panel over the game
+  void import("./admin/AdminLink").then((m) => new m.AdminLink(game));
+  if (new URLSearchParams(location.search).has("hands")) void import("./ui/AdminPanel").then((m) => new m.AdminPanel());
   engine.runRenderLoop(() => game.scene.render());
   window.addEventListener("resize", () => engine.resize());
 }
