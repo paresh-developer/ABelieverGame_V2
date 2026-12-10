@@ -140,6 +140,9 @@ const KEYS = Object.keys({
   tLx: 0, tLy: 0, kL: 0, kLz: 0, tRx: 0, tRy: 0, kR: 0, kRz: 0, skirt: 0, aL: 0, aR: 0,
   cL: 0, cR: 0, tL: 0, tR: 0, iL: 0, iR: 0, fsL: 0, fsR: 0, wfL: 0, wfR: 0, wdL: 0, wdR: 0, wtL: 0, wtR: 0, toeL: 0, toeR: 0,
 } satisfies J) as (keyof J)[];
+/** Joint angles of one frame (the model studio reads and overrides them). */
+export type Joints = J;
+export const JOINT_KEYS: readonly (keyof J)[] = KEYS;
 
 /** Sashtang dandavat pranam timeline, in seconds. */
 const DANDAVAT_LEN = 6.2;
@@ -1654,6 +1657,11 @@ export class PersonModel {
 
   /** Development only: joint overrides applied on top of the current pose every frame. */
   tune: Partial<J> | null = null;
+
+  /** The joints as last applied (smoothed): the model studio shows them. */
+  get joints(): Readonly<J> {
+    return this.j;
+  }
 
   /** Meshes that were showing when the person was hidden (null = not hidden). */
   private shown: AbstractMesh[] | null = null;

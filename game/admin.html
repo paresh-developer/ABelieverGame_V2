@@ -5,13 +5,25 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>A Believer: admin</title>
     <style>
-      html, body { margin: 0; min-height: 100%; background: #1a120c; }
-      /* the panel alone: open the game itself in another tab (the panel links to it) */
-      #admin-panel { max-width: 460px; margin: 0 auto; min-height: 100vh; background: #2a1c14; }
+      html, body { margin: 0; height: 100%; background: #1a120c; }
+      body { display: flex; flex-direction: column; }
+      /* two tabs: the live game's settings (the game runs in its own tab) and the model studio */
+      #tabs { display: flex; gap: 4px; padding: 6px 8px 0; background: #140d08; flex: 0 0 auto; }
+      #tabs button { padding: 7px 14px; border: 0; border-radius: 7px 7px 0 0; font: 600 13px system-ui; cursor: pointer; background: #3a2a1e; color: #e8d6bf; }
+      #tabs button.on { background: #2a1c14; color: #f0b45a; }
+      #live { flex: 1 1 auto; overflow-y: auto; }
+      #admin-panel { max-width: 460px; margin: 0 auto; min-height: 100%; background: #2a1c14; }
+      #studio { flex: 1 1 auto; min-height: 0; }
+      @media (max-width: 760px) { #studio > div:first-child { width: 100% !important; flex-basis: 45% !important; } #studio { flex-direction: column; } }
     </style>
   </head>
   <body>
-    <main id="admin-panel"></main>
+    <nav id="tabs">
+      <button data-tab="live">⚙ Live game</button>
+      <button data-tab="studio">🎭 Model studio</button>
+    </nav>
+    <div id="live"><main id="admin-panel"></main></div>
+    <div id="studio" hidden></div>
     <script type="module" src="/src/admin/page.ts"></script>
   </body>
 </html>
