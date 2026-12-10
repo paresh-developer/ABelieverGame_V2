@@ -1,0 +1,341 @@
+import {
+  Color3,
+  DynamicTexture,
+  Mesh,
+  MeshBuilder,
+  PhysicsBody,
+  PhysicsMotionType,
+  PhysicsShapeCapsule,
+  Quaternion,
+  Scene,
+  StandardMaterial,
+  Vector3,
+} from "@babylonjs/core";
+import { GROUP, angleDiff, dist2D } from "../core/helpers";
+import { PersonModel, type PersonSpec } from "./PersonModel";
+import { tr } from "../i18n/lang";
+
+/** What people say when they walk into each other, and the reply. */
+const BUMP_LINES: [string, string][] = [
+  ["Arre, dhyaan se!", "Sorry, bhai!"],
+  ["Maaf kijiye.", "Koi baat nahi."],
+  ["Oh! Sorry, sorry.", "Arre, koi baat nahi."],
+  ["Dekh ke chalo, bhai!", "Haan haan, sorry."],
+];
+
+/**
+ * A townsperson: stand-in model + kinematic capsule so the car can hit them.
+ * Movement is script-driven (walkTo / follow / path).
+ */
+export class Npc {
+  readonly model: PersonModel;
+  readonly collider: Mesh;
+  readonly body: PhysicsBody;
+  yaw = 0;
+  speed = 0;
+  walkSpeed = 1.3;
+  target: Vector3 | null = null;
+  onArrive: (() => void) | null = null;
+  fallenTimer = 0;
+  frozen = false;
+  /** Walking hand in hand: keep to this spot and face this way (overrides walkTo). */
+  led: { pos: Vector3; yaw: number } | null = null;
+  private bubble: Mesh | null = null;
+  private bubbleTimer = 0;
+  private talkTimer = 0;
+  /** Set by the game each frame: where the player is, so people glance at and turn towards them. */
+  static player: Vector3 | null = null;
+  private wantYaw: number | null = null;
+  private turnDone: (() => void) | null = null;
+  /** Set by the game: speaks bubble lines aloud when the player is near. */
+  static onSay: ((npc: Npc, text: string) => void) | null = null;
+  /** Everyone, so people can keep out of each other's way. */
+  static all: Npc[] = [];
+  /** Other things people walk around (the cow): a centre and a radius. */
+  static obstacles: { p: Vector3; r: number }[] = [];
+  /** 0 = crowd (gives way to everybody), 1 = story characters (keep their marks). */
+  rank = 1;
+  /** Seconds to stand still (after a bump, while chatting). */
+  pauseT = 0;
+  moving = false;
+  private bumpCd = 0;
+
+  constructor(private scene: Scene, spec: PersonSpec, pos: Vector3, yaw = 0) {
+    this.model = new PersonModel(scene, spec);
+    this.collider = MeshBuilder.CreateCapsule(spec.name + "_col", { height: this.model.height, radius: 0.3 }, scene);
+    this.collider.isVisible = false;
+    this.collider.metadata = { npc: this };
+    this.collider.rotationQuaternion = Quaternion.Identity();
+    this.body = new PhysicsBody(this.collider, PhysicsMotionType.ANIMATED, false, scene);
+    const h = this.model.height / 2 - 0.3;
+    const shape = new PhysicsShapeCapsule(new Vector3(0, -h, 0), new Vector3(0, h, 0), 0.3, scene);
+    shape.filterMembershipMask = GROUP.NPC;
+    this.body.shape = shape;
+    this.body.disablePreStep = false;
+    this.place(pos, yaw);
+    Npc.all.push(this);
+  }
+
+  get name() {
+    return this.model.spec.name;
+  }
+
+  get position() {
+    return this.model.root.position;
+  }
+
+  place(p: Vector3, yaw?: number) {
+    this.model.root.position.copyFrom(p);
+    if (yaw !== undefined) this.yaw = yaw;
+    this.sync();
+  }
+
+  walkTo(p: Vector3, onArrive?: () => void) {
+    this.target = p.clone();
+    this.onArrive = onArrive ?? null;
+  }
+
+  face(p: Vector3) {
+    this.yaw = Math.atan2(p.x - this.position.x, p.z - this.position.z);
+    this.wantYaw = null;
+  }
+
+  /** Turn smoothly to face a point (shuffling the feet); resolves once facing it. */
+  turnTo(p: Vector3): Promise<void> {
+    this.turnDone?.();
+    this.wantYaw = Math.atan2(p.x - this.position.x, p.z - this.position.z);
+    return new Promise((res) => (this.turnDone = res));
+  }
+
+  knockDown() {
+    this.fallenTimer = 4;
+    this.model.setPose("fallen");
+    this.target = null;
+  }
+
+  /** Floating speech bubble above the head. */
+  say(english: string, seconds = 3) {
+    const text = tr(english);
+    this.bubble?.dispose(false, true);
+    this.model.talking = true;
+    this.talkTimer = Math.min(seconds, 0.6 + text.length * 0.06);
+    Npc.onSay?.(this, text);
+    const w = Math.min(4.5, 0.5 + text.length * 0.11);
+    const plane = MeshBuilder.CreatePlane("bubble", { width: w, height: 0.5 }, this.scene);
+    plane.billboardMode = Mesh.BILLBOARDMODE_ALL;
+    plane.parent = this.model.root;
+    plane.position.y = this.model.height + 0.45;
+    const tex = new DynamicTexture("bubbleTex", { width: Math.round(w * 128), height: 64 }, this.scene, true);
+    tex.hasAlpha = true;
+    const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+    ctx.fillStyle = "rgba(255,248,231,0.92)";
+    ctx.beginPath();
+    ctx.roundRect(2, 2, w * 128 - 4, 60, 18);
+    ctx.fill();
+    ctx.fillStyle = "#3b2a1a";
+    ctx.font = 'bold 30px "Nirmala UI", "Segoe UI", sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, (w * 128) / 2, 33);
+    tex.update();
+    const m = new StandardMaterial("bubbleMat", this.scene);
+    m.diffuseTexture = tex;
+    m.useAlphaFromDiffuseTexture = true;
+    m.emissiveColor = Color3.White();
+    m.disableLighting = true;
+    m.backFaceCulling = false;
+    plane.material = m;
+    this.bubble = plane;
+    this.bubbleTimer = seconds;
+  }
+
+  update(dt: number) {
+    if (this.talkTimer > 0) {
+      this.talkTimer -= dt;
+      if (this.talkTimer <= 0) this.model.talking = false;
+    }
+    if (this.bubble) {
+      this.bubbleTimer -= dt;
+      if (this.bubbleTimer <= 0) {
+        this.bubble.dispose(false, true);
+        this.bubble = null;
+      }
+    }
+    if (this.fallenTimer > 0) {
+      this.fallenTimer -= dt;
+      if (this.fallenTimer <= 0) this.model.setPose("none");
+      this.model.update(dt, 0);
+      return;
+    }
+    if (this.led) {
+      // arm in arm: stay at the given spot beside the leader, no sidestepping round him
+      const to = this.led.pos.subtract(this.position);
+      to.y = 0;
+      const d = to.length();
+      const step = Math.min(d, 1.4 * dt);
+      if (d > 0.01) this.position.addInPlace(to.scale(step / d));
+      this.position.y += (this.led.pos.y - this.position.y) * Math.min(1, dt * 4);
+      this.yaw += angleDiff(this.yaw, d > 0.3 ? Math.atan2(to.x, to.z) : this.led.yaw) * Math.min(1, dt * 5);
+      this.speed = d > 0.05 ? step / Math.max(dt, 1e-3) : 0;
+      this.moving = this.speed > 0.1;
+      this.model.look = 0;
+      this.sync();
+      this.model.update(dt, this.speed);
+      return;
+    }
+    this.speed = 0;
+    if (this.bumpCd > 0) this.bumpCd -= dt;
+    const paused = this.pauseT > 0;
+    if (paused) this.pauseT -= dt;
+    this.moving = false;
+    if (this.target && !this.frozen && !paused) {
+      const d = dist2D(this.position, this.target);
+      if (d < 0.25) {
+        this.target = null;
+        const cb = this.onArrive;
+        this.onArrive = null;
+        cb?.();
+      } else {
+        const dir = this.target.subtract(this.position);
+        dir.y = 0;
+        dir.normalize();
+        const { side, slow } = this.steer(dir, d);
+        // sidestep: bend the heading to the side, more the closer the other person is
+        dir.addInPlace(new Vector3(dir.z, 0, -dir.x).scale(side)).normalize();
+        const want = Math.atan2(dir.x, dir.z);
+        this.yaw += angleDiff(this.yaw, want) * Math.min(1, dt * 6);
+        const sp = this.walkSpeed * slow;
+        const step = Math.min(d, sp * dt);
+        this.position.addInPlace(dir.scale(step));
+        this.position.y += (this.target.y - this.position.y) * Math.min(1, dt * 4);
+        this.speed = sp;
+        this.moving = true;
+      }
+    }
+    if (this.moving || this.rank === 0) this.separate();
+    let turning = 0;
+    if (!this.target || this.frozen || paused) {
+      const me = Npc.player;
+      const pose = this.model.pose;
+      if (this.wantYaw === null && me && pose === "none") {
+        // turn the body towards someone who comes close and is not in view
+        const d = dist2D(this.position, me);
+        const want = Math.atan2(me.x - this.position.x, me.z - this.position.z);
+        if (d < 3.2 && Math.abs(angleDiff(this.yaw, want)) > 1.0) this.wantYaw = want;
+      }
+      if (this.wantYaw !== null) {
+        const diff = angleDiff(this.yaw, this.wantYaw);
+        const step = Math.sign(diff) * Math.min(Math.abs(diff), dt * 2.6);
+        this.yaw += step;
+        turning = Math.abs(step) / Math.max(dt, 1e-3);
+        if (Math.abs(diff) < 0.05) {
+          this.wantYaw = null;
+          const done = this.turnDone;
+          this.turnDone = null;
+          done?.();
+        }
+      }
+      // glance: head follows the player within 7 m (limited to what a neck can do)
+      if (me && dist2D(this.position, me) < 7) {
+        const rel = angleDiff(this.yaw, Math.atan2(me.x - this.position.x, me.z - this.position.z));
+        this.model.look = Math.max(-1.05, Math.min(1.05, rel)) * (Math.abs(rel) < 2.2 ? 1 : 0);
+      } else this.model.look = 0;
+    } else this.model.look = 0;
+    this.sync();
+    // a turn on the spot reads as small steps
+    this.model.update(dt, this.speed || (turning > 0.3 ? 0.45 : 0));
+  }
+
+  /**
+   * Look ahead for people (and the cow) in the way. Returns a sideways nudge (+ right, - left)
+   * and a slow-down factor. Indians keep left, so when someone is straight ahead both step left
+   * and pass each other naturally.
+   */
+  private steer(dir: Vector3, toTarget: number): { side: number; slow: number } {
+    const p = this.position;
+    const rx = dir.z;
+    const rz = -dir.x;
+    let side = 0;
+    let slow = 1;
+    const consider = (q: Vector3, r: number, moving: boolean) => {
+      const dx = q.x - p.x;
+      const dz = q.z - p.z;
+      const d = Math.hypot(dx, dz);
+      const look = 2.4 + r;
+      if (d > look || d < 1e-3 || d > toTarget + 0.6) return;
+      const ahead = dx * dir.x + dz * dir.z;
+      if (ahead < -0.05) return;
+      const lat = dx * rx + dz * rz;
+      const clear = r + 0.42;
+      if (Math.abs(lat) > clear + 0.2) return;
+      const urgency = 1 - d / look;
+      const s = lat > 0.06 ? -1 : lat < -0.06 ? 1 : -1;
+      side += s * urgency * (0.6 + (clear - Math.abs(lat)) * 1.6);
+      if (ahead < 1.0 + r && Math.abs(lat) < clear) slow = Math.min(slow, moving ? 0.5 : 0.7);
+    };
+    for (const o of Npc.all) {
+      if (o === this || !o.model.root.isEnabled()) continue;
+      consider(o.position, o.fallenTimer > 0 ? 0.7 : 0.3, o.moving);
+    }
+    for (const ob of Npc.obstacles) consider(ob.p, ob.r, false);
+    if (Npc.player && this.rank === 0) consider(Npc.player, 0.32, true);
+    return { side: Math.max(-1.4, Math.min(1.4, side)), slow };
+  }
+
+  /** Never stand inside someone else: push apart, the crowd giving way to story characters. */
+  private separate() {
+    const p = this.position;
+    const MIN = 0.62;
+    for (const o of Npc.all) {
+      if (o === this || o.rank < this.rank || !o.model.root.isEnabled()) continue;
+      const dx = p.x - o.position.x;
+      const dz = p.z - o.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= MIN) continue;
+      if (d < 1e-3) {
+        p.x += 0.05;
+        continue;
+      }
+      const share = o.rank > this.rank || !o.moving ? 1 : 0.5;
+      const push = (MIN - d) * share;
+      p.x += (dx / d) * push;
+      p.z += (dz / d) * push;
+      if (d < 0.52 && this.rank === 0 && this.moving) this.bump(o);
+    }
+    const push = (q: Vector3, min: number) => {
+      const dx = p.x - q.x;
+      const dz = p.z - q.z;
+      const d = Math.hypot(dx, dz);
+      if (d < min && d > 1e-3) {
+        p.x += (dx / d) * (min - d);
+        p.z += (dz / d) * (min - d);
+      }
+    };
+    for (const ob of Npc.obstacles) push(ob.p, ob.r + 0.3);
+    if (Npc.player && this.rank === 0) push(Npc.player, 0.6);
+  }
+
+  /** Two people walk into each other: both stop, look, and one says something. */
+  private bump(o: Npc) {
+    if (this.bumpCd > 0 || o.bumpCd > 0 || this.model.pose !== "none") return;
+    this.bumpCd = 9 + Math.random() * 6;
+    o.bumpCd = 9 + Math.random() * 6;
+    this.pauseT = Math.max(this.pauseT, 1.2);
+    void this.turnTo(o.position);
+    if (o.rank === 0) {
+      o.pauseT = Math.max(o.pauseT, 1.4);
+      void o.turnTo(this.position);
+    }
+    if (Math.random() < 0.75) {
+      const [a, b] = BUMP_LINES[Math.floor(Math.random() * BUMP_LINES.length)];
+      this.say(a, 2);
+      if (o.rank === 0) setTimeout(() => o.say(b, 2), 800);
+    }
+  }
+
+  private sync() {
+    this.model.root.rotation.y = this.yaw;
+    const p = this.model.root.position;
+    this.collider.position.set(p.x, p.y + this.model.height / 2, p.z);
+  }
+}

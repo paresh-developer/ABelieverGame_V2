@@ -1,0 +1,1079 @@
+import {
+  Color3,
+  ColorCurves,
+  Engine,
+  HavokPlugin,
+  Mesh,
+  MeshBuilder,
+  PhysicsEngineV2,
+  PointLight,
+  Scene,
+  StandardMaterial,
+  Vector3,
+} from "@babylonjs/core";
+import { Dhyana } from "../activity/Dhyana";
+import { AudioSynth } from "../audio/AudioSynth";
+import { Voice, voiceProfile } from "../audio/Voice";
+import { musicEnabled, nightEnabled, setNightEnabled, tr } from "../i18n/lang";
+import { Npc } from "../npc/Npc";
+import { Input } from "../input/Input";
+import { Interactions } from "../interaction/Interactable";
+import { KarmaSystem, type DharmaConfig } from "../karma/KarmaSystem";
+import rules from "../karma/dharmaRules.json";
+import { AARTI_AT, SandhyaAarti, STEP } from "../mission/sandhyaAarti";
+import { type Walker, Pedestrians } from "../npc/Pedestrians";
+import { type Role, talkFor } from "../npc/Folk";
+import { PlayerController } from "../player/PlayerController";
+import { ThirdPersonCamera } from "../player/ThirdPersonCamera";
+import { SaveSystem } from "../save/SaveSystem";
+import { Hud } from "../ui/Hud";
+import { Minimap } from "../ui/Minimap";
+import { Car, type CarHit } from "../vehicle/Car";
+import { Traffic } from "../vehicle/Traffic";
+import { setCharacterTextures } from "../npc/SkinnedBody";
+import { Cow } from "../npc/Cow";
+import { BENCHES, buildDistrict, type District } from "../world/District";
+import { Landscape, SEA_Y, sandY } from "../world/Landscape";
+import { Dhvaja, Wind, WindDust } from "../world/Wind";
+import { River } from "../world/River";
+import { POI, TEMPLE, inRect } from "../world/layout";
+import { Atmosphere } from "./Atmosphere";
+import { Quality, detectQuality, savedChoice } from "./Quality";
+import { Laari } from "../world/Laari";
+import { StreetLife } from "../world/StreetLife";
+import { Animals } from "../npc/Animals";
+import type { EngineSource } from "../audio/VehicleAudio";
+import { TouchControls } from "../ui/TouchControls";
+import { dist2D, mat, setSignResolution } from "./helpers";
+import type { GameCtx } from "./types";
+
+type State = "start" | "play" | "paused" | "ledger" | "dead" | "end";
+
+
+export class Game implements GameCtx {
+  scene: Scene;
+  input: Input;
+  hud: Hud;
+  voice = new Voice();
+  river!: River;
+  landscape!: Landscape;
+  private dhvaja: Dhvaja | null = null;
+  private dust!: WindDust;
+  inWater = false;
+  private waterT = 0;
+  karma: KarmaSystem;
+  audio = new AudioSynth();
+  player!: PlayerController;
+  car!: Car;
+  cam!: ThirdPersonCamera;
+  district!: District;
+  interactions = new Interactions();
+  atmosphere!: Atmosphere;
+  traffic!: Traffic;
+  peds!: Pedestrians;
+  dhyana!: Dhyana;
+  quality!: Quality;
+  street!: StreetLife;
+  laari!: Laari;
+  animals!: Animals;
+  private litterCarried = 0;
+  touch: TouchControls | null = null;
+  mission!: SandhyaAarti;
+  time = 0;
+  money = 200;
+  health = 100;
+  flags: Record<string, boolean | number> = {};
+  private state: State = "start";
+  private minimap!: Minimap;
+  private markers: Mesh[] = [];
+  private aura!: Mesh;
+  private auraLight!: PointLight;
+  private curves = new ColorCurves();
+  private atmoTimer = 0;
+  /** Night blend 0..1, easing toward the Night setting. */
+  private nightMix = nightEnabled() ? 1 : 0;
+  private saveTimer = 0;
+  private restarting = false;
+  private wasBlessed = false;
+  private wasLow = false;
+
+  constructor(private engine: Engine, private canvas: HTMLCanvasElement, physics: HavokPlugin) {
+    this.scene = new Scene(engine);
+    this.scene.enablePhysics(new Vector3(0, -9.81, 0), physics);
+    this.input = new Input(canvas);
+    this.hud = new Hud(this.scene);
+    // phones and tablets get the on-screen controls at once; a touchscreen laptop gets them the first time it is touched
+    const useTouch = () => {
+      if (this.touch) return;
+      this.touch = new TouchControls(this.input, canvas, {
+        prana: () => this.player?.pranaUnlocked ?? false,
+        choices: () => this.hud.choiceCount,
+        choiceAnchor: () => this.hud.dialogueAnchor(),
+      });
+      this.hud.touch = true;
+      this.minimap?.setTouchLayout(true);
+    };
+    if (TouchControls.wanted()) useTouch();
+    else window.addEventListener("touchstart", useTouch, { once: true, passive: true });
+    this.karma = new KarmaSystem(rules as DharmaConfig);
+    this.build();
+  }
+
+  private physics() {
+    return this.scene.getPhysicsEngine() as PhysicsEngineV2;
+  }
+
+  // ------------------------------------------------------------------ build
+
+  private build() {
+    const scene = this.scene;
+    this.atmosphere = new Atmosphere(scene);
+    const choice = savedChoice();
+    const lowGfx = (choice === "auto" ? detectQuality(this.engine) : choice) === "low";
+    setSignResolution(lowGfx ? 0.5 : 1);
+    Cow.lowDetail = lowGfx;
+    setCharacterTextures(lowGfx);
+    this.district = buildDistrict(scene, lowGfx);
+    this.street = new StreetLife(scene, lowGfx);
+    // the sabzi-wala's laari goes door to door down the homes' lane
+    this.laari = new Laari(scene, lowGfx, { x: 26.4, z0: -42, z1: 38, doors: [-36, -19, -2, 15, 32] });
+    // his calls carry down the lane: loud beside the cart, fainter further off, unheard past 20 m
+    this.laari.call = (text, at) => {
+      const d = dist2D(at, this.focus());
+      const vol = Math.pow(Math.max(0, 1 - d / 20), 1.5);
+      if (vol > 0.06) this.voice.speak(text, voiceProfile("Sabzi-wala", false), () => {}, false, vol);
+    };
+    this.district.shadowCasters.push(...this.street.casters);
+    this.animals = new Animals(scene, this.audio, lowGfx, () => this.scene.activeCamera?.position ?? Vector3.Zero());
+    this.river = new River(scene);
+    this.landscape = new Landscape(scene, lowGfx);
+    const flag = scene.getMeshByName("dhvaja") as Mesh | null;
+    if (flag) this.dhvaja = new Dhvaja(scene, flag);
+    this.dust = new WindDust(scene, lowGfx);
+
+    this.cam = new ThirdPersonCamera(scene, this.input);
+    this.player = new PlayerController(scene, this.input, this.cam, POI.spawn, POI.spawnYaw);
+    // idle antics: left alone, Arjun hums, squats, meditates, warms up...
+    this.player.model.onAntic = (cue) => {
+      if (cue === "hum") this.audio.hum(11);
+      else if (cue === "hum-end") this.audio.stopHum();
+      else if (cue === "clap") this.audio.clap(0.12);
+      else if (cue === "om") this.audio.startDhyana();
+      else if (cue === "om-end") this.audio.stopDhyana();
+    };
+    this.player.onHardLanding = (impact) => this.hurt((impact - 9) * 6, "fall");
+
+    this.car = new Car(scene, this.input, POI.car, POI.carYaw);
+    this.car.onHit = (h) => this.onCarHit(h);
+    this.car.onHorn = () => this.onHorn();
+
+    this.traffic = new Traffic(scene);
+    this.traffic.honk = (p) => {
+      const d = dist2D(p, this.focus());
+      if (d < 40) this.audio.horn(0.18 * (1 - d / 40), 0.3, 0.9 + Math.random() * 0.2);
+    };
+    this.peds = new Pedestrians(scene, lowGfx);
+
+    this.mission = new SandhyaAarti(this);
+    this.mission.spawn();
+    this.hookVoices();
+    this.registerGhat();
+    this.registerChabutro();
+    this.registerDhyana();
+    this.registerSwachhta();
+    this.registerTalk();
+    this.registerBenches();
+    this.traffic.obstacles = () => {
+      const o: Vector3[] = [this.car.position];
+      if (!this.player.inVehicle) o.push(this.player.feet());
+      for (const n of this.peds.npcs()) o.push(n.position);
+      o.push(...this.mission.trafficObstacles());
+      o.push(...this.animals.obstacles());
+      return o;
+    };
+
+    // shadows + post-processing, by quality level (phones: only people and vehicles cast shadows)
+    const dynamicCasters = () =>
+      [
+        ...this.player.model.meshes(),
+        ...this.car.model.root.getChildMeshes(),
+        ...this.traffic.meshes(),
+        ...this.peds.npcs().flatMap((n) => n.model.meshes()),
+        ...this.mission.npcs().flatMap((n) => n.model.meshes()),
+        ...this.animals.meshes(),
+      ] as Mesh[];
+    this.quality = new Quality(this.engine, scene, this.cam.camera, this.atmosphere, this.atmosphere.sunDisc, dynamicCasters, () => [...this.district.shadowCasters] as Mesh[]);
+    const QL: Record<string, string> = { auto: "Auto", low: "Low", medium: "Medium", high: "High" };
+    this.hud.graphics = {
+      label: () => (this.quality.choice === "auto" ? `Auto (${QL[this.quality.level]})` : QL[this.quality.choice]),
+      cycle: () => {
+        const order = ["auto", "low", "medium", "high"] as const;
+        this.quality.set(order[(order.indexOf(this.quality.choice) + 1) % order.length]);
+      },
+    };
+
+    // spiritual aura (visible when blessed)
+    this.aura = MeshBuilder.CreateTorus("aura", { diameter: 1.3, thickness: 0.06, tessellation: 32 }, scene);
+    this.aura.material = mat(scene, "#ffd54f", { emissive: 1, alpha: 0.75 });
+    this.aura.isVisible = false;
+    this.auraLight = new PointLight("auraLight", Vector3.Zero(), scene);
+    this.auraLight.diffuse = new Color3(1, 0.8, 0.4);
+    this.auraLight.range = 4;
+    this.auraLight.intensity = 0;
+
+    // image processing: SH drives saturation + vignette
+    const ip = scene.imageProcessingConfiguration;
+    ip.colorCurvesEnabled = true;
+    ip.colorCurves = this.curves;
+    ip.vignetteEnabled = true;
+    ip.vignetteColor.set(0.1, 0.05, 0.02, 1);
+    ip.vignetteWeight = 1.2;
+    ip.contrast = 1.08;
+    ip.exposure = 1.05;
+    ip.toneMappingEnabled = true;
+
+    this.minimap = new Minimap(this.hud.ui, !!this.touch);
+    scene.activeCamera = this.cam.camera;
+    scene.skipPointerMovePicking = true;
+
+    scene.onBeforeRenderObservable.add(() => this.tick());
+    // Esc while the mouse is captured releases the lock without a keydown: treat that as pause.
+    let lockedSince = 0;
+    document.addEventListener("pointerlockchange", () => {
+      if (this.input.locked) {
+        lockedSince = performance.now();
+        return;
+      }
+      const heldLongEnough = lockedSince > 0 && performance.now() - lockedSince > 400;
+      lockedSince = 0;
+      if (heldLongEnough && this.state === "play" && !this.hud.dialogueActive) this.pause();
+    });
+    this.showStart();
+  }
+
+  setMarkers(points: Vector3[]) {
+    this.minimap.setMarkers(points);
+    for (const m of this.markers) m.dispose();
+    this.markers = [];
+    for (const p of points) {
+      // saffron light beam (the 2020 prototype used mission lights too)
+      const beam = MeshBuilder.CreateCylinder("beam", { diameter: 1.4, height: 60, tessellation: 12 }, this.scene);
+      beam.position.set(p.x, 30, p.z);
+      const m = new StandardMaterial("beamMat", this.scene);
+      m.emissiveColor = new Color3(1, 0.62, 0.15);
+      m.disableLighting = true;
+      m.alpha = 0.4;
+      m.fogEnabled = false;
+      beam.material = m;
+      beam.isPickable = false;
+      this.markers.push(beam);
+      // glowing ring on the ground, visible even under roofs
+      const ring = MeshBuilder.CreateTorus("markerRing", { diameter: 2.2, thickness: 0.12, tessellation: 32 }, this.scene);
+      ring.position.set(p.x, p.y + 0.08, p.z);
+      ring.material = m;
+      this.markers.push(ring);
+    }
+  }
+
+  // ------------------------------------------------------------------ state
+
+  private showStart() {
+    this.state = "start";
+    this.physics().setTimeStep(0);
+    this.input.allowPointerLock = false;
+    this.cam.override = { pos: new Vector3(-26, 16, -42), target: new Vector3(0, 8, 12) };
+    this.hud.setObjective("");
+    const has = SaveSystem.has();
+    this.hud.showStart(
+      has,
+      () => {
+        SaveSystem.clear();
+        this.newGame();
+      },
+      () => this.continueGame(),
+    );
+  }
+
+  private enterPlay() {
+    this.hud.closeOverlay();
+    this.audio.start();
+    this.cam.override = null;
+    this.state = "play";
+    this.physics().setTimeStep(1 / 60);
+    this.input.allowPointerLock = true;
+    this.canvas.focus();
+    this.canvas.requestPointerLock?.()?.catch?.(() => undefined);
+  }
+
+  private newGame() {
+    this.karma.reset();
+    this.flags = {};
+    this.money = 200;
+    this.health = 100;
+    this.time = 0;
+    this.player.teleport(POI.spawn, POI.spawnYaw);
+    this.cam.yaw = POI.spawnYaw;
+    this.mission.begin(STEP.MEET);
+    this.enterPlay();
+    this.hud.showBanner("Ratnapur · golden hour", 3);
+  }
+
+  private continueGame() {
+    const d = SaveSystem.load();
+    if (!d) return this.newGame();
+    this.karma.load(d.karma);
+    this.flags = d.flags ?? {};
+    this.money = d.money;
+    this.health = d.health;
+    this.time = d.clock ?? 0;
+    this.player.teleport(new Vector3(d.player.x, d.player.y, d.player.z), d.player.yaw);
+    this.cam.yaw = d.player.yaw;
+    if (this.flags.blessed) this.player.pranaUnlocked = true;
+    const step = Math.min(d.missionStep, STEP.RETURN);
+    this.mission.begin(step);
+    this.atmosphere.set(Math.min(1, this.time / AARTI_AT), this.nightMix);
+    this.wasBlessed = this.karma.blessed;
+    this.wasLow = this.karma.low;
+    this.enterPlay();
+    this.hud.showBanner("Welcome back", 2);
+  }
+
+  private pause() {
+    if (this.state !== "play") return;
+    this.state = "paused";
+    this.physics().setTimeStep(0);
+    this.input.allowPointerLock = false;
+    this.input.releasePointer();
+    this.hud.showPause(
+      () => this.enterPlay(),
+      () => this.restart(),
+    );
+  }
+
+  private toggleLedger() {
+    if (this.state === "play") {
+      this.state = "ledger";
+      this.physics().setTimeStep(0);
+      this.input.allowPointerLock = false;
+      this.input.releasePointer();
+      const s = this.karma.state;
+      this.hud.showLedger(s.ledger, s.punya, s.paap, s.sh);
+    } else if (this.state === "ledger") {
+      this.enterPlay();
+    }
+  }
+
+  finish() {
+    this.state = "end";
+    this.input.allowPointerLock = false;
+    this.input.releasePointer();
+    const s = this.karma.state;
+    const v = this.karma.verdict();
+    const blessed = this.karma.blessed;
+    const priestWordEn = blessed
+      ? "Pandit-ji places his hand on your head: “Shiva walks with you, beta.”"
+      : this.karma.low
+        ? "Pandit-ji looks at you quietly: “Come back tomorrow, beta. The flame waits.”"
+        : "Pandit-ji smiles: “Good. Keep walking towards the light.”";
+    this.hud.showLedger(s.ledger, s.punya, s.paap, s.sh, {
+      title: tr(v.title),
+      text: `${tr(v.text)}\n${tr(priestWordEn)}`,
+      blessed,
+      onAgain: () => this.restart(),
+    });
+    SaveSystem.clear();
+  }
+
+  /** Wipe the save and reload; nothing may save again on the way out (a late autosave used to
+   * bring back finished encounters, e.g. the cow, after "Restart mission"). */
+  private restart() {
+    this.restarting = true;
+    SaveSystem.clear();
+    location.reload();
+  }
+
+  save() {
+    if (this.restarting) return;
+    if (this.state !== "play" && this.state !== "ledger" && this.state !== "paused") return;
+    const p = this.player.inVehicle ? this.car.exitPoint() : this.player.feet();
+    SaveSystem.save({
+      karma: this.karma.state,
+      money: this.money,
+      health: this.health,
+      missionStep: this.mission.step,
+      flags: this.flags,
+      player: { x: p.x, y: Math.max(p.y, 0.05), z: p.z, yaw: this.player.yaw },
+      clock: this.time,
+    });
+  }
+
+  // ------------------------------------------------------------------ gameplay hooks
+
+  deed(ruleId: string) {
+    const e = this.karma.apply(ruleId, this.time);
+    if (!e) return;
+    const good = e.punya > 0;
+    this.hud.toast(`${good ? "✦" : "✕"} ${e.sh >= 0 ? "+" : ""}${e.sh} Spiritual Health\n${e.label}`, good);
+    this.audio.chime(good);
+    if (this.karma.blessed && !this.wasBlessed && !this.player.pranaUnlocked) {
+      this.hud.toast("Your spirit glows. Seek Aashirvad from Pandit-ji or Sadhu Baba.", true);
+    }
+    if (this.karma.low && !this.wasLow) this.hud.showBanner("Your mind feels clouded…", 3);
+    this.wasBlessed = this.karma.blessed;
+    this.wasLow = this.karma.low;
+    this.save();
+  }
+
+  /** The background score: quiet under play, softer under dialogue and in menus, silent for the
+   *  aarti and meditation (their own music) and as a blaring auto radio comes near. */
+  private scoreTick(radio: number) {
+    const score = this.audio.score;
+    if (!score) return;
+    let v = musicEnabled() && !this.audio.sacredMusic ? 1 : 0;
+    if (this.state !== "play") v *= 0.6;
+    if (this.hud.dialogueActive) v *= 0.45;
+    v *= Math.max(0, 1 - radio * 2.5);
+    score.set(v);
+  }
+
+  /** The auto's FM radio: loud close by, gone at 35 m; panned to where it is from the camera. */
+  /** Sky, night blend and lamps (also runs in the menus, so the Night toggle shows at once). */
+  private skyTick(dt: number) {
+    const target = nightEnabled() ? 1 : 0;
+    const p = Math.min(1, this.time / AARTI_AT);
+    this.atmoTimer -= dt;
+    const fading = this.nightMix !== target;
+    if (fading) this.nightMix = target > this.nightMix ? Math.min(1, this.nightMix + dt / 2.5) : Math.max(0, this.nightMix - dt / 2.5);
+    if (fading || this.atmoTimer <= 0) {
+      this.atmoTimer = 1;
+      this.atmosphere.set(p, this.nightMix);
+      for (const l of this.district.lamps) l.intensity = 0.6 + Math.max(p, this.nightMix) * 1.4;
+      // street lamps: on at night, and coming on through the aarti dusk
+      const dusk = Math.min(1, Math.max(0, (p - 0.7) / 0.3));
+      this.district.streetLights.setLevel(Math.max(this.nightMix, dusk * dusk * (3 - 2 * dusk)));
+    }
+    this.district.streetLights.update(this.focus());
+  }
+
+  private radioTick() {
+    const radio = this.audio.radio;
+    if (!radio) return;
+    const near = this.traffic.nearestRadio(this.focus());
+    this.scoreTick(near ? Math.max(0, 1 - near.d / 35) ** 2 : 0);
+    if (!near) return radio.set(0, 0);
+    const level = Math.max(0, 1 - near.d / 35) ** 2;
+    const cam = this.scene.activeCamera;
+    let pan = 0;
+    if (cam && level > 0) {
+      const to = near.car.model.root.position.subtract(cam.position);
+      const right = Vector3.Cross(Vector3.Up(), cam.getForwardRay().direction).normalize();
+      pan = Vector3.Dot(to.normalize(), right) * 0.8;
+    }
+    radio.set(level, pan);
+  }
+
+  focus() {
+    return this.player.inVehicle ? this.car.position.subtract(new Vector3(0, 0.6, 0)) : this.player.feet();
+  }
+
+  driving() {
+    return this.player.inVehicle;
+  }
+
+  private onHorn() {
+    this.audio.horn(0.3);
+    if (inRect(this.car.position, TEMPLE.compound, 14)) this.deed("honk_temple");
+  }
+
+  /** Dialogue lines and nearby speech bubbles are spoken aloud, and the speaker's mouth moves. */
+  private hookVoices() {
+    const models = () => [this.player.model, ...this.mission.npcs().map((n) => n.model), ...this.peds.npcs().map((n) => n.model)];
+    this.hud.onLine = (speaker, text) => {
+      for (const m of models()) m.talking = false;
+      if (!speaker) {
+        this.voice.stop();
+        return;
+      }
+      const m = models().find((x) => x.spec.name === speaker || x.spec.name.startsWith(speaker));
+      if (m) m.talking = true;
+      // whoever speaks turns to face Arjun first
+      const npc = this.mission.npcs().find((n) => n.model === m);
+      if (npc && npc.model.pose === "none" && dist2D(npc.position, this.focus()) < 6) void npc.turnTo(this.focus());
+      this.voice.speak(text, voiceProfile(speaker, m?.spec.female), () => {
+        if (m) m.talking = false;
+      });
+    };
+    Npc.onSay = (npc, text) => {
+      if (this.hud.dialogueActive || this.state !== "play") return;
+      if (dist2D(npc.position, this.focus()) > 14) return;
+      this.voice.speak(text, voiceProfile(npc.name, npc.model.spec.female), () => {}, false);
+    };
+  }
+
+  // ------------------------------------------------------------------ river
+
+  /** Wading slows Arjun; feet and wheels throw splashes and ripples; the stream is heard when near. */
+  private updateWater(dt: number) {
+    const driving = this.player.inVehicle;
+    const feet = driving ? this.car.position : this.player.feet();
+    // in the sea: the bed is under the waterline (wading in the surf)
+    const seaDepth = SEA_Y - sandY(feet.x, feet.z);
+    const edge = seaDepth > 0.02 ? -seaDepth : this.river.edgeDistance(feet);
+    this.inWater = !driving && edge < 0;
+    this.player.speedScale = this.inWater ? 0.62 : 1;
+    this.waterT -= dt;
+    if (edge < 0 && this.waterT <= 0) {
+      const sp = driving ? Math.abs(this.car.speed) : this.player.speed;
+      if (sp > 0.3) {
+        this.waterT = driving ? 0.12 : 0.36;
+        this.river.ripple(feet.x, feet.z, 1);
+        this.river.splashAt(feet, driving ? 40 : 12, driving ? 1.7 : 0.7);
+        this.audio.splash(driving ? 1.2 : 0.55);
+      } else {
+        this.waterT = 1.4;
+        this.river.ripple(feet.x, feet.z, 0.4);
+      }
+    }
+    const near = this.river.edgeDistance(this.focus());
+    // heard as you come near: full at the bank, gone 15 m away
+    this.audio.setRiverLevel(Math.pow(Math.max(0, 1 - Math.max(0, near) / 15), 2));
+    // the breeze and the surf
+    const f = this.focus();
+    const surf = this.landscape.surfNear(f);
+    this.audio.setWind(Wind.gust, driving ? 0.25 : 0.55 + 0.45 * surf);
+    this.audio.setSea(Math.pow(surf, 1.4) * (driving ? 0.5 : 1), this.landscape.wavePhase);
+    this.dust.update(f, driving);
+  }
+
+  /** Sit on any bench in town: watch the evening go by. Move to get up. */
+  private registerBenches() {
+    let near: (typeof BENCHES)[number] | null = null;
+    const far = new Vector3(0, -999, 0);
+    const SIT_LINES = [
+      "The bells of the mandir ring out across the courtyard.",
+      "A breeze off the sea stirs the peepal leaves.",
+      "People come and go: a pranam, a few words, a smile.",
+      "For a moment, nothing needs doing.",
+    ];
+    this.interactions.add({
+      id: "bench",
+      pos: () => {
+        near = null;
+        if (this.player.seated || this.player.inVehicle) return far;
+        const f = this.player.feet();
+        let bd = 1.5;
+        for (const b of BENCHES) {
+          const d = Math.hypot(b.x - f.x, b.z - f.z);
+          if (d < bd) {
+            bd = d;
+            near = b;
+          }
+        }
+        return near ? new Vector3(near.x, 0, near.z) : far;
+      },
+      radius: 1.5,
+      label: () => (near ? "[E] Sit on the bench" : null),
+      act: () => {
+        const b = near;
+        if (!b) return;
+        this.player.sitAt(b.x, b.z, b.rotY + Math.PI);
+        this.hud.toast(tr(SIT_LINES[Math.floor(Math.random() * SIT_LINES.length)]) + "\n" + tr("(move to stand up)"), true);
+      },
+    });
+  }
+
+  /** Stop anyone on the street and talk: everyone has something to say, by who they are. */
+  private registerTalk() {
+    let who: Walker | null = null;
+    const far = new Vector3(0, -999, 0);
+    const NAMES: Record<Role, [string, string]> = {
+      kid: ["Schoolboy", "Schoolgirl"],
+      business: ["Businessman", "Businesswoman"],
+      labourer: ["Labourer", "Labourer"],
+      poor: ["Baba", "Amma"],
+      tourist: ["Traveller", "Traveller"],
+      elder: ["Kaka", "Ba"],
+      towns: ["Bhai", "Ben"],
+      shopkeeper: ["Kaka", "Ben"],
+    };
+    const PROMPT: Record<Role, string> = {
+      kid: "[E] Talk to the schoolchildren",
+      business: "[E] Talk to the businessman",
+      labourer: "[E] Talk to the labourer",
+      poor: "[E] Talk to Baba",
+      tourist: "[E] Talk to the travellers",
+      elder: "[E] Talk to the elder",
+      towns: "[E] Talk",
+      shopkeeper: "[E] Talk to the shopkeeper",
+    };
+    this.interactions.add({
+      id: "talk",
+      pos: () => {
+        who = this.player.inVehicle || this.hud.dialogueActive ? null : this.peds.nearest(this.player.feet(), 2.1);
+        return who ? who.npc.position : far;
+      },
+      radius: 2.1,
+      label: () => (who ? PROMPT[who.role] : null),
+      act: async () => {
+        const w = who;
+        if (!w) return;
+        const npc = w.npc;
+        this.peds.talking = w;
+        npc.target = null;
+        void npc.turnTo(this.player.feet());
+        const d = npc.position.subtract(this.player.feet());
+        this.player.yaw = Math.atan2(d.x, d.z);
+        this.player.enabled = false;
+        if (!w.seated) npc.model.setPose("talk");
+        const speaker = NAMES[w.role][w.female ? 1 : 0];
+        const t = talkFor(w.role, w.female, w.flavour);
+        try {
+          const pick = await this.hud.dialogue(
+            t.lines.map((text) => ({ speaker, text })),
+            t.options.map((o) => ({ label: o.label, hint: o.hint })),
+          );
+          const o = t.options[pick] ?? t.options[t.options.length - 1];
+          if (o.cost) {
+            if (this.money < o.cost) {
+              this.hud.toast(`Not enough money (need ₹${o.cost})`, false);
+              return;
+            }
+            this.money -= o.cost;
+          }
+          if (o.deed === "elder_feet") {
+            this.player.model.setPose("pranam");
+            setTimeout(() => this.player.model.pose === "pranam" && this.player.model.setPose("none"), 1800);
+          } else if (o.cost) {
+            this.player.model.setPose("give");
+            setTimeout(() => this.player.model.pose === "give" && this.player.model.setPose("none"), 1400);
+          }
+          if (o.reply !== "…") await this.hud.dialogue([{ speaker, text: o.reply }]);
+          if (o.deed && this.karma.canApply(o.deed, this.time)) this.deed(o.deed);
+        } finally {
+          this.player.enabled = true;
+          this.peds.talking = null;
+          if (!w.seated && npc.model.pose === "talk") npc.model.setPose("none");
+          if (w.seated) npc.model.setPose(w.rest ?? "sit");
+          npc.pauseT = 0.6;
+        }
+      },
+    });
+  }
+
+  /** Swachhta seva: pick up litter (up to five pieces) and put it in a dustbin. */
+  private registerSwachhta() {
+    const MAX = 5;
+    let near: ReturnType<StreetLife["nearestLitter"]> = null;
+    this.interactions.add({
+      id: "litter",
+      pos: () => {
+        near = this.player.inVehicle ? null : this.street.nearestLitter(this.player.feet());
+        return near ? near.p : new Vector3(0, -99, 0);
+      },
+      radius: 1.3,
+      label: () => (near && this.litterCarried < MAX ? "[E] Pick up the litter" : null),
+      act: () => {
+        if (!near) return;
+        this.street.pickUp(near);
+        this.litterCarried++;
+        this.audio.plop();
+        this.hud.toast(`${tr("Picked up litter")} (${this.litterCarried}/${MAX}) · ${tr("find a dustbin")}`, true);
+      },
+    });
+    this.interactions.add({
+      id: "dustbin",
+      pos: () => this.street.nearestBin(this.player.feet()),
+      radius: 1.6,
+      label: () => (this.litterCarried > 0 ? `[E] ${tr("Put it in the dustbin")} (${this.litterCarried})` : null),
+      act: () => {
+        const n = this.litterCarried;
+        this.litterCarried = 0;
+        this.audio.plop();
+        // the deed counts once a minute (no farming); every bin trip still says thanks
+        if (this.karma.canApply("swachhta", this.time)) this.deed("swachhta");
+        else this.hud.toast(`✦ ${tr("Swachhta seva")} · ${n}`, true);
+      },
+    });
+  }
+
+  private registerDhyana() {
+    this.dhyana = new Dhyana({
+      scene: this.scene,
+      hud: this.hud,
+      audio: this.audio,
+      input: this.input,
+      karma: this.karma,
+      player: this.player,
+      cam: this.cam,
+      now: () => this.time,
+      cinematic: (on) => {
+        this.hud.letterbox(on);
+        this.quality.setCinematic(on, 2800);
+      },
+      onCalmBreath: (sh) => {
+        this.hud.toast(`✦ ${sh > 0 ? `+${sh} Spiritual Health · ` : ""}${tr("A calm breath")}`, true);
+        this.save();
+      },
+    });
+    this.interactions.add({
+      id: "dhyana",
+      pos: () => this.dhyana.pos,
+      radius: 1.9,
+      maxDy: 1.0,
+      label: () => (this.dhyana.active ? null : "[E] Sit for dhyana (meditation)"),
+      act: () => this.dhyana.start(),
+    });
+  }
+
+  /** The plaza chabutro: ₹5 buys a handful of jowar; scatter it and the pigeons come down to eat. */
+  private registerChabutro() {
+    const c = POI.chabutro;
+    Npc.obstacles.push({ p: new Vector3(c.x, 0, c.z), r: 1.15 });
+    const birds = this.animals.birds;
+    this.interactions.add({
+      id: "chabutro",
+      pos: () => c,
+      radius: 2.6,
+      label: () => (birds.feeding ? null : `[E] ${tr("Feed the pigeons")} (₹5)`),
+      act: () => {
+        if (this.money < 5) return this.hud.toast(tr("Not enough money (need ₹5)"), false);
+        this.money -= 5;
+        // the grain goes on the paving at the foot of the plinth, a little to one side of Arjun
+        // (about 1.1-1.6 m from him wherever he stands), so he can watch them eat
+        const feet = this.player.feet();
+        const out = Math.atan2(feet.x - c.x, feet.z - c.z) + 0.7;
+        const at = new Vector3(c.x + Math.sin(out) * 1.7, 0, c.z + Math.cos(out) * 1.7);
+        this.player.yaw = Math.atan2(at.x - feet.x, at.z - feet.z);
+        this.player.model.setPose("give");
+        this.audio.pour(0.5);
+        setTimeout(() => birds.feed(at), 350);
+        setTimeout(() => {
+          this.player.model.setPose("none");
+          this.audio.flutter(0.12);
+          this.hud.toast(tr("The pigeons flutter down to the grain!"), true);
+          if (this.karma.canApply("bird_feed", this.time)) this.deed("bird_feed");
+          else this.save();
+        }, 1300);
+      },
+    });
+  }
+
+  private registerGhat() {
+    const r = this.river;
+    this.interactions.add({
+      id: "ghat",
+      pos: () => r.ghatPoint,
+      radius: 2.2,
+      maxDy: 0.9,
+      label: () => "[E] Sit at the ghat",
+      act: async () => {
+        this.player.enabled = false;
+        const c = await this.hud.dialogue(
+          [{ speaker: "Arjun", text: "The Ratna stream runs cool and clear past the ghat." }],
+          [{ label: "Offer jal (arghya) to Surya Dev" }, { label: "Float a diya on the river", hint: "₹10" }, { label: "Feed the fish", hint: "₹5" }],
+        );
+        this.player.enabled = true;
+        const toWater = r.ghatWater.subtract(this.player.feet());
+        this.player.yaw = Math.atan2(toWater.x, toWater.z);
+        if (c === 0) {
+          this.player.model.setPose("give");
+          const fwd = new Vector3(Math.sin(this.player.yaw), 0, Math.cos(this.player.yaw));
+          const hands = this.player.feet().add(fwd.scale(0.45)).add(new Vector3(0, 1.25, 0));
+          setTimeout(() => {
+            r.pour(hands, fwd.scale(1.3).add(new Vector3(0, 0.6, 0)), 1.6);
+            this.audio.pour(1.6);
+          }, 400);
+          setTimeout(() => {
+            this.player.model.setPose("none");
+            r.ripple(r.ghatWater.x, r.ghatWater.z, 1);
+            this.hud.toast(tr("Har Har Gange!"), true);
+            this.deed("jal_arpan");
+          }, 2200);
+        } else if (c === 1) {
+          if (this.money < 10) return this.hud.toast("Not enough money (need ₹10)", false);
+          this.money -= 10;
+          r.floatDiya();
+          this.audio.plop();
+          this.hud.toast(tr("Your diya drifts away on the current…"), true);
+          this.deed("deep_daan");
+        } else if (c === 2) {
+          if (this.money < 5) return this.hud.toast("Not enough money (need ₹5)", false);
+          this.money -= 5;
+          r.feedFish(r.ghatWater);
+          for (let i = 0; i < 6; i++) setTimeout(() => {
+            r.ripple(r.ghatWater.x + (Math.random() - 0.5), r.ghatWater.z + (Math.random() - 0.5) * 1.5, 0.7);
+            this.audio.plop();
+          }, 300 + i * 260);
+          this.hud.toast(tr("The fish come racing to the ghat!"), true);
+          this.deed("fish_feed");
+        }
+      },
+    });
+  }
+
+  private onCarHit(h: CarHit) {
+    if (!this.car.driven) return;
+    if (h.kind === "prop" && h.mesh && !h.mesh.metadata.broken) {
+      h.mesh.metadata.broken = true;
+      this.audio.potBreak();
+      this.deed("hit_prop");
+      const m = h.mesh;
+      setTimeout(() => {
+        m.physicsBody?.dispose();
+        m.dispose();
+      }, 150);
+    } else if (h.kind === "person" && h.mesh) {
+      const who = h.mesh.metadata.npc as { name: string; knockDown(): void; say(t: string, s?: number): void; fallenTimer: number };
+      if (who.fallenTimer > 0) return;
+      if (h.speed < 4.2) {
+        // a nudge at walking pace (pulling away with a dog by the wheel): a warning, not a sin
+        if (who.name !== "Street dog" && who.name !== "Gau mata") who.say("Arre! Dhyaan se!", 2);
+        return;
+      }
+      who.knockDown();
+      who.say("Aaah! Dekh ke chala!", 2.5);
+      this.audio.crash();
+      this.deed(who.name === "Gau mata" ? "hit_animal" : who.name === "Street dog" ? "hit_dog" : "hit_person");
+    } else if (h.speed > 7) {
+      this.audio.crash();
+      this.hurt((h.speed - 7) * 5, "crash");
+    }
+  }
+
+  private hurt(amount: number, _why: string) {
+    if (amount <= 0 || this.state !== "play") return;
+    this.health = Math.max(0, this.health - amount);
+    if (this.health > 0) return;
+    if (this.karma.sh >= 50) {
+      this.health = 30;
+      this.hud.showBanner("Your prana held you together", 3);
+      return;
+    }
+    this.state = "dead";
+    this.input.allowPointerLock = false;
+    this.input.releasePointer();
+    this.hud.showDeath("Ratnapur Civil Hospital patched you up. The fee was ₹50.\n(With higher Spiritual Health, your prana protects you.)", () => {
+      this.money = Math.max(0, this.money - 50);
+      this.health = 100;
+      if (this.player.inVehicle) this.exitCar(true);
+      this.player.teleport(POI.spawn, POI.spawnYaw);
+      this.enterPlay();
+    });
+  }
+
+  private animalCars: { p: Vector3; speed: number }[] = [];
+  private animalTick(dt: number) {
+    const cars = this.animalCars;
+    cars.length = 0;
+    for (const c of this.traffic.cars) cars.push({ p: c.model.root.position, speed: c.speed });
+    cars.push({ p: this.car.model.root.position, speed: Math.abs(this.car.speed) });
+    const still = this.player.inVehicle ? 99 : this.player.speed;
+    this.animals.update(dt, this.player.inVehicle ? new Vector3(0, -99, 0) : this.player.feet(), still, this.scene.activeCamera!.position, cars);
+  }
+
+  private engineSources: EngineSource[] = [];
+  /** Engines you can hear: traffic always runs; our car only while someone drives it. */
+  private engineSounds(dt: number) {
+    const va = this.audio.vehicles;
+    if (!va) return;
+    const src = this.engineSources;
+    src.length = 0;
+    for (const c of this.traffic.cars) {
+      src.push({ key: c, kind: c.kind, pos: c.model.root.position, speed: c.speed, load: c.speed < c.maxSpeed - 0.3 && c.speed > 0.2 ? 0.6 : 0.15 });
+    }
+    if (this.car.driven) src.push({ key: this.car, kind: "car", pos: this.car.model.root.position, speed: this.car.speed, load: Math.abs(this.car.throttle), own: true });
+    const cam = this.scene.activeCamera!;
+    va.update(dt, cam.position, this.cam.right(), src);
+    va.setSkid(this.car.driven && this.car.braking && Math.abs(this.car.speed) > 5 ? Math.min(1, Math.abs(this.car.speed) / 12) : 0);
+  }
+
+  private enterCar() {
+    this.audio.vehicles?.door();
+    setTimeout(() => this.audio.vehicles?.crank(), 350);
+    this.player.setInVehicle(true);
+    this.player.body.setGravityFactor(0);
+    this.car.driven = true;
+    this.cam.distance = 7.5;
+    this.cam.maxDist = 12;
+    this.cam.height = 1.8;
+    this.hud.toast("Driving · [F] get out · [H] horn", true);
+  }
+
+  private exitCar(force = false) {
+    if (!force && Math.abs(this.car.speed) > 3) {
+      this.hud.toast("Slow down first", false);
+      return;
+    }
+    this.car.driven = false;
+    this.audio.vehicles?.door();
+    this.player.body.setGravityFactor(1);
+    this.player.setInVehicle(false);
+    this.player.teleport(this.car.exitPoint(), this.car.yaw);
+    this.cam.distance = 5;
+    this.cam.maxDist = 9;
+    this.cam.height = 1.55;
+  }
+
+  // ------------------------------------------------------------------ frame
+
+  private tick() {
+    const dt = Math.min(0.05, this.engine.getDeltaTime() / 1000);
+    const input = this.input;
+    this.hud.update(dt);
+    const sun = this.atmosphere.sun;
+    this.river.update(dt, this.scene.activeCamera!.position, sun.direction.scale(-1), sun.diffuse, this.atmosphere.skyTop, this.atmosphere.skyHorizon);
+    Wind.update(dt);
+    this.dhvaja?.update(Wind.t);
+    this.landscape.update(dt, this.scene.activeCamera!.position, this.focus(), sun.direction.scale(-1), sun.diffuse, this.atmosphere.skyTop, this.atmosphere.skyHorizon);
+
+    this.touch?.setMode(this.state !== "play" ? "hidden" : this.hud.dialogueActive ? "talk" : this.player.inVehicle ? "car" : "foot");
+    if (this.state === "start") {
+      const t = performance.now() / 1000;
+      this.cam.override = { pos: new Vector3(Math.sin(t * 0.05) * 62, 30, Math.cos(t * 0.05) * 62), target: new Vector3(0, 9, 10) };
+      this.cam.update(dt, this.player.feet(), null);
+      this.minimapFollow();
+      input.endFrame();
+      return;
+    }
+    if (this.state === "ledger" && input.pressed("ledger")) this.toggleLedger();
+    if (this.state !== "play") {
+      this.cam.update(dt, this.focus(), null);
+      input.endFrame();
+      return;
+    }
+
+    this.time += dt;
+
+    // dialogue owns E / 1 / 2 while open
+    if (this.hud.dialogueActive) {
+      const c = input.pressed("choice1") ? 0 : input.pressed("choice2") ? 1 : input.pressed("choice3") ? 2 : input.pressed("choice4") ? 3 : -1;
+      this.hud.dialogueInput(input.pressed("advance"), c);
+    } else {
+      if (input.pressed("pause")) {
+        this.pause();
+        input.endFrame();
+        return;
+      }
+      if (input.pressed("ledger")) {
+        this.toggleLedger();
+        input.endFrame();
+        return;
+      }
+      if (this.flags.forceExit && this.player.inVehicle) {
+        this.flags.forceExit = false;
+        this.exitCar(true);
+      }
+      // meditation and desi squats only when asked for (M / C); moving ends them
+      if (this.player.enabled && !this.player.inVehicle && !this.player.seated && !this.hud.dialogueActive) {
+        if (input.pressed("meditate")) this.player.model.doAntic("meditate");
+        else if (input.pressed("squat")) this.player.model.doAntic("squat");
+      }
+      if (input.pressed("night")) {
+        setNightEnabled(!nightEnabled());
+        this.hud.syncNight();
+        this.hud.toast(nightEnabled() ? "☾ Night" : "☀ Day", true);
+      }
+      if (input.pressed("vehicle") && this.player.enabled) {
+        if (this.player.inVehicle) this.exitCar();
+        else if (dist2D(this.player.feet(), this.car.position) < 3.4) this.enterCar();
+      }
+    }
+
+    // player / car
+    if (this.player.inVehicle) {
+      this.car.update(dt);
+      const cp = this.car.position;
+      this.player.capsule.position.set(cp.x, cp.y + 0.4, cp.z);
+      this.player.body.disablePreStep = false;
+      this.player.body.setLinearVelocity(Vector3.Zero());
+      this.scene.onAfterPhysicsObservable.addOnce(() => (this.player.body.disablePreStep = true));
+      this.player.syncModel();
+    } else {
+      this.car.update(dt);
+      this.player.update(dt);
+      if (this.player.grounded && !this.inWater) this.audio.footsteps(dt, this.player.speed);
+    }
+
+    this.updateWater(dt);
+
+    // interactions (on foot)
+    const it = !this.player.inVehicle && !this.hud.dialogueActive && this.player.enabled ? this.interactions.update(this.player.feet()) : null;
+    let prompt = it?.label() ?? null;
+    if (!it && !this.player.inVehicle && dist2D(this.player.feet(), this.car.position) < 3.4) prompt = "[F] Drive the car";
+    this.hud.setPrompt(this.hud.dialogueActive ? null : prompt);
+    if (it && input.pressed("interact") && !this.hud.dialogueActive) it.act();
+    this.dhyana.update(dt);
+
+    // world
+    this.traffic.update(dt);
+    const mood = this.karma.blessed ? "greet" : this.karma.low ? "avoid" : "normal";
+    this.peds.update(dt, this.focus(), mood);
+    Npc.player = this.focus();
+    this.mission.update(dt);
+    this.skyTick(dt);
+    if (this.state !== "play") {
+      input.endFrame();
+      return;
+    }
+
+    // camera follows car heading when driving
+    this.cam.update(dt, this.player.inVehicle ? this.car.position.subtract(new Vector3(0, 0.7, 0)) : this.player.position, this.player.inVehicle ? this.car.yaw : null);
+    this.minimapFollow();
+    this.spiritualVisuals(dt);
+
+    const flicker = 0.85 + Math.random() * 0.3;
+    for (const d of this.district.diyas) d.scaling.y = 1.5 * flicker;
+    // abhishek: a drop falls from the jaladhara onto the Shiva lingam
+    const drop = this.district.jalDrop;
+    if (drop) {
+      drop.position.y -= dt * 2.6;
+      if (drop.position.y < 0.97) drop.position.y = 2.6;
+    }
+
+    this.audio.setTrafficLevel(Math.max(0, 1 - this.traffic.nearestDistance(this.focus()) / 40));
+    this.radioTick();
+    this.engineSounds(dt);
+    this.street.update(dt, this.focus());
+    this.laari.update(dt, this.focus());
+    this.animalTick(dt);
+
+    this.hud.setStats(this.health, this.karma.sh, this.money, this.player.pranaUnlocked ? this.player.stamina : null, this.karma.blessed, this.karma.low);
+
+    this.saveTimer -= dt;
+    if (this.saveTimer <= 0) {
+      this.saveTimer = 20;
+      this.save();
+    }
+    input.endFrame();
+  }
+
+  private minimapFollow() {
+    const f = this.focus();
+    this.minimap.update(f, this.player.inVehicle ? this.car.yaw : this.player.yaw);
+    this.atmosphere.follow(f);
+  }
+
+  private spiritualVisuals(dt: number) {
+    const sh = this.karma.sh;
+    const blessed = this.karma.blessed;
+    const low = this.karma.low;
+    // saturation: grey when low, rich when blessed
+    const targetSat = low ? -70 + sh * 2 : blessed ? 25 : (sh - 40) * 0.5;
+    this.curves.globalSaturation += (targetSat - this.curves.globalSaturation) * Math.min(1, dt * 2);
+    const ip = this.scene.imageProcessingConfiguration;
+    const targetVig = low ? 4 : blessed ? 0.9 : 1.6;
+    ip.vignetteWeight += (targetVig - ip.vignetteWeight) * Math.min(1, dt * 2);
+    ip.vignetteColor.set(low ? 0.05 : 0.25, low ? 0.05 : 0.12, low ? 0.08 : 0.02, 1);
+
+    const showAura = blessed && !this.player.inVehicle;
+    this.aura.isVisible = showAura;
+    if (showAura) {
+      const p = this.player.position;
+      const t = performance.now() / 1000;
+      this.aura.position.set(p.x, p.y + 0.05 + (this.player.pranaActive ? 0.9 : 0), p.z);
+      this.aura.scaling.setAll(1 + Math.sin(t * 3) * 0.06 + (this.player.pranaActive ? 0.3 : 0));
+      this.auraLight.position.set(p.x, p.y + 1.2, p.z);
+    }
+    this.auraLight.intensity += ((showAura ? 0.7 : 0) - this.auraLight.intensity) * Math.min(1, dt * 3);
+  }
+}

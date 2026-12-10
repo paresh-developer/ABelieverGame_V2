@@ -1,0 +1,223 @@
+# A Believer — Project Index
+
+A third-person, open-world 3D game set in India, built around **spiritual health**: good deeds and temple visits raise it, it unlocks powers, and the journey ends when the player reaches God.
+
+This file is the single index for the project: what exists, where it lives, and what comes next.
+Update the **Change log** and **Roadmap** sections whenever something changes.
+
+| | |
+|---|---|
+| **Status** | Playable browser prototype (Babylon.js, greybox art). Next: Blender art pass with Indian characters (M5). |
+| **Last updated** | 2026-12-09 |
+| **Origin** | MCA Semester 6 project, 2019–20 (Unity 2019, reached Mission 1) |
+
+---
+
+## 1. Folder index (this folder)
+
+```
+BelieverGame/
+├── README.md                  ← this file
+├── docs/
+│   └── prototype-design.md    rules, controls, mission, characters, code map
+├── game/                      Babylon.js + Havok prototype (Vite, TypeScript)
+│   ├── src/                   game code (see docs/prototype-design.md)
+│   ├── tests/                 Vitest tests for the karma system
+│   └── scripts/check-offline.mjs  fails if the build calls any outside URL
+├── scripts/                   Blender Python scripts (run headless)
+│   ├── run.py                 wrapper: runs a script and writes logs/<script>.log
+│   ├── 01_base_human.py       step 1: base body via MPFB (MakeHuman)
+│   ├── 02_dress_brahman.py    step 2: costume fitted to the body
+│   ├── render_back.py         back views (full body + shikha)
+│   ├── debug_materials.py     dumps all materials/nodes to a text file
+│   ├── debug_skin_group.py    dumps the MPFB skin node group
+│   └── assets/00_probe.py     checks the Blender version and whether MPFB loads
+├── blend/
+│   ├── brahman_base.blend     output of step 1 (body + rig, no costume)
+│   └── brahman_character.blend output of step 2 (dressed priest)
+├── renders/                   preview PNGs (1080×1350, EEVEE)
+│   ├── base_full.png, base_face.png
+│   ├── brahman_full.png, brahman_face.png
+│   └── brahman_back.png, brahman_back_head.png
+└── logs/                      output of each run (all end in "== DONE OK ==")
+```
+
+`*.blend1` files are Blender's automatic backups and can be ignored.
+
+## 2. Related material outside this folder
+
+| What | Where |
+|---|---|
+| Original project report (full design, diagrams, screens) | `W:\Documents\Projects\Showcase for Caliber\A Believer (Unity CSharp) 3rd Player Game.pdf` |
+| Gameplay video (showcase) | `W:\Documents\Projects\Showcase for Caliber\A Believer Unity 3rd Player Game.mp4` |
+| 2020 project root | `W:\Documents\Projects\Game\MCA_SEM_6_PROJECT\` |
+| Synopsis + game description | `...\MCA_SEM_6_PROJECT\PDFs\Documentation.pdf` |
+| Slide deck | `...\MCA_SEM_6_PROJECT\A Believer.pptx`, `...\PDFs\PPT A Believer.pdf` |
+| UML / DFD diagrams | `...\MCA_SEM_6_PROJECT\Diagram\` |
+| Unity build (archived) | `...\MCA_SEM_6_PROJECT\Build.rar` (365 MB) |
+| Save-data viewer (WinForms) | `...\MCA_SEM_6_PROJECT\DataFile\DataFile.sln` |
+| Temple wall models | `...\MCA_SEM_6_PROJECT\Development\Blender Models\Temple Wals.blend` |
+| Demo videos | `...\MCA_SEM_6_PROJECT\Demo Video\` |
+
+---
+
+## 3. Game concept (from the 2020 design)
+
+- **Genre:** third-person, 3D open world, story missions in sequence.
+- **World:** Indian city: player's home, temple, mountain, river, bridge, sea, streets; a drivable car.
+- **Two health bars**
+  - *Normal health* drops from collisions and falls.
+  - *Spiritual health* rises with good deeds and finding/visiting temples. With enough of it the player cannot die at 0 normal health; they only show injury.
+- **Progression:** spiritual health levels the player up and unlocks powers (e.g. flying, extra strength, changing body size). Powers must be used rightly to earn more.
+- **Spiritual energy pickups:** hidden in each area, earned by completing missions; misused energy is lost; it is kept after death.
+- **Ending:** the player reaches God. The story in between was never written.
+
+### What the 2020 build had
+- Mission 1: find the blue light, press **M**, talk to Mr. Yash, fetch gold; either sell it at the golden light or return it at the blue light; reward on completion.
+- Start menu, pause menu, player home (with interior), car with keyboard controls.
+- File-based save/load, checked through a WinForms admin viewer.
+
+---
+
+## 4. Work done so far (Nov 2026): Brahman priest character
+
+A South Indian Brahman priest built entirely from scripts, so the body can be changed and the costume re-fits automatically.
+
+**Body** (`01_base_human.py`): male, about 50 years, about 1.67 m, slim-average build, default MPFB rig; skin warmed toward wheat-brown; near-black brows.
+
+**Costume** (`02_dress_brahman.py`), all fitted by ray casting against the body:
+
+| Item | Notes |
+|---|---|
+| Veshti (dhoti) | cream cotton, gold kasavu border, rolled waist fold |
+| Janeu | sacred thread, left shoulder to right hip |
+| Tripundra + kumkum | three ash lines and a red dot on the forehead |
+| Rudraksha mala | 70 beads resting on the chest |
+| Shikha | knot at the back of a shaved head, plus scalp stubble shading |
+
+### How to run
+
+Blender 4.2 or later (the scripts import MPFB through the extensions system, `bl_ext.blender_org.mpfb`) with the **MPFB** extension installed. Run from this folder:
+
+```powershell
+blender-launcher.exe --background --python scripts/run.py -- scripts/01_base_human.py
+```
+
+```powershell
+blender-launcher.exe --background blend/brahman_base.blend --python scripts/run.py -- scripts/02_dress_brahman.py
+```
+
+```powershell
+blender-launcher.exe --background blend/brahman_character.blend --python scripts/run.py -- scripts/render_back.py
+```
+
+Check `logs/<script>.log` for the result.
+
+### Known issues
+- The veshti is a stiff tube rather than draped cloth.
+- The shikha is a smooth black blob, not hair.
+- The face reads as generic rather than South Indian.
+- The character is still in A-pose; no animations.
+- Not game-ready: no LOD, no export to FBX/glTF, high-poly eyes.
+- Blender warns that `use_nodes` will be removed in Blender 6.0.
+- Old logs point to `W:\Documents\Projects\expert_p1\` (the scripts were copied from there).
+
+---
+
+## 5. Prototype: Ratnapur (Dec 2026)
+
+**Core vision:** the player builds a connection with God and the ancient rules, and as it grows his life becomes easier and stress-free.
+
+A small open-world slice: Arjun, a college student, runs an errand for Pandit-ji before the evening aarti. There is no combat. Every choice changes **Spiritual Health**, and a karma ledger judges the day at the end.
+
+The slice also includes:
+- Lord Shiva seated in the open sanctum;
+- the full sashtang dandavat pranam;
+- a small river with a ghat;
+- dialogue in English, Hindi or Gujarati, spoken aloud by local Windows voices.
+
+Full details are in [docs/prototype-design.md](docs/prototype-design.md), including ideas for young children.
+
+**Runs fully offline.** Babylon.js 9, Havok physics (WASM served locally), procedural Web Audio and a localStorage save. The only online step was `npm install`.
+
+### How to run
+```powershell
+npm --prefix game run dev
+```
+Then open http://localhost:5173. Add `?test` to the URL to use a separate save slot.
+
+```powershell
+npm --prefix game test
+```
+
+```powershell
+npm --prefix game run build; npm --prefix game run check-offline
+```
+
+Controls: WASD move, Shift run, Space jump, E interact, F car, H horn, Q prana sprint, M meditate, C desi squats, N night on/off, Tab ledger, Esc pause. Hand-tuning panel: open the game with `?hands` (e.g. http://localhost:5173/?hands).
+
+### Status
+- Playable end to end. All encounters, the aarti ending and the ledger were checked in an automated playtest.
+- About 57–60 fps on the Intel UHD 620.
+- Art is greybox: primitive people, cars and buildings.
+- **Blocked:** MPFB is installed only in the Blender 5.2 profile, not in 5.3, so the Indian character scripts can't run yet.
+
+---
+
+## 6. Roadmap (future changes)
+
+### Phase 0: Design
+- [ ] Write a Game Design Document: story beyond Mission 1, levels, ending.
+- [ ] Define spiritual-health rules: values, which deeds raise or lower it, power tree, cost of misuse.
+- [x] Decide the priest's role: guide NPC (Pandit-ji) in the prototype.
+- [x] Choose engine and platform: Babylon.js in the browser, PC first.
+
+### Phase 1: Character pipeline
+- [ ] Fix veshti (cloth sim or hand-sculpted folds), shikha (hair cards), facial features.
+- [ ] Low-poly game version + LOD, texture baking.
+- [ ] Export script (FBX/glTF) and test the MPFB rig in the chosen engine.
+- [ ] Animations: idle, walk, run, namaste, puja actions.
+- [ ] Remove `use_nodes` usage before Blender 6.0.
+
+### Phase 2: Prototype (Babylon.js, see section 5)
+- [x] M0 Setup: Vite + TypeScript + Babylon.js + Havok, all local.
+- [x] M1 Greybox: Ratnapur district, North Indian temple, controller, camera, physics.
+- [x] M2 Karma core: KarmaSystem, dharmaRules.json, HUD, SH effects, tests.
+- [x] M3 Mission: Sandhya Aarti Seva, six encounters, aarti scene, ledger.
+- [x] M4 City life: car, traffic, pedestrians, cow, minimap.
+- [ ] M5 Art pass: Indian characters in Blender (**render review by you first**), rig and keyframed animations, city kit, temple and vehicle GLBs.
+- [ ] M6 Polish: lighting and audio pass beyond the current procedural set; test offline preview with Wi-Fi off.
+- [x] Extras: Shiva murti and darshan, Ratna stream and ghat, Hindi/Gujarati dialogue with local voices, jointed characters.
+- [x] Dhyana spot under the peepal: sit with E, breathe with the glowing circle (hold E or Space), +1 Spiritual Health per calm breath, at most +12 per game.
+- [x] Bird chabutro on the plaza: scatter jowar, the pigeons flock down to eat.
+- [ ] More kids features from the design doc (kite flying, story time, kids mode).
+
+### Phase 3: Content
+- [ ] Missions 2+ and spiritual powers.
+- [ ] Sound, music, UI, menus.
+- [ ] Playtesting and builds.
+
+---
+
+## 7. Change log
+
+| Date | Change |
+|---|---|
+| 2020-03 to 2020-05 | MCA Sem 6 project: Unity 2019 prototype up to Mission 1, report and demo videos. |
+| 2026-11-04 | Scripted Brahman priest character in Blender (body, costume, renders). |
+| 2026-12-08 | Reviewed the old and new material; added this README index. |
+| 2026-12-08 | Babylon.js prototype M0–M4: Ratnapur, karma/SH system, Sandhya Aarti mission, car, traffic, pedestrians, procedural audio, save. Optimised to about 60 fps. Added docs/prototype-design.md. |
+| 2026-12-08 | Characters rebuilt as jointed figures with faces and talking mouths; full sashtang dandavat pranam; Lord Shiva murti in an open sanctum with darshan; Ratna stream with water shader, ghat (jal arpan, floating diya, fish feeding) and procedural water sound; Hindi/Gujarati dialogue with local voices; mirrored sign text fixed; core vision and kids' ideas added to the design doc. |
+| 2026-12-09 | Finger, thumb, wrist and toe animation on Blender bodies (per pose: namaste, talk, run fist, chin mudra, grips); Arjun in shirt and pant with idle antics (humming an improvised tune, desi squat, meditation, warm-ups, garba); people and animals no longer push the player; stone gaumukh spring with a real pour, foam and moss; weathered asphalt, paving, earth and plaster textures plus gutter litter; seated, animated drivers in all traffic (idle behaviour when stopped) with see-through car glass; procedural FM radio blaring from some autos; door-to-door vegetable laari with a calling sabzi-wala. |
+| 2026-12-09 | Character export: hands keep their detail when bodies are simplified (fingers no longer fuse in pairs); the texture bake reads each face only from its own garment or skin (no sleeve or pallu colour smeared onto arms, metal bangles no longer bake black); loose drapes no longer punch holes in the skin under them. |
+| 2026-12-09 | Phone controls: the page can no longer be zoomed or scrolled by the browser (which cancelled the joystick and camera touches); fingers keep being tracked anywhere on screen; a stuck joystick frees itself on the next touch; two-finger pinch zooms the camera; joystick hidden on menus. |
+| 2026-12-09 | Phone controls rebuilt on native touch events (joystick sat at the screen corner and nothing moved on a real phone); portrait HUD scales by the narrow side so the minimap and panels fit; game/tools/touchtest.mjs runs 21 real-touch checks through Chrome's own input pipeline (portrait and landscape: 21/21). |
+| 2026-12-09 | Dialogue box: options and the "Press E / 1 or 2" line were pushed right and cut off (PC and phone); the box now fits narrow screens. During a decision, round 1 / 2 / 3 / 4 touch buttons replace E (bottom-right in landscape, above the box in portrait), and the hint says "Tap". In portrait the objective moves below the stats and minimap, and the E prompt sits above the thumb buttons. touchtest: 23/23. |
+| 2026-12-09 | Kids feature: a Gujarati **bird chabutro** on the plaza (painted pillar, red dome and kalash, clay water bowl, dana box). E there buys a handful of jowar for ₹5: the grain lands by the plinth and the pigeons from the plaza and the mandir forecourt hop and fly over to peck it up, cooing; walking among them is fine, running scares them. First feeding: +2 Spiritual Health ("Fed the pigeons at the chabutro"). touchtest: 24/24. |
+| 2026-12-09 | Vehicles: the school bus body was built with its parts placed by their bottom edge instead of their centre, so the lower panel buried the wheels and the roof floated over a see-through gap; rebuilt with visible wheels in dark arches, a closed window band, corner pillars and a back wall. Car glass was being left behind at the world origin when the car was merged (no windows, a roof on one post, stray glass in the mandir courtyard); it now stays on each car. The player's car rode 5 cm too low and ignored the drawn road (tyres sank 8 cm, 15 cm on footpaths); it now rides on the visible surface, easing over kerbs; traffic does the same. |
+| 2026-12-09 | Car interiors: dark linings, front seats with headrests, rear bench and dashboard behind slightly darker tinted glass (the glass used to show an empty shell). Arjun no longer has two bodies after leaving the car or the hospital (showing him again also showed the hidden stand-in body; hide/show now restores exactly what was visible). Fingers: spread (fanned for a wave or open-palm talk, together for namaste, abhaya and a fist; the thumb swings out as the hand opens), a slow out-of-step drift so relaxed hands are never frozen, and a re-tuned namaste with palms pressed flat (the hands used to pass through each other). `model.tune` lets joint values be tried live from the console. |
+| 2026-12-09 | Hands at rest: standing, walking and running hands now hang palms to the thighs, thumbs forward (they faced backward and out like flippers); the pranam case no longer undoes the tuned namaste wrists. Vegetable laari: its wheels are centred on their axles (they swung down through the road and back up as it rolled), with spokes and iron axles hung from the chassis. Hindi/Gujarati voice slowed to 85%. New background score (`audio/Score.ts`): a light, uplifting, generated piece in Bhupali: santoor arpeggios and an improvising bansuri over a rising chord sequence, with soft chord swells that die away within each bar, a plucked bass and a gentle dholak in the fuller sections (no drone or held notes: a first version with a tanpura bed and sustained strings droned); it dips under dialogue and in menus, stays out of the aarti and meditation, fades as a blaring auto radio comes near, and has a Music: On/Off switch in the menus. Sarees and other skirts now follow the legs (the Blender skirts are weighted rigidly to the pelvis; below the hips their weight is shared out to the thighs and shins at load), so walking legs no longer show through and seated laps are covered. Bench sitting: upright, hands folded in the lap (Dadi sat hunched with her hands up, palms open, her saree through the seat). |
+| 2026-12-09 | Meditation and desi squats only on request: **M** / **C** (🧘 / 🧎 on phones), moving ends them; standing still no longer starts them (the meditation's tanpura drone was the low "pooo" heard while idle; it is also half as loud now). Driving: bumps on the ground no longer count as crashes (they took health at speed), and nudging someone at walking pace is a warning, not a sin. Resting hands: palms to the thighs, wrists in line, fingers together and only lightly curled (on these Blender bodies a + turn brings the palm in, and each finger curls about its own axis, so a deeper curl parted them into a claw at a distance); finger spread range widened. The sabzi-wala's calls fade with distance (silent past 20 m) and the river is softer and heard only within 15 m. Speech on phones: Android voice tags (hi_IN) and unflagged built-in voices are accepted, iOS is unlocked on the first tap, and a line still speaks while the voice list is loading. |
+| 2026-12-09 | Street lights and night mode. Lamp posts (steel pole, arm and flat LED head) all round the inner ring and down the market street; at night their glass glows (blooms on medium/high), each throws a soft pool of light (one thin-instanced draw call for the town) and one real light follows the lamp nearest Arjun, fading out half-way to the next so it never pops. Night: **N** or the menus' Night button (remembered): moonlight from the east, a deep blue sky with point stars, darker blue haze, kept bright enough to play; the lamps also come on by themselves through the aarti dusk. Fingers: resting spread -0.5 (fingertips as far apart as the knuckles; -1 pinched them together, which looked strained from the front) and the warm-ups use a relaxed, slightly open hand instead of straight, bent-back fingers. New hand-tuning panel (`?hands`): sliders for curl, spread, thumb, index, wrist bend/side/turn on both hands, every warm-up on a loop, front/back/side close-ups, and Copy values to send back. |
+| 2026-12-10 | Arjun's skin is a deeper wheatish brown: `13_characters.py` blends 80% of MPFB's dark skin texture (was 64%, the fairest in the cast, which read as white in the golden sunlight) with a touch more warmth; rebuilt and re-exported (`arjun.glb` and the phone `arjun_lo.glb` with their atlases). |
+| 2026-12-10 | Background music: your tracks (`music/`, copied to `game/public/assets/music/`) replace the made-up score: a shuffled playlist streamed through an `<audio>` element (never decoded whole, so phones stay light), fading between tracks, softer in menus and dialogue, paused for the aarti, meditation and a nearby radio, and with Music: Off. Hands: the standing hands now match a reference photo, tuned together in the `?hands` panel (fingers together and long, `fs -0.98`, `c -0.05`, hand turned `wt -0.47`); walking starts from the same hand. Finger spread now aims each finger at a natural angle from the middle finger (measured from the body's own rest hand and self-calibrated when it loads), instead of nudging Blender's splayed rest hand; the spread swings about the knuckle line. The panel gained a ↻ Rotate hand slider and one-hand close-ups. |
