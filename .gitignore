@@ -14,3 +14,6 @@ __pycache__/
 
 # local Claude settings
 .claude/settings.local.json
+
+# animation recordings from the Model studio (inputs to 16_anims_to_blend.py)
+blend/anims/recorded/

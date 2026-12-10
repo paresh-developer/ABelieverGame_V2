@@ -242,6 +242,15 @@ export class StudioPanel {
       this.repaint.push(() => sp(s.speed));
       this.check("Loop (play one-offs again)", s.loop, (v) => (s.loop = v));
       this.button("↺ Restart", () => s.play(s.anim.id));
+      // to adjust in Blender: blend/anims/<clip>.blend (built by scripts/assets/16_anims_to_blend.py)
+      const rec = this.button("⤓ Record for Blender", () => {
+        rec.textContent = "Recording…";
+        void import("./blenderClips")
+          .then((b) => b.saveForBlender(s, s.anim.id))
+          .then((line) => (rec.textContent = `⤓ Saved ${line}`))
+          .catch((e: Error) => (rec.textContent = `⤓ ${e.message}`));
+      });
+      rec.title = "Saves this animation on this body for Blender (dev server only)";
     });
 
     this.section("⏯ Playback", true, () => {

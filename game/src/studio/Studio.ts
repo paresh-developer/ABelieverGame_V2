@@ -6,8 +6,10 @@ import {
   DirectionalLight,
   Engine,
   HemisphericLight,
+  Matrix,
   Mesh,
   MeshBuilder,
+  Quaternion,
   Scene,
   ShadowGenerator,
   StandardMaterial,
@@ -20,6 +22,19 @@ import type { FacePose } from "../npc/SkinnedBody";
 import { setCharacterTextures } from "../npc/SkinnedBody";
 import { Wind } from "../world/Wind";
 import { MODELS, type StudioModel } from "./models";
+
+/** An animation recorded for Blender: see Studio.recordClip. */
+export interface ClipRecording {
+  clip: string;
+  model: string;
+  glb: string;
+  fps: number;
+  loop: boolean;
+  note: string;
+  bones: string[];
+  /** Per frame, per bone: quaternion x, y, z, w then position x, y, z (glTF, armature space). */
+  frames: number[][];
+}
 
 /** One animation the studio can play: how to start it, and (looping) when to start it again. */
 export interface Anim {
@@ -349,6 +364,117 @@ export class Studio {
 
   step() {
     this.stepOnce = true;
+  }
+
+  /**
+   * Record an animation for Blender (scripts/assets/16_anims_to_blend.py): every body bone's pose,
+   * 30 times a second, as its glTF matrix relative to the armature (rotation x,y,z,w + position).
+   * One-offs run from their start to their end. `hold`: a held pose (pranam, give) goes in, is held
+   * that many seconds and released back to standing, as the game does. Animations that never end
+   * (or `loop`) are recorded after they
+   * settle and cut to one cycle when the pose comes back round (`loop`); with no clean cycle (the
+   * random seated habits) the first `maxSeconds` are kept as they are. Steps the model itself,
+   * faster than real time, then hands back to normal playback.
+   */
+  recordClip(id: string, opts: { hold?: number; loop?: boolean; maxSeconds?: number } = {}): ClipRecording {
+    const maxSeconds = opts.maxSeconds ?? 20;
+    const m = this.model;
+    const glb = m?.spec.glb;
+    const skel = m?.skin?.meshes.find((x) => x.skeleton)?.skeleton;
+    if (!m || !glb || !skel) throw new Error("load a Blender character first");
+    const pre = `${m.root.name}_`;
+    const bones = skel.bones
+      .map((b) => ({ name: b.name.startsWith(pre) ? b.name.slice(pre.length) : b.name, node: b.getTransformNode()! }))
+      .filter((b) => b.node);
+    const rootNode = bones.find((b) => b.name === "Root")!.node;
+    const arm = rootNode.parent as TransformNode;
+    const fps = 30;
+    const wasPaused = this.paused;
+    this.paused = true;
+    this.play(id);
+    const a = this.anim;
+    const speed = this.speed;
+    arm.computeWorldMatrix(true);
+    const ref = arm.getWorldMatrix().clone().invert();
+    const tmp = new Matrix(), s = new Vector3(), q = new Quaternion(), t = new Vector3();
+    const tick = () => {
+      m.holdStill();
+      m.update(1 / fps, speed);
+    };
+    const grab = () => {
+      const f: number[] = [];
+      for (const b of bones) {
+        b.node.computeWorldMatrix(true);
+        b.node.getWorldMatrix().multiplyToRef(ref, tmp);
+        tmp.decompose(s, q, t);
+        f.push(q.x, q.y, q.z, q.w, t.x, t.y, t.z);
+      }
+      return f.map((v) => Math.round(v * 1e5) / 1e5);
+    };
+    const frames: number[][] = [];
+    let loop = false;
+    let note = "";
+    const moved = (x: number[], y: number[]) => {
+      let d = 0;
+      for (let k = 0; k < x.length; k++) d = Math.max(d, Math.abs(x[k] - y[k]));
+      return d;
+    };
+    if (opts.hold !== undefined) {
+      frames.push(grab());
+      for (let i = 0; i < opts.hold * fps; i++) (tick(), frames.push(grab()));
+      m.setPose("none");
+      // back to standing: until the pose stops changing (or 3 s)
+      let still = 0;
+      for (let i = 0; i < 3 * fps && still < 4; i++) {
+        tick();
+        frames.push(grab());
+        still = i > 8 && moved(frames[frames.length - 2], frames[frames.length - 1]) < 2e-4 ? still + 1 : 0;
+      }
+      note = `in, held ${opts.hold} s, back to standing`;
+    } else if (a.ended && !opts.loop) {
+      frames.push(grab());
+      let after = -1;
+      for (let i = 0; i < maxSeconds * fps && after !== 0; i++) {
+        tick();
+        frames.push(grab());
+        if (after < 0 && a.ended(m)) after = Math.round(0.3 * fps);
+        else if (after > 0) after--;
+      }
+      note = after === 0 ? "one-off" : `did not end within ${maxSeconds} s`;
+    } else {
+      for (let i = 0; i < 3 * fps; i++) tick(); // settle into it
+      for (let i = 0; i <= maxSeconds * fps; i++) {
+        frames.push(grab());
+        tick();
+      }
+      // the first time the pose comes back to frame 0 (mean bone turn, radians)
+      const dist = (x: number[], y: number[]) => {
+        let d = 0;
+        for (let k = 0; k < x.length; k += 7) d += 1 - Math.abs(x[k] * y[k] + x[k + 1] * y[k + 1] + x[k + 2] * y[k + 2] + x[k + 3] * y[k + 3]);
+        return d / (x.length / 7);
+      };
+      const ds = frames.map((f) => dist(frames[0], f));
+      let best = -1;
+      let min = Infinity;
+      for (let i = Math.round(0.5 * fps); i < ds.length - 1; i++) if (ds[i] < min) (min = ds[i]), (best = i);
+      // the shortest cycle nearly as good as the best one
+      let cut = best;
+      for (let i = Math.round(0.5 * fps); i < best; i++) {
+        if (ds[i] <= Math.max(min * 1.5, 2e-6) && ds[i] <= ds[i - 1] && ds[i] <= ds[i + 1]) {
+          cut = i;
+          break;
+        }
+      }
+      if (best > 0 && ds[cut] < 2e-4) {
+        frames.length = cut + 1;
+        frames[cut] = frames[0].slice(); // close the loop exactly
+        loop = true;
+        note = `loop of ${(cut / fps).toFixed(2)} s (miss ${ds[cut].toExponential(1)})`;
+      } else note = `no clean cycle in ${maxSeconds} s: kept whole`;
+    }
+    this.paused = wasPaused;
+    this.play(id);
+    return { clip: id, model: this.def?.id ?? "", glb, fps, loop, note, bones: bones.map((b) => b.name), frames };
   }
 
   private focusPoint(): Vector3 {
