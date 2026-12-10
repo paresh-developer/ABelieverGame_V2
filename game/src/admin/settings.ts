@@ -1,0 +1,56 @@
+/**
+ * Settings made on the admin page (admin.html), saved in this browser and read by the game as it
+ * starts. Anything not saved falls back to the built-in values below (the shipped game).
+ */
+export interface AdminSettings {
+  /** Everyone's relaxed open hand (see REST_HAND in PersonModel). */
+  hands: { c: number; fs: number; wt: number; t: number; i: number; wf: number; wd: number };
+  /** Arjun's skin shift on his baked texture: tone -1 lighter .. +1 darker, warm -1 cooler .. +1 warmer. */
+  skin: { tone: number; warm: number };
+  /** Background music loudness (1 = as shipped). */
+  music: number;
+}
+
+/** The shipped values: hands tuned with the user against a standing reference photo. */
+export const BUILT_IN: AdminSettings = {
+  hands: { c: -0.05, fs: -0.98, wt: -0.47, t: 0.3, i: 0, wf: 0.08, wd: -0.45 },
+  skin: { tone: 0, warm: 0 },
+  music: 1,
+};
+
+const KEY = "aBeliever.admin";
+
+function stored(): Partial<AdminSettings> {
+  try {
+    const raw = globalThis.localStorage?.getItem(KEY);
+    return raw ? (JSON.parse(raw) as Partial<AdminSettings>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The settings in force: saved ones over the built-in values. */
+export function adminSettings(): AdminSettings {
+  const s = stored();
+  return {
+    hands: { ...BUILT_IN.hands, ...s.hands },
+    skin: { ...BUILT_IN.skin, ...s.skin },
+    music: typeof s.music === "number" ? s.music : BUILT_IN.music,
+  };
+}
+
+export function saveAdminSettings(s: AdminSettings) {
+  try {
+    globalThis.localStorage?.setItem(KEY, JSON.stringify(s));
+  } catch {
+    /* private mode: nothing saved */
+  }
+}
+
+export function clearAdminSettings() {
+  try {
+    globalThis.localStorage?.removeItem(KEY);
+  } catch {
+    /* nothing to clear */
+  }
+}

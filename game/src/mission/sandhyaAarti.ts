@@ -59,6 +59,7 @@ export class SandhyaAarti {
     this.priest = new Npc(s, CAST.priest, POI.priest.clone(), Math.PI);
     this.sadhu = new Npc(s, CAST.sadhu, POI.sadhu.clone(), 2.2);
     this.sadhu.model.setPose("sit");
+    this.sadhu.model.sitIdle = "sadhu";
     this.dadi = new Npc(s, CAST.dadi, POI.dadiStart.clone(), Math.PI);
     this.dadi.walkSpeed = 0.75;
     bench(s, DADI_BENCH.x, DADI_BENCH.z, -Math.PI / 2);

@@ -13,8 +13,10 @@ async function boot() {
   const game = new Game(engine, canvas, plugin);
   (window as unknown as { game: Game }).game = game; // handy for debugging in the console
   document.getElementById("boot")?.remove();
-  // hand-tuning panel: open the game with ?hands in the address
-  if (new URLSearchParams(location.search).has("hands")) void import("./ui/HandTuner").then((m) => new m.HandTuner(game));
+  // admin panel: beside the game on admin.html (which opens the game with ?admin), or over it with ?hands
+  const q = new URLSearchParams(location.search);
+  const host = q.has("admin") && window.parent !== window ? window.parent.document.getElementById("admin-panel") : null;
+  if (host || q.has("hands")) void import("./ui/AdminPanel").then((m) => new m.AdminPanel(game, host ?? undefined));
   engine.runRenderLoop(() => game.scene.render());
   window.addEventListener("resize", () => engine.resize());
 }

@@ -16,6 +16,8 @@ import {
   VertexBuffer,
   type FloatArray,
 } from "@babylonjs/core";
+import { adminSettings } from "../admin/settings";
+import { retintAtlas } from "../admin/skinShift";
 
 /**
  * A Blender character (MPFB body, baked to one atlas, ~8k triangles) worn over a PersonModel.
@@ -239,6 +241,11 @@ function mats(scene: Scene, id: string) {
   detail.backFaceCulling = false;
   m = { atlas, detail };
   materials.set(id, m);
+  // the player's skin tone as set on the admin page (nothing to do unless it was changed)
+  if (id === "arjun") {
+    const sk = adminSettings().skin;
+    if (sk.tone || sk.warm) void retintAtlas(scene, atlas, sk.tone, sk.warm);
+  }
   return m;
 }
 

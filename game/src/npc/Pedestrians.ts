@@ -147,6 +147,7 @@ export class Pedestrians {
       const npc = new Npc(scene, spec, at, Math.PI);
       npc.rank = 1;
       npc.model.setPose("sit");
+      npc.model.sitIdle = "poor";
       const bowl = MeshBuilder.CreateCylinder("almsBowl", { diameterTop: 0.24, diameterBottom: 0.14, height: 0.08, tessellation: 12 }, scene);
       const bm = new StandardMaterial("steelMat", scene);
       bm.diffuseColor = new Color3(0.72, 0.74, 0.76);

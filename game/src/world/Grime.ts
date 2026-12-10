@@ -72,6 +72,13 @@ export class Grime {
   readonly asphalt: StandardMaterial;
   readonly paving: StandardMaterial;
   readonly earth: StandardMaterial;
+  /** The temple courtyard: worn marble slabs, marigold petals, diya-oil and kumkum stains. */
+  readonly courtyard: StandardMaterial;
+  /** The open ground round the temple compound: uneven sandstone flags, dust and leaves. */
+  readonly plaza: StandardMaterial;
+  /** Ashlar blocks and weathering, near white: multiplies over a stone colour (see stone()). */
+  readonly stoneTex: Texture;
+  private stoneMats = new Map<string, StandardMaterial>();
   /** Multiplies over the facades' vertex colours (averages near white). */
   readonly plaster: Texture;
 
@@ -199,6 +206,139 @@ export class Grime {
       speckle(c, S, R, 2500 * k * k, 120, 255, 0.18);
     });
 
+    // temple courtyard: large cream marble slabs (2 x 2 per tile), faint grey veins, worn joints
+    const courtyard = make(scene, "gr_courtyard", S, (c, R) => {
+      c.fillStyle = "#8d8273"; // joints
+      c.fillRect(0, 0, S, S);
+      const t = S / 2;
+      for (let y = 0; y < 2; y++)
+        for (let x = 0; x < 2; x++) {
+          const v = 222 + R() * 20;
+          c.fillStyle = `rgb(${v},${v - 6},${v - 18})`;
+          c.fillRect(x * t + 1.2, y * t + 1.2, t - 2.4, t - 2.4);
+          // veins: a few soft wandering grey lines in each slab
+          for (let n = 0; n < 3; n++) {
+            c.strokeStyle = `rgba(120,115,110,${0.12 + R() * 0.12})`;
+            c.lineWidth = (0.6 + R()) * k;
+            c.beginPath();
+            let px = x * t + R() * t, py = y * t + R() * t;
+            c.moveTo(px, py);
+            for (let q = 0; q < 5; q++) {
+              px = Math.min(x * t + t - 2, Math.max(x * t + 2, px + (R() - 0.5) * 40 * k));
+              py = Math.min(y * t + t - 2, Math.max(y * t + 2, py + (R() - 0.5) * 40 * k));
+              c.lineTo(px, py);
+            }
+            c.stroke();
+          }
+          // footfall wear: a slightly darker middle
+          c.fillStyle = "rgba(120,100,80,0.06)";
+          c.fillRect(x * t + t * 0.2, y * t + t * 0.2, t * 0.6, t * 0.6);
+        }
+      // chipped corners
+      for (let i = 0; i < 4; i++) wrap(S, Math.round(R() * 2) * t, Math.round(R() * 2) * t, 8 * k, (x, y) => blob(c, x, y, (2 + R() * 3) * k, "rgba(120,110,95,0.5)", R));
+      // diya oil, water from the abhishek, kumkum and haldi specks
+      for (let i = 0; i < 5; i++) wrap(S, R() * S, R() * S, 25 * k, (x, y) => blob(c, x, y, (6 + R() * 14) * k, `rgba(120,95,50,${0.1 + R() * 0.12})`, R));
+      for (let i = 0; i < 3; i++) wrap(S, R() * S, R() * S, 30 * k, (x, y) => blob(c, x, y, (12 + R() * 18) * k, "rgba(90,90,95,0.08)", R));
+      for (let i = 0; i < 20; i++) {
+        const red = R() < 0.6;
+        c.fillStyle = red ? `rgba(200,30,40,${0.5 + R() * 0.4})` : `rgba(230,180,30,${0.5 + R() * 0.4})`;
+        const x = R() * S, y = R() * S;
+        c.fillRect(x, y, 1.2 * k + 0.6, 1.2 * k + 0.6);
+      }
+      // marigold petals, scattered from the garlands
+      for (let i = 0; i < 26; i++) {
+        const x = R() * S, y = R() * S;
+        const col = R() < 0.65 ? `rgba(240,${130 + R() * 40},20,0.9)` : `rgba(250,${200 + R() * 30},40,0.9)`;
+        wrap(S, x, y, 6 * k, (px, py) => {
+          c.fillStyle = col;
+          c.beginPath();
+          c.ellipse(px, py, (1.6 + R() * 1.4) * k + 0.5, (1 + R()) * k + 0.4, R() * Math.PI, 0, Math.PI * 2);
+          c.fill();
+        });
+      }
+      speckle(c, S, R, 900 * k * k, 150, 235, 0.25);
+      // dust drifted into the corners of the joints
+      for (let i = 0; i < 8; i++) wrap(S, R() * S, R() * S, 40 * k, (x, y) => blob(c, x, y, (10 + R() * 25) * k, "rgba(160,135,100,0.07)", R));
+    });
+
+    // the ground round the compound: irregular sandstone flags with earth in the joints
+    const plaza = make(scene, "gr_plaza", S, (c, R) => {
+      c.fillStyle = "#8a7656"; // earth between the stones
+      c.fillRect(0, 0, S, S);
+      const n = 5;
+      const cell = S / n;
+      for (let y = 0; y < n; y++)
+        for (let x = 0; x < n; x++) {
+          // each flag: a jittered quad inside its cell
+          const j = () => (R() - 0.5) * cell * 0.16;
+          const x0 = x * cell + 2 + j(), y0 = y * cell + 2 + j();
+          const x1 = (x + 1) * cell - 2 + j(), y1 = (y + 1) * cell - 2 + j();
+          const v = 175 + R() * 35;
+          const col = `rgb(${v + 12},${v - 4},${v - 30})`;
+          wrap(S, (x0 + x1) / 2, (y0 + y1) / 2, cell, (cx, cy) => {
+            const ox = cx - (x0 + x1) / 2, oy = cy - (y0 + y1) / 2;
+            c.fillStyle = col;
+            c.beginPath();
+            c.moveTo(x0 + ox, y0 + oy + j());
+            c.lineTo(x1 + ox + j(), y0 + oy);
+            c.lineTo(x1 + ox, y1 + oy + j());
+            c.lineTo(x0 + ox + j(), y1 + oy);
+            c.closePath();
+            c.fill();
+          });
+          if (R() < 0.25) {
+            // a worn or stained flag
+            c.fillStyle = `rgba(${R() < 0.5 ? "90,70,50" : "230,215,185"},0.18)`;
+            c.fillRect(x0 + 3, y0 + 3, x1 - x0 - 6, y1 - y0 - 6);
+          }
+        }
+      for (let i = 0; i < 8; i++) crack(c, S, R, "rgba(70,55,40,0.55)", 4 + Math.floor(R() * 9), 1);
+      speckle(c, S, R, 1600 * k * k, 70, 220, 0.3);
+      // dust, dried leaves from the peepal and neem, a few chai stains
+      for (let i = 0; i < 16; i++) wrap(S, R() * S, R() * S, 50 * k, (x, y) => blob(c, x, y, (12 + R() * 35) * k, `rgba(${R() < 0.5 ? "150,125,90" : "95,80,60"},0.1)`, R));
+      for (let i = 0; i < 22; i++) {
+        const x = R() * S, y = R() * S;
+        const col = R() < 0.5 ? `rgba(${120 + R() * 40},${90 + R() * 30},40,0.85)` : `rgba(${90 + R() * 30},${100 + R() * 30},40,0.8)`;
+        const a = R() * Math.PI, len = (3 + R() * 2.5) * k + 1;
+        wrap(S, x, y, 8 * k, (px, py) => {
+          c.fillStyle = col;
+          c.beginPath();
+          c.ellipse(px, py, len, len * 0.45, a, 0, Math.PI * 2);
+          c.fill();
+        });
+      }
+      for (let i = 0; i < 3; i++) wrap(S, R() * S, R() * S, 15 * k, (x, y) => blob(c, x, y, (4 + R() * 6) * k, "rgba(110,75,35,0.25)", R));
+    });
+
+    // ashlar: courses of sandstone blocks (4 courses per tile), near white so a colour tints it
+    this.stoneTex = make(scene, "gr_stone", S, (c, R) => {
+      c.fillStyle = "#b9b2a6"; // mortar
+      c.fillRect(0, 0, S, S);
+      const rows = 4;
+      const rh = S / rows;
+      for (let r = 0; r < rows; r++) {
+        let x = -R() * rh * 1.5;
+        while (x < S) {
+          const w = rh * (1.4 + R() * 1.4);
+          const v = 228 + R() * 27;
+          c.fillStyle = `rgb(${v},${v - 4},${v - 10})`;
+          wrap(S, x + w / 2, r * rh + rh / 2, w, (cx) => c.fillRect(cx - w / 2 + 1.2, r * rh + 1.2, w - 2.4, rh - 2.4));
+          x += w;
+        }
+      }
+      // weathering: darker damp near the foot of each course, soot, flaking
+      for (let r = 0; r < rows; r++) {
+        const g = c.createLinearGradient(0, r * rh, 0, (r + 1) * rh);
+        g.addColorStop(0, "rgba(90,80,65,0)");
+        g.addColorStop(1, "rgba(90,80,65,0.08)");
+        c.fillStyle = g;
+        c.fillRect(0, r * rh, S, rh);
+      }
+      for (let i = 0; i < 30; i++) wrap(S, R() * S, R() * S, 50 * k, (x, y) => blob(c, x, y, (8 + R() * 30) * k, `rgba(${R() < 0.7 ? "110,100,85" : "255,252,245"},${0.05 + R() * 0.08})`, R));
+      for (let i = 0; i < 6; i++) crack(c, S, R, "rgba(80,70,60,0.4)", 3 + Math.floor(R() * 6), 0.8);
+      speckle(c, S, R, 2000 * k * k, 120, 255, 0.2);
+    });
+
     const m = (name: string, tex: Texture) => {
       const mt = new StandardMaterial(name, scene);
       mt.diffuseTexture = tex;
@@ -208,6 +348,43 @@ export class Grime {
     this.asphalt = m("grAsphalt", asphalt);
     this.paving = m("grPaving", paving);
     this.earth = m("grEarth", earth);
+    this.courtyard = m("grCourtyard", courtyard);
+    this.plaza = m("grPlaza", plaza);
+  }
+
+  /** A stone material: the ashlar texture tinted by `hex` (one per colour, shared). */
+  stone(hex: string) {
+    let mt = this.stoneMats.get(hex);
+    if (!mt) {
+      mt = new StandardMaterial(`grStone${hex}`, this.scene);
+      mt.diffuseTexture = this.stoneTex;
+      mt.diffuseColor = Color3.FromHexString(hex);
+      mt.specularColor = new Color3(0.04, 0.04, 0.04);
+      this.stoneMats.set(hex, mt);
+    }
+    return mt;
+  }
+
+  /** World-space box-projected UVs (each face from the two axes it spans): `tile` metres per repeat,
+   *  for walls and plinths of any size (a box's own UVs stretch one texture over each face). */
+  static boxUV(mesh: Mesh, tile: number) {
+    const pos = mesh.getVerticesData(VertexBuffer.PositionKind);
+    const nrm = mesh.getVerticesData(VertexBuffer.NormalKind);
+    if (!pos || !nrm) return;
+    const m = mesh.computeWorldMatrix(true).m;
+    const uv: number[] = [];
+    for (let i = 0; i < pos.length; i += 3) {
+      const x = pos[i] * m[0] + pos[i + 1] * m[4] + pos[i + 2] * m[8] + m[12];
+      const y = pos[i] * m[1] + pos[i + 1] * m[5] + pos[i + 2] * m[9] + m[13];
+      const z = pos[i] * m[2] + pos[i + 1] * m[6] + pos[i + 2] * m[10] + m[14];
+      const nx = Math.abs(nrm[i] * m[0] + nrm[i + 1] * m[4] + nrm[i + 2] * m[8]);
+      const ny = Math.abs(nrm[i] * m[1] + nrm[i + 1] * m[5] + nrm[i + 2] * m[9]);
+      const nz = Math.abs(nrm[i] * m[2] + nrm[i + 1] * m[6] + nrm[i + 2] * m[10]);
+      if (ny >= nx && ny >= nz) uv.push(x / tile, z / tile);
+      else if (nx >= nz) uv.push(z / tile, y / tile);
+      else uv.push(x / tile, y / tile);
+    }
+    mesh.setVerticesData(VertexBuffer.UVKind, uv);
   }
 
   /** World-space planar UVs (from x, z) for a flat strip or slab: `tile` metres per repeat. */

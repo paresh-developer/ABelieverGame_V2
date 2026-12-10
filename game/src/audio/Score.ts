@@ -8,6 +8,8 @@
  * and picks up where it left off.
  */
 
+import { adminSettings } from "../admin/settings";
+
 const TRACKS = ["abstract_ambient_beauty.mp3", "ocean.mp3", "vibes_of_nature.mp3", "inspirational.mp3"];
 
 /** Loudness of the score at level 1 (it sits under the town, the voices and the bells). */
@@ -24,6 +26,8 @@ export class Score {
   private idx = -1;
   private timer: number;
   private pauseAt = 0;
+  /** Loudness multiplier from the admin page (1 = as shipped). */
+  private volume = adminSettings().music;
 
   constructor(
     private ctx: AudioContext,
@@ -49,12 +53,18 @@ export class Score {
     level = Math.max(0, Math.min(1, level));
     if (Math.abs(level - this.level) < 0.01) return;
     const now = this.ctx.currentTime;
-    this.out.gain.setTargetAtTime(level * VOLUME, now, level > this.level ? 1.2 : 0.5);
+    this.out.gain.setTargetAtTime(level * VOLUME * this.volume, now, level > this.level ? 1.2 : 0.5);
     if (level > 0) {
       this.pauseAt = 0;
       if (this.audio.paused) void this.audio.play().catch(() => {});
     } else this.pauseAt = performance.now() + 3000; // once faded out
     this.level = level;
+  }
+
+  /** Change the loudness multiplier live (the admin page's Music volume). */
+  setVolume(v: number) {
+    this.volume = Math.max(0, v);
+    this.out.gain.setTargetAtTime(this.level * VOLUME * this.volume, this.ctx.currentTime, 0.2);
   }
 
   dispose() {

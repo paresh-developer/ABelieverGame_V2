@@ -1,4 +1,5 @@
 import { SkinnedBody, type PersonRig } from "./SkinnedBody";
+import { adminSettings } from "../admin/settings";
 import { AbstractMesh, Bone, BoundingInfo, Color3, Matrix, Mesh, MeshBuilder, Scene, Skeleton, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
 
 /**
@@ -23,7 +24,7 @@ export interface FaceShape {
 /** Everyone's relaxed open hand, tuned by eye on Arjun with the ?hands panel against a standing
  *  reference photo: fingers long and side by side (curl c, spread fs), the hand turned (wt) so the
  *  palm faces the thigh with the thumb forward. Used wherever a hand just hangs or moves loosely. */
-export const REST_HAND = { c: -0.05, fs: -0.98, wt: -0.47 };
+export const REST_HAND = adminSettings().hands; // the admin page (admin.html) can change it
 
 /** A skin tone anywhere between the lightest and the deepest Indian tones (t 0..1). */
 export function skinTone(t: number, warm = 0): string {
@@ -78,6 +79,14 @@ const AARTI_ORDER: [number, number][] = [
 ];
 
 export type Antic = "hum" | "squat" | "meditate" | "armCircles" | "sideBend" | "toeTouch" | "twist" | "neckRoll" | "stretch" | "kneeLift" | "garba";
+/** Who sits doing what while seated cross-legged (pose "sit"): the sadhu under the peepal, the poor
+ *  man by the mandir gate. Each move: its length range in seconds. */
+export type SitIdle = "sadhu" | "poor";
+const SIT_MOVES: Record<SitIdle, [string, number, number][]> = {
+  sadhu: [["jap", 8, 14], ["bless", 3, 4], ["beard", 3, 4.5], ["dhyana", 8, 12], ["look", 4, 6], ["shoulders", 2.5, 3]],
+  poor: [["beg", 3, 5], ["namaste", 2.5, 3.5], ["scratch", 2, 3], ["rubKnee", 3, 4], ["bowl", 2.5, 3.5], ["cough", 1.8, 2.4], ["look", 4, 6], ["wipe", 2, 3]],
+};
+
 export const ANTIC_LEN: Record<Antic, number> = {
   hum: 11, squat: 13, meditate: 16, armCircles: 6, sideBend: 7, toeTouch: 5.5, twist: 6, neckRoll: 6.5, stretch: 4.5, kneeLift: 6, garba: 9,
 };
@@ -247,6 +256,12 @@ export class PersonModel {
   holdHand = 0;
   /** True while this person is speaking a dialogue line: the mouth moves. */
   talking = false;
+  /** Seated idle moves (only in pose "sit"): set for the sadhu and the poor man. */
+  sitIdle: SitIdle | null = null;
+  private sitAct: { kind: string; t: number; len: number } | null = null;
+  private sitWait = 2 + Math.random() * 4;
+  private sitLast = "";
+  private sitPhase = Math.random() * 10;
   /** Each person claps a little off the others' beat. */
   private clapPhase = Math.random() * 0.6;
   /** The Blender body, once loaded (the blocky stand-in body is hidden then). */
@@ -754,8 +769,9 @@ export class PersonModel {
       // relaxed hands hanging beside the thighs, as in a standing reference photo: fingers long and
       // side by side (spread -0.98: together; c -0.05: all but straight), the hand turned (wt -0.47)
       // so the palm faces the thigh with the thumb forward. Tuned by eye on Arjun with the ?hands panel.
-      cL: REST_HAND.c, cR: REST_HAND.c, tL: 0.3, tR: 0.3, iL: 0, iR: 0, fsL: REST_HAND.fs, fsR: REST_HAND.fs,
-      wfL: 0.08, wfR: 0.08, wdL: -0.45, wdR: -0.45, wtL: REST_HAND.wt, wtR: REST_HAND.wt, toeL: 0, toeR: 0,
+      cL: REST_HAND.c, cR: REST_HAND.c, tL: REST_HAND.t, tR: REST_HAND.t, iL: REST_HAND.i, iR: REST_HAND.i,
+      fsL: REST_HAND.fs, fsR: REST_HAND.fs, wfL: REST_HAND.wf, wfR: REST_HAND.wf, wdL: REST_HAND.wd, wdR: REST_HAND.wd,
+      wtL: REST_HAND.wt, wtR: REST_HAND.wt, toeL: 0, toeR: 0,
     };
   }
 
@@ -1103,6 +1119,7 @@ export class PersonModel {
           j.hy += this.breath * 0.008;
           j.hd = 0.14 - this.breath * 0.04;
         }
+        if (this.sitIdle && this.breath < 0) this.seatedIdle(j, dt);
         break;
       case "fallen":
         Object.assign(j, { hy: 0.13, hz: -0.5, hx: Math.PI / 2, sp: 0, hd: -0.3, sLz: -1.3, sRz: 1.3, sLx: -0.4, sRx: -0.4, eL: -0.6, eR: -0.6, tLy: -0.15, tRy: 0.15, kL: 0.4, kR: 0.1, cL: 0.15, cR: 0.15, wtL: -1.2, wtR: -1.2, wfL: -0.4, wfR: -0.4 });
@@ -1136,6 +1153,86 @@ export class PersonModel {
     this.apply(j, Math.min(1, dt * (this.pose === "fallen" ? 6 : 11)));
     this.animateCloth(moving ? speed : 0, swing, sw);
     this.animateMouth(dt);
+  }
+
+  /** Seated life: breathing and a wandering gaze always, and every few seconds one small move. */
+  private seatedIdle(j: J, dt: number) {
+    j.sp += Math.sin(this.t * 1.1 + this.sitPhase) * 0.012;
+    j.hdy += Math.sin(this.t * 0.23 + this.sitPhase) * 0.12;
+    j.hd += Math.sin(this.t * 0.31 + this.sitPhase) * 0.03;
+    const quiet = this.talking; // spoken to: hands back to the knees, attention on the speaker
+    if (!this.sitAct) {
+      this.sitWait -= dt;
+      if (this.sitWait > 0 || quiet) return;
+      const pool = SIT_MOVES[this.sitIdle!].filter((m) => m[0] !== this.sitLast);
+      const [kind, lo, hi] = pool[Math.floor(Math.random() * pool.length)];
+      this.sitLast = kind;
+      this.sitAct = { kind, t: 0, len: lo + Math.random() * (hi - lo) };
+    }
+    const a = this.sitAct;
+    a.t += dt;
+    if (quiet) a.len = Math.min(a.len, a.t + 0.8);
+    if (a.t >= a.len) {
+      this.sitAct = null;
+      this.sitWait = 4 + Math.random() * 6;
+      return;
+    }
+    const k = Math.min(1, a.t / 0.9, (a.len - a.t) / 0.8);
+    const e = k * k * (3 - 2 * k);
+    const to = this.sitMove(a.kind, a.t, a.len, j);
+    for (const key of Object.keys(to) as (keyof J)[]) j[key] = j[key] + ((to[key] as number) - j[key]) * e;
+  }
+
+  /** Target joints of a seated move at time t (blended over the sitting pose by the caller). */
+  private sitMove(kind: string, t: number, len: number, j: J): Partial<J> {
+    const S = Math.sin;
+    switch (kind) {
+      // ---- the sadhu
+      case "jap": // telling the rudraksha mala at the chest, the thumb pulling a bead every beat
+        return {
+          sRx: -0.75, sRy: -0.15, sRz: 0.12, eR: -1.55, wtR: 0.9, wfR: 0.2, cR: 0.45, iR: 0.2,
+          tR: 0.45 + 0.35 * Math.max(0, S(t * Math.PI * 2 * 1.3)), hd: 0.2, sp: j.sp + 0.02,
+        };
+      case "bless": // abhaya to whoever passes, a slow nod
+        return { sRx: -0.55, sRy: -0.2, eR: -1.75, cR: -0.05, tR: 0.1, wfR: -0.35, wtR: 1.2, wdR: 0.2, fsR: -0.75, hd: 0.05 + 0.08 * S(t * 1.4) };
+      case "beard": // strokes his beard, chin up a little
+        return { sRx: -0.95, sRy: -0.25, eR: -2.05 + 0.18 * S(t * 2.6), wfR: 0.3 * S(t * 2.6), cR: 0.35, tR: 0.4, hd: -0.1 };
+      case "dhyana": { // deep, slow breaths, eyes down
+        const b = S(t * 0.9);
+        return { sp: 0.01 - 0.03 * b, hd: 0.24, hdy: j.hdy * 0.3, sLz: j.sLz - 0.05 * b, sRz: j.sRz + 0.05 * b, hy: j.hy + 0.006 * b };
+      }
+      case "shoulders": { // rolls the stiffness out of his shoulders
+        const r = 0.5 - 0.5 * Math.cos((t / len) * Math.PI * 4);
+        return { sLz: j.sLz - 0.14 * r, sRz: j.sRz + 0.14 * r, sp: j.sp - 0.05 * r, hd: j.hd - 0.12 * r };
+      }
+      // ---- the poor man
+      case "beg": // cupped hands held out to a passer-by, looking up at them
+        return {
+          sLx: -1.0, sRx: -1.0, sLy: 0.15, sRy: -0.15, eL: -0.6, eR: -0.6, wtL: 1.45, wtR: 1.45, wfL: -0.1, wfR: -0.1,
+          cL: 0.15, cR: 0.15, tL: 0.15, tR: 0.15, fsL: -0.5, fsR: -0.5, hd: -0.12 + 0.05 * S(t * 2.2), sp: j.sp + 0.1,
+        };
+      case "namaste": {
+        const q = { ...j };
+        PersonModel.namaste(q);
+        return { ...q, hd: 0.25, sp: j.sp + 0.08, cL: -0.1, cR: -0.1, tL: 0.05, tR: 0.05, fsL: -0.75, fsR: -0.75 };
+      }
+      case "scratch": // scratches his head
+        return { sRx: -1.2, sRz: 0.75, eR: -2.4, wfR: 0.25 * S(t * 14), cR: 0.45, tR: 0.3, hd: 0.15, hdy: j.hdy - 0.2 };
+      case "rubKnee": // rubs his aching knees
+        return { sLx: -0.5 + 0.08 * S(t * 5), sRx: -0.5 - 0.08 * S(t * 5), eL: -0.35, eR: -0.35, sp: j.sp + 0.12, hd: 0.25 };
+      case "bowl": // leans to his steel bowl and straightens it
+        return { sp: j.sp + 0.35, sRx: -0.8, sRz: 0.1, eR: -0.25, hd: 0.35, wfR: 0.2 + 0.15 * S(t * 6), cR: 0.4, tR: 0.4 };
+      case "cough": { // a dry cough into his fist
+        const c = Math.abs(S(t * 9)) * Math.max(0, 1 - t / len);
+        return { sRx: -1.15, sRy: -0.2, eR: -2.2, cR: 0.6, tR: 0.5, sp: j.sp + 0.06 + 0.07 * c, hd: 0.2 + 0.08 * c };
+      }
+      case "wipe": // wipes the sweat from his brow with his forearm
+        return { sRx: -1.35, sRz: 0.35, sRy: -0.3 + 0.35 * S(t * 2), eR: -2.3, hd: -0.05, cR: 0.3 };
+      // ---- both
+      case "look": // watches the street: a slow turn one way, then the other
+        return { hdy: j.hdy + 0.6 * S(t * 0.7), sp: j.sp - 0.02 };
+    }
+    return {};
   }
 
   /** Start (or, pressed again, end) meditation or a set of squats where he stands. */

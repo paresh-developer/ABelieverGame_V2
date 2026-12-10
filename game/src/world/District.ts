@@ -179,15 +179,20 @@ export function buildDistrict(scene: Scene, low = false): District {
   strip(PALETTE.walk, WALK_W, -mwLen, -MARKET.halfW - WALK_W / 2, (-(OUTER + WALK_W) + MARKET.zEnd) / 2, walkY, 0.1);
 
   // inner block paving + park grass
-  strip("#c9b48f", 2 * (INNER - WALK_W), 2 * (INNER - WALK_W), 0, 0, 0.01, 0.02);
+  // (sandstone flags with earth between, dust and leaves: the ground round the temple)
+  const plaza = strip("#c9b48f", 2 * (INNER - WALK_W), 2 * (INNER - WALK_W), 0, 0, 0.01, 0.02);
+  plaza.material = grime.plaza;
+  Grime.planarUV(plaza, 8);
   strip(PALETTE.grass, 16, 80, -34, 0, 0.03, 0.02);
 
   // ------------------------------------------------------------------ temple
-  buildTemple(scene, root, cast, diyas, lamps);
+  buildTemple(scene, root, cast, diyas, lamps, grime);
 
   // ------------------------------------------------------------------ peepal tree + chabutro
   const pp = POI.peepal;
-  cyl(scene, "#cdbb9a", 4.6, 4.8, 0.45, pp.x, 0, pp.z, 16, { physics: true });
+  const chabutro = cyl(scene, "#cdbb9a", 4.6, 4.8, 0.45, pp.x, 0, pp.z, 16, { physics: true });
+  chabutro.material = grime.stone("#cdbb9a");
+  Grime.boxUV(chabutro, 2);
   forest.plant("peepal", pp.x, pp.z, 0.45, 1);
   for (let i = 0; i < 3; i++) {
     const t = MeshBuilder.CreateTorus("thread", { diameter: 1.5 - i * 0.04, thickness: 0.05, tessellation: 18 }, scene);
@@ -511,19 +516,25 @@ function mergeStatics(scene: Scene, existing: Set<AbstractMesh>, casters: Set<Ab
 
 // -------------------------------------------------------------------------- temple
 
-function buildTemple(scene: Scene, root: TransformNode, cast: (m: AbstractMesh) => AbstractMesh, diyas: Mesh[], lamps: PointLight[]) {
+function buildTemple(scene: Scene, root: TransformNode, cast: (m: AbstractMesh) => AbstractMesh, diyas: Mesh[], lamps: PointLight[], grime: Grime) {
+  const before = new Set(scene.meshes);
   const C = TEMPLE.compound;
   const P = TEMPLE.platform;
   const wallH = 1.5;
   const wallCol = "#e6cfa7";
   const gh = TEMPLE.gateHalf;
-  // compound wall with a gap for the gate on the south
-  cast(box(scene, wallCol, C.x1 - C.x0, wallH, 0.5, 0, 0, C.z1, { physics: true }));
-  cast(box(scene, wallCol, 0.5, wallH, C.z1 - C.z0, C.x0, 0, (C.z0 + C.z1) / 2, { physics: true }));
-  cast(box(scene, wallCol, 0.5, wallH, C.z1 - C.z0, C.x1, 0, (C.z0 + C.z1) / 2, { physics: true }));
+  // compound wall with a gap for the gate on the south (sandstone blocks, weathered)
+  const stone = (m: Mesh) => {
+    m.material = grime.stone(wallCol);
+    Grime.boxUV(m, 2);
+    return cast(m);
+  };
+  stone(box(scene, wallCol, C.x1 - C.x0, wallH, 0.5, 0, 0, C.z1, { physics: true }));
+  stone(box(scene, wallCol, 0.5, wallH, C.z1 - C.z0, C.x0, 0, (C.z0 + C.z1) / 2, { physics: true }));
+  stone(box(scene, wallCol, 0.5, wallH, C.z1 - C.z0, C.x1, 0, (C.z0 + C.z1) / 2, { physics: true }));
   const sideW = (C.x1 - C.x0) / 2 - gh;
-  cast(box(scene, wallCol, sideW, wallH, 0.5, C.x0 + sideW / 2, 0, C.z0, { physics: true }));
-  cast(box(scene, wallCol, sideW, wallH, 0.5, C.x1 - sideW / 2, 0, C.z0, { physics: true }));
+  stone(box(scene, wallCol, sideW, wallH, 0.5, C.x0 + sideW / 2, 0, C.z0, { physics: true }));
+  stone(box(scene, wallCol, sideW, wallH, 0.5, C.x1 - sideW / 2, 0, C.z0, { physics: true }));
   // wall caps in saffron
   box(scene, "#e67e22", C.x1 - C.x0 + 0.4, 0.15, 0.7, 0, wallH, C.z1);
   // gate (toran)
@@ -542,10 +553,14 @@ function buildTemple(scene: Scene, root: TransformNode, cast: (m: AbstractMesh) 
   // courtyard paving
   const pav = MeshBuilder.CreateBox("courtyard", { width: C.x1 - C.x0 - 0.6, height: 0.04, depth: C.z1 - C.z0 - 0.6 }, scene);
   pav.position.set(0, 0.04, (C.z0 + C.z1) / 2);
-  pav.material = mat(scene, "#e9dcc3");
+  pav.material = grime.courtyard; // worn marble slabs, petals, oil and kumkum
+  Grime.planarUV(pav, 3);
 
   // platform (jagati) + steps with a hidden ramp collider
-  cast(box(scene, PALETTE.sandstone, P.x1 - P.x0, P.h, P.z1 - P.z0, 0, 0, (P.z0 + P.z1) / 2, { physics: true }));
+  const jagati = box(scene, PALETTE.sandstone, P.x1 - P.x0, P.h, P.z1 - P.z0, 0, 0, (P.z0 + P.z1) / 2, { physics: true });
+  jagati.material = grime.stone(PALETTE.sandstone);
+  Grime.boxUV(jagati, 2);
+  cast(jagati);
   box(scene, "#c0392b", P.x1 - P.x0 + 0.1, 0.12, P.z1 - P.z0 + 0.1, 0, P.h - 0.2, (P.z0 + P.z1) / 2);
   const steps = 4;
   for (let i = 0; i < steps; i++) {
@@ -721,6 +736,17 @@ function buildTemple(scene: Scene, root: TransformNode, cast: (m: AbstractMesh) 
   box(scene, "#d35400", 1.1, 1.1, 1.1, 9, 0, 0);
   for (let i = 0; i < 5; i++) sphere(scene, "#27ae60", 0.45, 9 + (i % 2 ? 0.2 : -0.2), 1.3 + i * 0.12, (i % 3) * 0.15 - 0.15, 4);
   collider(scene, 1.1, 1.1, 1.1, 9, 0, 0);
+
+  // every sandstone surface of the temple (shikhara tiers, gate, roofs, plinths) in weathered
+  // sandstone blocks instead of flat colour
+  for (const hex of [PALETTE.sandstone, PALETTE.sandstoneDark]) {
+    const flat = mat(scene, hex);
+    for (const m of scene.meshes) {
+      if (before.has(m) || m.material !== flat || !(m instanceof Mesh)) continue;
+      m.material = grime.stone(hex);
+      Grime.boxUV(m, 2);
+    }
+  }
 
   void root;
 }
