@@ -1,13 +1,20 @@
 import { VehicleAudio } from "./VehicleAudio";
 import { Radio } from "./Radio";
 import { Score } from "./Score";
+import { adminSettings } from "../admin/settings";
 /**
  * All sound is synthesised with the Web Audio API: nothing is downloaded or loaded from files.
  * Must be started from a user gesture (the start screen click).
  */
+/** The town's sound effects, each on its own volume (admin page): 1 = as made, 0 = off. */
+export type Sfx = "birds" | "dogs" | "horns" | "radio" | "town" | "water";
+
 export class AudioSynth {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
+  /** One gain per kind of sound effect, all into the master. */
+  private bus = {} as Record<Sfx, GainNode>;
+  private sfx: Record<Sfx, number> = { ...adminSettings().sfx };
   private trafficGain!: GainNode;
   /** Engine voices; null until the first click starts audio. */
   vehicles: VehicleAudio | null = null;
@@ -38,6 +45,11 @@ export class AudioSynth {
     this.master.gain.value = 0.6;
     const comp = ctx.createDynamicsCompressor();
     this.master.connect(comp).connect(ctx.destination);
+    for (const k of Object.keys(this.sfx) as Sfx[]) {
+      this.bus[k] = ctx.createGain();
+      this.bus[k].gain.value = this.sfx[k];
+      this.bus[k].connect(this.master);
+    }
 
     // white noise buffer reused by many sounds
     this.noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
@@ -53,12 +65,12 @@ export class AudioSynth {
     lp.frequency.value = 380;
     this.trafficGain = ctx.createGain();
     this.trafficGain.gain.value = 0.08;
-    n.connect(lp).connect(this.trafficGain).connect(this.master);
+    n.connect(lp).connect(this.trafficGain).connect(this.bus.town);
     n.start();
 
     // engines of the nearest cars and autos (and ours)
     this.vehicles = new VehicleAudio(ctx, this.master, this.noiseBuf);
-    this.radio = new Radio(ctx, this.master, this.noiseBuf);
+    this.radio = new Radio(ctx, this.bus.radio, this.noiseBuf);
     this.score = new Score(ctx, this.master);
 
     // birds / koel calls now and then
@@ -102,18 +114,18 @@ export class AudioSynth {
     this.windBand = filt("bandpass", 420, 0.6);
     this.windGain = ctx.createGain();
     this.windGain.gain.value = 0;
-    src(0.71).connect(filt("lowpass", 1800, 0.5)).connect(this.windBand).connect(this.windGain).connect(this.master);
+    src(0.71).connect(filt("lowpass", 1800, 0.5)).connect(this.windBand).connect(this.windGain).connect(this.bus.water);
     this.whistleGain = ctx.createGain();
     this.whistleGain.gain.value = 0;
-    src(1.37).connect(filt("bandpass", 1150, 14)).connect(this.whistleGain).connect(this.master);
+    src(1.37).connect(filt("bandpass", 1150, 14)).connect(this.whistleGain).connect(this.bus.water);
 
     this.seaLow = filt("lowpass", 420, 0.7);
     this.seaGain = ctx.createGain();
     this.seaGain.gain.value = 0;
-    src(0.19).connect(this.seaLow).connect(this.seaGain).connect(this.master);
+    src(0.19).connect(this.seaLow).connect(this.seaGain).connect(this.bus.water);
     this.seaHiss = ctx.createGain();
     this.seaHiss.gain.value = 0;
-    src(1.83).connect(filt("highpass", 2400, 0.5)).connect(this.seaHiss).connect(this.master);
+    src(1.83).connect(filt("highpass", 2400, 0.5)).connect(this.seaHiss).connect(this.bus.water);
   }
 
   /** gust 0..1; open 0 (sheltered, indoors) … 1 (open ground, the beach). */
@@ -143,7 +155,7 @@ export class AudioSynth {
     const ctx = this.ctx!;
     const rg = ctx.createGain();
     rg.gain.value = 0;
-    rg.connect(this.master);
+    rg.connect(this.bus.water);
     this.riverGain = rg;
     const n1 = ctx.createBufferSource();
     n1.buffer = this.noiseBuf;
@@ -295,14 +307,14 @@ export class AudioSynth {
       g.gain.linearRampToValueAtTime(volume * 0.5, this.t + 0.02);
       g.gain.setValueAtTime(volume * 0.5, this.t + dur);
       g.gain.linearRampToValueAtTime(0, this.t + dur + 0.05);
-      o.connect(flt).connect(g).connect(this.master);
+      o.connect(flt).connect(g).connect(this.bus.horns);
       o.start();
       o.stop(this.t + dur + 0.1);
     }
   }
 
   /** A voiced, pitch-swept call through a formant filter (dog bark, crow caw). */
-  private call(f0: number, f1: number, formant: number, dur: number, vol: number, delay = 0, type: OscillatorType = "sawtooth") {
+  private call(f0: number, f1: number, formant: number, dur: number, vol: number, delay = 0, type: OscillatorType = "sawtooth", bus: Sfx = "birds") {
     if (!this.ctx || vol < 0.002) return;
     const ctx = this.ctx;
     const t0 = this.t + delay;
@@ -318,7 +330,7 @@ export class AudioSynth {
     g.gain.setValueAtTime(0, t0);
     g.gain.linearRampToValueAtTime(vol, t0 + 0.015);
     g.gain.exponentialRampToValueAtTime(0.0005, t0 + dur);
-    o.connect(bp).connect(g).connect(this.master);
+    o.connect(bp).connect(g).connect(this.bus[bus]);
     o.start(t0);
     o.stop(t0 + dur + 0.02);
   }
@@ -328,8 +340,8 @@ export class AudioSynth {
     const n = 1 + Math.floor(Math.random() * 3);
     const p = 0.85 + Math.random() * 0.35;
     for (let i = 0; i < n; i++) {
-      this.call(520 * p, 260 * p, 900 * p, 0.16, volume, i * 0.32);
-      this.call(1040 * p, 520 * p, 1800 * p, 0.1, volume * 0.35, i * 0.32);
+      this.call(520 * p, 260 * p, 900 * p, 0.16, volume, i * 0.32, "sawtooth", "dogs");
+      this.call(1040 * p, 520 * p, 1800 * p, 0.1, volume * 0.35, i * 0.32, "sawtooth", "dogs");
     }
   }
 
@@ -411,6 +423,26 @@ export class AudioSynth {
     });
   }
 
+  /** Change one kind of sound effect's volume live (admin page). */
+  setSfx(kind: Sfx, v: number) {
+    this.sfx[kind] = Math.max(0, v);
+    if (this.ctx && this.bus[kind]) this.bus[kind].gain.setTargetAtTime(this.sfx[kind], this.t, 0.1);
+  }
+
+  /** Play one example of a kind of sound effect, to hear which it is (admin page). */
+  sample(kind: Sfx) {
+    if (!this.ctx) return;
+    if (kind === "birds") this.koel();
+    else if (kind === "dogs") this.bark(0.3);
+    else if (kind === "horns") this.horn(0.25);
+    else if (kind === "water") for (let i = 0; i < 8; i++) setTimeout(() => this.bloop(1), i * 120);
+    else if (kind === "town") {
+      const g = this.trafficGain.gain;
+      g.setTargetAtTime(0.4, this.t, 0.1);
+      setTimeout(() => this.ctx && g.setTargetAtTime(this.trafficLevel, this.t, 0.4), 1800);
+    } else if (kind === "radio") this.radio?.preview();
+  }
+
   private koel() {
     if (!this.ctx) return;
     for (let i = 0; i < 3; i++) {
@@ -423,15 +455,17 @@ export class AudioSynth {
       g.gain.setValueAtTime(0, t0);
       g.gain.linearRampToValueAtTime(0.03, t0 + 0.05);
       g.gain.linearRampToValueAtTime(0, t0 + 0.3);
-      o.connect(g).connect(this.master);
+      o.connect(g).connect(this.bus.birds);
       o.start(t0);
       o.stop(t0 + 0.35);
     }
   }
 
+  private trafficLevel = 0.08;
   setTrafficLevel(level: number) {
     if (!this.ctx) return;
-    this.trafficGain.gain.setTargetAtTime(0.025 + level * 0.04, this.t, 0.5);
+    this.trafficLevel = 0.025 + level * 0.04;
+    this.trafficGain.gain.setTargetAtTime(this.trafficLevel, this.t, 0.5);
   }
 
   /** Dhyana: a soft, slow tanpura drone (Sa-Pa-Sa) that fades in and out. */

@@ -417,6 +417,7 @@ export class Game implements GameCtx {
     const good = e.punya > 0;
     this.hud.toast(`${good ? "✦" : "✕"} ${e.sh >= 0 ? "+" : ""}${e.sh} Spiritual Health\n${e.label}`, good);
     this.audio.chime(good);
+    this.player.model.express(good ? "happy" : "sad", 2.5); // it shows on his face
     if (this.karma.blessed && !this.wasBlessed && !this.player.pranaUnlocked) {
       this.hud.toast("Your spirit glows. Seek Aashirvad from Pandit-ji or Sadhu Baba.", true);
     }

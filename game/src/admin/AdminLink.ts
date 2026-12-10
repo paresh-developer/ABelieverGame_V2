@@ -5,7 +5,7 @@ import { HOLD_HAND, REST_HAND } from "../npc/PersonModel";
 import type { Npc } from "../npc/Npc";
 import { TRACKS } from "../audio/Score";
 import { nightEnabled, setNightEnabled } from "../i18n/lang";
-import { CHANNEL, FOCUS, POSES, WHO, type AdminMsg, type PanelState } from "./protocol";
+import { CHANNEL, FOCUS, GAIT, POSES, SFX, WHO, type AdminMsg, type PanelState } from "./protocol";
 import { adminSettings } from "./settings";
 import { retintAtlas } from "./skinShift";
 
@@ -21,8 +21,11 @@ export class AdminLink {
   private skin = "";
   private music = NaN;
   private off = "";
+  private sfx = "";
   /** Arjun's hand-hold was started by the panel (and is the panel's to end). */
   private holding = false;
+  /** The model whose face the panel holds. */
+  private faced: PersonModel | null = null;
   private skinBusy = false;
   private skinAgain = false;
 
@@ -43,6 +46,12 @@ export class AdminLink {
       case "ping":
         this.here();
         break;
+      case "express":
+        if (this.st) this.subject(this.st.who)?.model.express(m.kind, 2.5);
+        break;
+      case "sfx":
+        g.audio.sample(m.sample);
+        break;
       case "music":
         if (m.play) g.audio.score?.playNow(m.play);
         if (m.skip) g.audio.score?.skip();
@@ -60,6 +69,11 @@ export class AdminLink {
         if (st.s.music !== this.music) {
           this.music = st.s.music;
           g.audio.score?.setVolume(st.s.music);
+        }
+        const sfx = JSON.stringify(st.s.sfx ?? {});
+        if (sfx !== this.sfx && st.s.sfx) {
+          this.sfx = sfx;
+          for (const [k] of SFX) g.audio.setSfx(k, st.s.sfx[k]);
         }
         const off = (st.s.musicOff ?? []).join("|");
         if (off !== this.off) {
@@ -103,13 +117,18 @@ export class AdminLink {
     g.audio.score?.setVolume(saved.music);
     Object.assign(HOLD_HAND, saved.grip);
     this.off = saved.musicOff.join("|");
+    this.sfx = JSON.stringify(saved.sfx);
+    for (const [k] of SFX) g.audio.setSfx(k, saved.sfx[k]);
     g.audio.score?.setOff(saved.musicOff);
     const m = g.player?.model;
     if (m) {
       m.tune = null;
       m.stopAnticNow();
       if (this.holding) m.holdHand = 0;
+      m.forceSpeed = null;
     }
+    if (this.faced) this.faced.faceTune = null;
+    this.faced = null;
     this.holding = false;
     if ((g.cam.override as { hands?: boolean } | null)?.hands) g.cam.override = null;
   }
@@ -120,6 +139,7 @@ export class AdminLink {
     const m = this.game.player?.model;
     if (!m) return;
     m.stopAnticNow();
+    m.forceSpeed = kind && kind in GAIT ? GAIT[kind] : null;
     if (this.holding && kind !== "holdHand") {
       m.holdHand = 0;
       this.holding = false;
@@ -129,7 +149,7 @@ export class AdminLink {
         m.holdHand = 1; // his right hand, as when he walks Dadi across
         this.holding = true;
       }
-    } else if (kind) m.doAntic(kind);
+    } else if (kind && !(kind in GAIT)) m.doAntic(kind as Exclude<typeof kind, "holdHand" | "walk" | "run">);
   }
 
   /** The character the close-up camera looks at. */
@@ -180,15 +200,20 @@ export class AdminLink {
       m.tune = null;
     } else {
       // a warm-up plays on a loop while it is picked; standing (and holding a hand) stays still
-      if (kind && kind !== "holdHand") {
-        if (!m.anticKind) m.doAntic(kind);
-      } else m.holdStill();
+      if (kind && kind !== "holdHand" && !(kind in GAIT)) {
+        if (!m.anticKind) m.doAntic(kind as Exclude<typeof kind, "holdHand" | "walk" | "run">);
+      } else if (!(kind && kind in GAIT)) m.holdStill();
       // the sliders shape the held pose only: holding Dadi's hand, gripping and gestures keep their own hands
       const t: Record<string, number> = {};
       for (const k of st.touched) t[`${k}L`] = t[`${k}R`] = st.s.hands[k as keyof typeof st.s.hands];
-      m.tune = st.touched.length && kind !== "holdHand" && m.holdHand === 0 && (m.anticKind ?? null) === kind ? t : null;
+      m.tune = st.touched.length && kind !== "holdHand" && !(kind && kind in GAIT) && m.holdHand === 0 && (m.anticKind ?? null) === kind ? t : null;
     }
     const who = this.subject(st.who);
+    // the face sliders hold the face of whoever the camera looks at
+    const fm = st.face && who ? who.model : null;
+    if (this.faced && this.faced !== fm) this.faced.faceTune = null;
+    if (fm) fm.faceTune = st.face;
+    this.faced = fm;
     // Arjun's close-up only while he holds a pose; anyone else's whenever a view is picked
     if (st.view === null || !who || (who === g.player && kind === undefined)) {
       if ((g.cam.override as { hands?: boolean } | null)?.hands) g.cam.override = null;

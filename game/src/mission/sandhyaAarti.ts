@@ -60,6 +60,7 @@ export class SandhyaAarti {
     this.sadhu = new Npc(s, CAST.sadhu, POI.sadhu.clone(), 2.2);
     this.sadhu.model.setPose("sit");
     this.sadhu.model.sitIdle = "sadhu";
+    this.sadhu.model.mood = { smile: 0.25, lidL: 0.35, lidR: 0.35 }; // serene, eyes half lowered
     this.dadi = new Npc(s, CAST.dadi, POI.dadiStart.clone(), Math.PI);
     this.dadi.walkSpeed = 0.75;
     bench(s, DADI_BENCH.x, DADI_BENCH.z, -Math.PI / 2);

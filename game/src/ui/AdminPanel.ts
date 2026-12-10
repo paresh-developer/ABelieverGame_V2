@@ -1,5 +1,5 @@
 import { type AdminSettings, adminSettings, clearAdminSettings, saveAdminSettings } from "../admin/settings";
-import { CHANNEL, FOCUS, POSES, VIEWS, WHO, type AdminMsg } from "../admin/protocol";
+import { CHANNEL, FOCUS, POSES, SFX, VIEWS, WHO, type AdminMsg } from "../admin/protocol";
 
 /**
  * The admin panel: everything tunable by eye, applied live to the game.
@@ -39,6 +39,8 @@ export class AdminPanel {
   private view: number | null = null;
   private focus = 0;
   private who = "Arjun";
+  /** Face sliders (null until one is moved; "Let the face go" clears it). */
+  private face: Record<string, number> | null = null;
   private tracks: string[] = [];
   private playing: string | null = null;
   private tracksBox!: HTMLDivElement;
@@ -105,7 +107,7 @@ export class AdminPanel {
   /** Send everything the panel shows to every open game tab. */
   private push() {
     if (this.out) this.show();
-    this.send({ type: "state", s: this.s, pose: this.pose, view: this.view, who: this.who, focus: this.focus, zoom: this.zoom, touched: [...this.touched] });
+    this.send({ type: "state", s: this.s, pose: this.pose, view: this.view, who: this.who, face: this.face, focus: this.focus, zoom: this.zoom, touched: [...this.touched] });
   }
 
   private connection() {
@@ -211,6 +213,35 @@ export class AdminPanel {
     this.cap("The hand that holds Dadi's (pick “Holding Dadi's hand” and Right hand to see it)");
     for (const sl of GRIP) this.slider(sl.label, sl.min, sl.max, this.s.grip[sl.key], (v) => (this.s.grip[sl.key] = v));
 
+    // ---- face
+    this.heading("🙂 Face");
+    this.root.appendChild(
+      this.el("div", "opacity:.75;font-size:12px", "On the character the camera looks at. Moving a slider holds that face; the buttons play a passing expression."),
+    );
+    this.row(["Happy", "Sad", "Surprised", "Angry", "Pain"], (i) => {
+      this.send({ type: "express", kind: (["happy", "sad", "surprised", "angry", "pain"] as const)[i] });
+    }, () => -1);
+    const FACE: [string, string, number, number][] = [
+      ["smile", "Smile (frown → smile)", -1, 1],
+      ["brow", "Brows (down → raised)", -1, 1],
+      ["browIn", "Brow middle (worried → cross)", -1, 1],
+      ["lids", "Eyes (wide → shut)", -0.3, 1],
+      ["jaw", "Mouth (shut → open)", 0, 1],
+    ];
+    for (const [k, label, lo, hi] of FACE) {
+      this.slider(label, lo, hi, 0, (v) => {
+        this.face ??= {};
+        if (k === "lids") this.face.lidL = this.face.lidR = v;
+        else this.face[k] = v;
+      });
+    }
+    const letGo = this.el("button", BTN + ";margin-top:6px;background:#e9dcc8", "Let the face go");
+    letGo.onclick = () => {
+      this.face = null;
+      this.push();
+    };
+    this.root.appendChild(letGo);
+
     // ---- skin
     this.heading("🎨 Arjun's skin");
     this.slider("Skin tone (lighter → darker)", -1, 1, this.s.skin.tone, (v) => (this.s.skin.tone = v));
@@ -235,6 +266,16 @@ export class AdminPanel {
     skip.onclick = () => this.send({ type: "music", skip: true });
     this.root.appendChild(skip);
     this.trackList();
+
+    // ---- sound effects
+    this.heading("🔊 Sound effects");
+    this.root.appendChild(this.el("div", "opacity:.75;font-size:12px", "▶ plays one in the game so you can tell which is which. 0 = off."));
+    for (const [k, label] of SFX) {
+      this.slider(label, 0, 2, this.s.sfx[k], (v) => (this.s.sfx[k] = v));
+      const hear = this.el("button", BTN + ";flex:none;margin-top:2px;background:#e9dcc8", "▶ Hear it");
+      hear.onclick = () => this.send({ type: "sfx", sample: k });
+      this.root.appendChild(hear);
+    }
 
     // ---- keep
     this.heading("💾 Keep");
@@ -316,7 +357,8 @@ export class AdminPanel {
 
   private text() {
     const r = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, +v.toFixed(2)]));
-    return `pose: ${this.pose}\nhands: ${JSON.stringify(r(this.s.hands))}\ngrip: ${JSON.stringify(r(this.s.grip))}\nskin: ${JSON.stringify(r(this.s.skin))}\nmusic: ${this.s.music.toFixed(2)}${this.s.musicOff.length ? `  (off: ${this.s.musicOff.join(", ")})` : ""}`;
+    return `pose: ${this.pose}\nhands: ${JSON.stringify(r(this.s.hands))}\ngrip: ${JSON.stringify(r(this.s.grip))}\nskin: ${JSON.stringify(r(this.s.skin))}\nmusic: ${this.s.music.toFixed(2)}${this.s.musicOff.length ? `  (off: ${this.s.musicOff.join(", ")})` : ""}
+sfx: ${JSON.stringify(r(this.s.sfx))}`;
   }
 
   private show() {

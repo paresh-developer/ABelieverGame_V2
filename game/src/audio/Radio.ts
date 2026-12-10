@@ -63,9 +63,20 @@ export class Radio {
   /** How loud it is where the listener is (0..1), and from which side (-1..1). */
   set(level: number, pan: number) {
     const t = this.ctx.currentTime;
+    if (performance.now() < this.previewUntil) {
+      level = Math.max(level, 0.6);
+      pan = 0;
+    }
     this.out.gain.setTargetAtTime(level * 0.5, t, 0.15);
     this.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.15);
     this.level = level;
+  }
+
+  private previewUntil = 0;
+  /** Play a few seconds as if an auto stood beside you (admin page: hear what this sound is). */
+  preview() {
+    this.previewUntil = performance.now() + 5000;
+    this.set(this.level, 0);
   }
 
   dispose() {

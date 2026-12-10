@@ -1,4 +1,5 @@
-import { SkinnedBody, type PersonRig } from "./SkinnedBody";
+import { SkinnedBody, type FacePose, type PersonRig } from "./SkinnedBody";
+import { Wind } from "../world/Wind";
 import { adminSettings } from "../admin/settings";
 import { AbstractMesh, Bone, BoundingInfo, Color3, Matrix, Mesh, MeshBuilder, Scene, Skeleton, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
 
@@ -88,6 +89,17 @@ const SIT_MOVES: Record<SitIdle, [string, number, number][]> = {
   sadhu: [["jap", 8, 14], ["bless", 3, 4], ["beard", 3, 4.5], ["dhyana", 8, 12], ["look", 4, 6], ["shoulders", 2.5, 3]],
   poor: [["beg", 3, 5], ["namaste", 2.5, 3.5], ["scratch", 2, 3], ["rubKnee", 3, 4], ["bowl", 2.5, 3.5], ["cough", 1.8, 2.4], ["look", 4, 6], ["wipe", 2, 3]],
 };
+
+/** A passing look on the face (`PersonModel.express`). */
+export type Expression = "happy" | "sad" | "surprised" | "angry" | "pain";
+const EXPRESSIONS: Record<Expression, Partial<FacePose>> = {
+  happy: { smile: 0.8, brow: 0.25, lidL: 0.15, lidR: 0.15 },
+  sad: { smile: -0.5, browIn: -0.75, brow: 0.1, lidL: 0.3, lidR: 0.3 },
+  surprised: { brow: 1, lidL: -0.25, lidR: -0.25, jaw: 0.35, smile: 0 },
+  angry: { browIn: 0.9, brow: -0.5, smile: -0.35, lidL: 0.2, lidR: 0.2 },
+  pain: { browIn: 0.8, brow: -0.2, lidL: 0.65, lidR: 0.65, smile: -0.45, jaw: 0.25 },
+};
+const FACE_KEYS: (keyof FacePose)[] = ["lidL", "lidR", "jaw", "smile", "brow", "browIn"];
 
 export const ANTIC_LEN: Record<Antic, number> = {
   hum: 11, squat: 13, meditate: 16, armCircles: 6, sideBend: 7, toeTouch: 5.5, twist: 6, neckRoll: 6.5, stretch: 4.5, kneeLift: 6, garba: 9,
@@ -258,6 +270,17 @@ export class PersonModel {
   holdHand = 0;
   /** True while this person is speaking a dialogue line: the mouth moves. */
   talking = false;
+  /** The face at rest for this person: a little smile, or a worried brow (poor man), etc. */
+  mood: Partial<FacePose> = { smile: 0.05 + Math.random() * 0.2 };
+  /** The admin page: hold this face (only the keys given). */
+  faceTune: Partial<FacePose> | null = null;
+  /** The face now (smoothed), handed to the skinned body. */
+  readonly face: FacePose = { lidL: 0.05, lidR: 0.05, jaw: 0, smile: 0, brow: 0, browIn: 0 };
+  private expr: { kind: Expression; t: number; len: number } | null = null;
+  private blinkIn = 1 + Math.random() * 4;
+  private blinkT = -1;
+  /** Walk or run on the spot at this speed (m/s) whatever the body really does (admin page). */
+  forceSpeed: number | null = null;
   /** Seated idle moves (only in pose "sit"): set for the sadhu and the poor man. */
   sitIdle: SitIdle | null = null;
   private sitAct: { kind: string; t: number; len: number } | null = null;
@@ -882,7 +905,9 @@ export class PersonModel {
 
   /** Procedural animation. speed in m/s. */
   update(dt: number, speed: number) {
+    if (this.forceSpeed !== null) speed = this.forceSpeed;
     this.t += dt;
+    this.faceStep(dt);
     this.poseT += dt;
     const t = this.poseT;
 
@@ -1156,6 +1181,67 @@ export class PersonModel {
     this.apply(j, Math.min(1, dt * (this.pose === "fallen" ? 6 : 11)));
     this.animateCloth(moving ? speed : 0, swing, sw);
     this.animateMouth(dt);
+  }
+
+  /** Show a feeling on the face for a few seconds (fades in and out). */
+  express(kind: Expression, seconds = 2.5) {
+    this.expr = { kind, t: 0, len: seconds };
+  }
+
+  /** Where the face wants to be this frame: mood, what the body is doing, speech, a passing
+   *  expression, blinks; then smoothed so it never snaps. */
+  private faceStep(dt: number) {
+    const f: FacePose = { lidL: 0.06, lidR: 0.06, jaw: 0, smile: 0, brow: 0, browIn: 0, ...this.mood };
+    const set = (o: Partial<FacePose>, k = 1) => {
+      for (const key of FACE_KEYS) if (o[key] !== undefined) f[key] += (o[key]! - f[key]) * k;
+    };
+    // what the body is doing
+    const sit = this.sitAct?.kind;
+    if (this.pose === "pranam" || this.pose === "dandavat") set({ lidL: 0.6, lidR: 0.6, smile: 0.3 });
+    else if (this.pose === "bless") set({ smile: 0.45, lidL: 0.2, lidR: 0.2 });
+    else if (this.pose === "aarti") set({ lidL: 0.25, lidR: 0.25, smile: 0.25, brow: 0.15 });
+    else if (this.pose === "clap") set({ smile: 0.55 });
+    else if (this.pose === "fallen") set(EXPRESSIONS.pain);
+    else if (this.pose === "sit" && this.breath >= 0) set({ lidL: 0.92, lidR: 0.92, smile: 0.15, browIn: -0.1 });
+    if (sit === "jap" || sit === "dhyana") set({ lidL: 0.85, lidR: 0.85, smile: 0.2 });
+    else if (sit === "bless") set({ smile: 0.5 });
+    else if (sit === "beg") set({ browIn: -0.8, brow: 0.35, smile: -0.2 });
+    else if (sit === "namaste") set({ smile: 0.35, lidL: 0.4, lidR: 0.4 });
+    else if (sit === "cough") set({ lidL: 0.7, lidR: 0.7, browIn: 0.5, jaw: 0.3 });
+    else if (sit === "scratch" || sit === "rubKnee") set({ browIn: 0.35, lidL: 0.25, lidR: 0.25 });
+    else if (sit === "wipe") set({ lidL: 0.5, lidR: 0.5, browIn: 0.3 });
+    // speaking: the jaw moves with the syllables, the brows lift on the stressed words
+    if (this.talking) {
+      f.jaw = 0.12 + 0.45 * Math.abs(Math.sin(this.t * 13) * Math.sin(this.t * 7.3 + 1));
+      f.brow += 0.3 * Math.max(0, Math.sin(this.t * 1.7));
+    }
+    // a passing feeling
+    if (this.expr) {
+      const e = this.expr;
+      e.t += dt;
+      if (e.t >= e.len) this.expr = null;
+      else set(EXPRESSIONS[e.kind], Math.min(1, e.t / 0.3, (e.len - e.t) / 0.5));
+    }
+    // blinks every few seconds (sometimes twice), less often with the eyes half shut
+    this.blinkIn -= dt;
+    if (this.blinkIn <= 0 && this.blinkT < 0) {
+      this.blinkT = 0;
+      this.blinkIn = Math.random() < 0.15 ? 0.3 : 2 + Math.random() * 4.5;
+    }
+    if (this.blinkT >= 0) {
+      this.blinkT += dt;
+      const b = this.blinkT >= 0.16 ? 0 : Math.sin((this.blinkT / 0.16) * Math.PI);
+      if (this.blinkT >= 0.16) this.blinkT = -1;
+      f.lidL = Math.max(f.lidL, b);
+      f.lidR = Math.max(f.lidR, b);
+    }
+    if (this.faceTune) set(this.faceTune);
+    const k = Math.min(1, dt * 14);
+    for (const key of FACE_KEYS) {
+      // lids snap shut in a blink; everything else glides
+      const fast = (key === "lidL" || key === "lidR") && f[key] > this.face[key];
+      this.face[key] += (f[key] - this.face[key]) * (fast ? Math.min(1, dt * 40) : k);
+    }
   }
 
   /** Seated life: breathing and a wandering gaze always, and every few seconds one small move. */
@@ -1542,7 +1628,7 @@ export class PersonModel {
       this.skF.rotation.x = clampA(ahead * 0.7) * f;
       this.skB.rotation.x = clampA(behind * 0.55 + kneeBack * 0.16) * f;
     }
-    this.skin?.update(this.shoesOn, this.j);
+    this.skin?.update(this.shoesOn, this.j, this.face, Wind.gust);
   }
 
   setPose(p: Pose) {

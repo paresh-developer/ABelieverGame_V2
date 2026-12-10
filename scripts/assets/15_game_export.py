@@ -20,7 +20,7 @@ import sys
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 CID = sys.argv[sys.argv.index("--") + 2] if len(sys.argv) > sys.argv.index("--") + 2 else "arjun"
@@ -72,10 +72,33 @@ for o in meshes:
     o.hide_viewport = False
 log("parts", [(o.name, tris(o)) for o in meshes])
 
+# MakeHuman's helper geometry marks the face (eye centres, eyelash rims, teeth, jaw and mouth
+# joints); it goes with the masks below, so read it first: (centre, lowest z, highest z) of each,
+# where the head bone's pose puts it (that pose becomes the rest pose in step 2)
+MARKS = ("joint-jaw", "joint-mouth", "joint-l-eye", "joint-r-eye", "joint-head-2", "helper-upper-teeth",
+         "helper-lower-teeth", "helper-l-eyelashes-1", "helper-l-eyelashes-2", "helper-r-eyelashes-1", "helper-r-eyelashes-2")
+FACE = {}
+
+
+def face_marks(o):
+    gi = {g.name: g.index for g in o.vertex_groups}
+    pb = rig.pose.bones.get("head")
+    deform = rig.matrix_world @ pb.matrix @ pb.bone.matrix_local.inverted() @ rig.matrix_world.inverted() if pb else Matrix.Identity(4)
+    for name in MARKS:
+        if name not in gi:
+            continue
+        idx = gi[name]
+        ps = [deform @ (o.matrix_world @ v.co) for v in o.data.vertices if any(g.group == idx for g in v.groups)]
+        if ps:
+            FACE[name] = (sum(ps, Vector()) / len(ps), min(p.z for p in ps), max(p.z for p in ps))
+
+
 for o in meshes:
     if o.data.shape_keys:
         with ctx(o):
             bpy.ops.object.shape_key_remove(all=True, apply_mix=True)
+    if o.name.endswith(".body"):
+        face_marks(o)
     for m in list(o.modifiers):
         if m.type in ("SUBSURF", "SOLIDIFY") or (m.type == "MASK" and m.name.startswith("Delete.")):
             o.modifiers.remove(m)
@@ -90,7 +113,12 @@ for o in meshes:
         vg = o.vertex_groups.new(name=o.parent_bone)
         vg.add(range(len(o.data.vertices)), 1.0, "REPLACE")
         o.parent_type = "OBJECT"
-        o.matrix_world = mw
+        # mw already carries the bone's pose (the relaxed arms); the armature modifier applied in
+        # step 2 poses it again. Start it from the bone's rest place, so it is posed once: before
+        # this the kalava and bangles were posed twice and hung by the hip instead of the wrist.
+        pb = rig.pose.bones[o.parent_bone]
+        deform = rig.matrix_world @ pb.matrix @ pb.bone.matrix_local.inverted() @ rig.matrix_world.inverted()
+        o.matrix_world = deform.inverted() @ mw
     if not any(m.type == "ARMATURE" for m in o.modifiers):
         if not o.vertex_groups:
             vg = o.vertex_groups.new(name="hand_r")
@@ -113,6 +141,137 @@ with ctx(rig):
     bpy.ops.pose.armature_apply(selected=False)
     bpy.ops.object.mode_set(mode="OBJECT")
 
+# ----------------------------------------------------------------------------------------- 2b. face and hair bones
+# Small bones under the head, so the game can blink, talk, smile, raise the brows and let the hair
+# sway: jaw (hinge inside the head, tail at the chin), lid_l/r (upper eyelids, about the eye
+# centres), brow_l/r and mouth_l/r (pivots set back inside the head, so a turn lifts the brow or the
+# mouth's corner), hair (at the crown). The skin round each is weighted to it, taken from the head.
+FEAT = []  # (centre, radius): the eyes and mouth keep more triangles in the decimation
+
+
+def ramp(x, a, b):
+    t = max(0.0, min(1.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+def add_face_rig():
+    need = ("joint-jaw", "joint-mouth", "joint-l-eye", "joint-r-eye", "helper-upper-teeth", "helper-lower-teeth")
+    if not all(k in FACE for k in need) or "head" not in rig.data.bones:
+        log("face rig: no face marks, skipped")
+        return
+    body = next(o for o in meshes if o.name.endswith(".body"))
+    bw = [body.matrix_world @ v.co for v in body.data.vertices]
+    eyes = {"l": FACE["joint-l-eye"][0], "r": FACE["joint-r-eye"][0]}
+    up_rim = {sd: FACE.get(f"helper-{sd}-eyelashes-2", (eyes[sd] + Vector((0, 0, 0.0005)),))[0].z for sd in "lr"}
+    lip_z = (FACE["helper-upper-teeth"][0].z + FACE["helper-lower-teeth"][0].z) / 2 - 0.002
+    hinge, chin = FACE["joint-mouth"][0], FACE["joint-jaw"][0]
+    front = lambda x, z, r: min((p.y for p in bw if abs(p.x - x) < r and abs(p.z - z) < r), default=hinge.y - 0.1)
+    lip_y = front(0.0, lip_z, 0.004)
+    cw = 0.8 * abs(eyes["l"].x)  # the mouth's corners: under the pupils' inner edge
+    corner_y = {sd: front(cw * (1 if sd == "l" else -1), lip_z, 0.004) for sd in "lr"}
+    crown = FACE.get("joint-head-2", (hinge + Vector((0, 0.02, 0.15)),))[0]
+    log("face marks: lip z", round(lip_z, 4), "lip y", round(lip_y, 4), "mouth half width", round(cw, 4), "eyes", [tuple(round(c, 4) for c in eyes[s]) for s in "lr"])
+    FEAT.extend([(eyes["l"], 0.032), (eyes["r"], 0.032), (Vector((0, lip_y + 0.01, lip_z)), 0.04)])
+
+    # a dark mouth inside behind the lips (teeth and tongue are dropped): the jaw may part the lips
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=6, radius=1, location=(0, lip_y + 0.016, lip_z))
+    mouth = bpy.context.active_object
+    mouth.name = "MouthInside"
+    mouth.scale = (cw * 1.05, 0.012, 0.011)
+    with ctx(mouth):
+        bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    mm = bpy.data.materials.new("MouthInside")
+    mm.use_nodes = True
+    bsdf = mm.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = (0.09, 0.025, 0.025, 1)
+    bsdf.inputs["Roughness"].default_value = 0.9
+    mouth.data.materials.append(mm)
+    mouth.vertex_groups.new(name="head").add(range(len(mouth.data.vertices)), 1.0, "REPLACE")
+    mouth.parent = rig
+    mouth.matrix_parent_inverse = rig.matrix_world.inverted()
+    mouth.modifiers.new("Armature", "ARMATURE").object = rig
+    meshes.append(mouth)
+
+    # the bones
+    inv = rig.matrix_world.inverted()
+    bones = {
+        "jaw": (hinge, chin),
+        "hair": (crown + Vector((0, 0.03, -0.03)), crown + Vector((0, 0.03, 0.03))),
+    }
+    for sd, sg in (("l", 1), ("r", -1)):
+        e = eyes[sd]
+        bones[f"lid_{sd}"] = (e, e + Vector((0, -0.02, 0)))
+        bones[f"brow_{sd}"] = (e + Vector((0, 0.06, 0.02)), e + Vector((0, 0.04, 0.02)))
+        bones[f"mouth_{sd}"] = (Vector((sg * cw * 0.8, corner_y[sd] + 0.05, lip_z + 0.004)), Vector((sg * cw * 0.8, corner_y[sd] + 0.03, lip_z + 0.004)))
+    with ctx(rig):
+        bpy.ops.object.mode_set(mode="EDIT")
+        eb = rig.data.edit_bones
+        for name, (h, t) in bones.items():
+            b = eb.new(name)
+            b.head = inv @ h
+            b.tail = inv @ t
+            b.roll = 0
+            b.parent = eb["head"]
+            b.use_deform = True
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+    # weights, in the rest pose (world space)
+    def face_w(p):
+        w = {}
+        # jaw: everything below the lips, in front of the hinge, fading out down the throat
+        w["jaw"] = (1 - ramp(p.z, lip_z - 0.0015, lip_z + 0.0005)) * ramp(p.y, hinge.y + 0.01, hinge.y - 0.03) * ramp(p.z, chin.z - 0.035, chin.z - 0.005)
+        for sd, sg in (("l", 1), ("r", -1)):
+            e = eyes[sd]
+            d = (p - e).length
+            lid = ramp(p.z, up_rim[sd] - 0.0012, up_rim[sd] + 0.0015) * (1 - ramp(p.z, e.z + 0.011, e.z + 0.017)) \
+                * (1 - ramp(d, 0.019, 0.025)) * (1 - ramp(p.y, e.y - 0.002, e.y + 0.004))
+            w[f"lid_{sd}"] = lid
+            c = Vector((e.x + sg * 0.004, e.y - 0.012, e.z + 0.021))
+            g = math.exp(-1.5 * (((p.x - c.x) / 0.024) ** 2 + ((p.z - c.z) / 0.014) ** 2)) * (1 - ramp(p.y, e.y - 0.004, e.y + 0.006))
+            w[f"brow_{sd}"] = 0.9 * g * (1 - lid)
+            mc = Vector((sg * cw, corner_y[sd], lip_z))
+            w[f"mouth_{sd}"] = 0.85 * math.exp(-((p - mc).length ** 2) / (2 * 0.011 ** 2)) * (1 - ramp(p.y, mc.y + 0.01, mc.y + 0.025))
+        return w
+
+    def reweight(o, fn):
+        hg = o.vertex_groups.get("head")
+        if not hg:
+            return
+        groups = {}
+        for v in o.data.vertices:
+            hw = next((g.weight for g in v.groups if g.group == hg.index), 0.0)
+            if hw <= 0:
+                continue
+            w = {k: x for k, x in fn(o.matrix_world @ v.co).items() if x > 0.01}
+            tot = sum(w.values())
+            if tot <= 0:
+                continue
+            if tot > 1:
+                w = {k: x / tot for k, x in w.items()}
+                tot = 1.0
+            for k, x in w.items():
+                if k not in groups:
+                    groups[k] = o.vertex_groups.get(k) or o.vertex_groups.new(name=k)
+                groups[k].add([v.index], hw * x, "REPLACE")
+            hg.add([v.index], hw * (1 - tot), "REPLACE")
+
+    reweight(body, face_w)
+    reweight(mouth, lambda p: {"jaw": 1.0 - ramp(p.z, lip_z - 0.003, lip_z + 0.002)})
+    # hair: the further a strand stands off the scalp, the more it follows the hair bone
+    skull = world_bvh([body])
+    # by the part's own name (after "<id>."): "bun" must not match biz_bundi's body
+    part_name = lambda o: o.name.lower().split(".", 1)[-1]
+    hair_objs = [o for o in meshes if not o.name.endswith(".body")
+                 and any(part_name(o).startswith(k) or k in part_name(o) for k in ("short", "long0", "hair", "bun0", "bob", "ponytail", "braid", "jata", "shikha"))]
+    for o in hair_objs:
+        def hair_w(p):
+            hit = skull.find_nearest(p)
+            dist = hit[3] if hit[0] is not None else 0
+            return {"hair": 0.85 * ramp(dist, 0.01, 0.07)}
+        reweight(o, hair_w)
+    log("face rig: bones", list(bones), "hair on", [o.name for o in hair_objs])
+
+
 # ----------------------------------------------------------------------------------------- 3. hidden skin
 def world_bvh(objs):
     verts, polys = [], []
@@ -121,6 +280,9 @@ def world_bvh(objs):
         verts += [o.matrix_world @ v.co for v in o.data.vertices]
         polys += [[base + i for i in p.vertices] for p in o.data.polygons]
     return BVHTree.FromPolygons(verts, polys) if polys else None
+
+
+add_face_rig()
 
 
 def part(key):
@@ -239,15 +401,25 @@ if low.data.attributes.get("srcid"):
     low.data.attributes["srcid"].data.foreach_get("value", _sid)
 def is_hand_face(p):
     return _sid[p.index] == body_id and all(hand_w(low.data.vertices[i]) > 0.5 for i in p.vertices)
+# the eyelids and lips move (face rig): keep their rims, or a blink folds a ragged triangle
+def is_feature_face(p):
+    if _sid[p.index] != body_id or not FEAT:
+        return False
+    mw = low.matrix_world
+    return all(any((mw @ low.data.vertices[i].co - c).length < r for c, r in FEAT) for i in p.vertices)
+def face_class(p):
+    return 1 if is_hand_face(p) else 2 if is_feature_face(p) else 0
 is_hand = [is_hand_face(p) for p in low.data.polygons]
 H = sum(len(p.vertices) - 2 for p, h in zip(low.data.polygons, is_hand) if h)  # hand triangles
+F = sum(len(p.vertices) - 2 for p in low.data.polygons if is_feature_face(p))  # eye and mouth triangles
 cur_t = tris(low)
 # full bodies: hands keep 40%; light (phone) bodies are only seen from afar, decimate evenly
 rh = min(1.0, 0.35 if TARGET >= 4000 else ratio)
-rest = max(1, cur_t - H)
+rf = min(1.0, 0.5 if TARGET >= 4000 else ratio * 2.5)  # eyes and mouth
+rest = max(1, cur_t - H - F)
 # never thin the body/clothes below 80% of the even ratio: sleeve and hem edges go ragged
-rr = max(0.8 * ratio, min(1.0, (TARGET - H * rh) / rest))
-def dec_sel(select_hand, r):
+rr = max(0.8 * ratio, min(1.0, (TARGET - H * rh - F * rf) / rest))
+def dec_sel(cls, r):
     with ctx(low):
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.select_mode(type="FACE")
@@ -255,15 +427,18 @@ def dec_sel(select_hand, r):
         bpy.ops.object.mode_set(mode="OBJECT")
         _sid[:] = [0] * len(low.data.polygons)
         low.data.attributes["srcid"].data.foreach_get("value", _sid)
-        for p, h in zip(low.data.polygons, [is_hand_face(p) for p in low.data.polygons]):
-            p.select = h == select_hand
+        for p, c in zip(low.data.polygons, [face_class(p) for p in low.data.polygons]):
+            p.select = c == cls
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.decimate(ratio=r, use_symmetry=True, symmetry_axis="X")
         bpy.ops.object.mode_set(mode="OBJECT")
-if H and ratio < 1.0 and TARGET >= 4000:
-    dec_sel(False, rr)
-    dec_sel(True, rh)
-    log("hand faces", H, "kept ratio", rh, "rest ratio", round(rr, 3))
+if (H or F) and ratio < 1.0 and (TARGET >= 4000 or F):
+    dec_sel(0, rr)
+    if H:
+        dec_sel(1, rh if TARGET >= 4000 else rr)
+    if F:
+        dec_sel(2, rf)
+    log("hand faces", H, "kept ratio", rh, "eye/mouth faces", F, "kept", rf, "rest ratio", round(rr, 3))
 elif ratio < 1.0:
     d = low.modifiers.new("Decimate", "DECIMATE")
     d.ratio = ratio

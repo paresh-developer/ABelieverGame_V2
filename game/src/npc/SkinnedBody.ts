@@ -58,6 +58,15 @@ export interface HandPose {
   toeL: number; toeR: number;
 }
 
+/** The face, each 0 at rest: lids 1 = shut; jaw 1 = open (talking reaches ~0.5); smile -1 (corners
+ *  down) .. 1; brow -1 (lowered) .. 1 (raised); browIn -1 (worried, inner ends up) .. 1 (frown). */
+export interface FacePose {
+  lidL: number; lidR: number; jaw: number; smile: number; brow: number; browIn: number;
+}
+
+/** Full-range angles (rad) of the face bones (the export places them: see 15_game_export.py 2b). */
+const FACE_MAX = { lid: 0.46, jaw: 0.2, browUp: 0.09, browTilt: 0.22, smileUp: 0.14, smileBack: 0.1 };
+
 /** A bone bent about fixed axes of its own rest frame: local = R(axis, angle)... x rest. */
 interface Bend {
   node: TransformNode;
@@ -267,6 +276,10 @@ export class SkinnedBody {
   private clock = 0;
   private readonly seed = Math.random() * 10;
   private toes: Bend[] = [];
+  /** Face bones (bodies exported with a face rig): lids, jaw, brows and mouth corners [l, r]. */
+  private face: { lid: Bend[]; jaw: Bend; brow: Bend[]; mouth: Bend[] } | null = null;
+  /** The hair bone and its spring (swing fore-aft, side to side; angle and speed of each). */
+  private hair: { bone: Bend; a: number[]; v: number[]; last: Vector3 | null; vel: Vector3; t: number } | null = null;
   private mA = new Matrix();
   private mB = new Matrix();
   private mC = new Matrix();
@@ -349,6 +362,13 @@ export class SkinnedBody {
       node.rotationQuaternion ??= Quaternion.FromEulerVector(node.rotation);
       this.driven.push({ node, joint, full, offset, restPos: node.position.clone(), chain });
       mapped.add(node);
+    }
+    try {
+      this.bindFace(byBone);
+    } catch (e) {
+      console.warn("face not rigged", e);
+      this.face = null;
+      this.hair = null;
     }
     try {
       this.bindHands(byBone);
@@ -455,6 +475,118 @@ export class SkinnedBody {
     for (const sd of ["l", "r"]) if (byBone(`ball_${sd}`)) this.toes.push(bend(`ball_${sd}`, [toeAx]));
   }
 
+  /**
+   * The face and hair bones, if the body has them. Each axis is turned so that + means: lid shuts,
+   * jaw opens, brow rises (and its inner end drops: a frown), mouth corner rises (and draws back),
+   * hair swings back (and to the person's left); checked by turning the bone a little and seeing
+   * where a point in front of it goes.
+   */
+  private bindFace(byBone: (b: string) => TransformNode | undefined) {
+    if (!byBone("jaw") || !byBone("lid_l")) return;
+    const rootW = this.rig.root.getWorldMatrix();
+    const fwd = Vector3.TransformNormal(new Vector3(0, 0, 1), rootW).normalize();
+    const up = Vector3.TransformNormal(new Vector3(0, 1, 0), rootW).normalize();
+    const side = Vector3.Cross(up, fwd).normalize(); // an across axis (which way doesn't matter: signs are probed)
+    // "outward" for a left/right pair: from between the two bones toward each one
+    const outward = (l: string, r: string) => {
+      const a = byBone(l)!, b = byBone(r)!;
+      this.refresh(a);
+      this.refresh(b);
+      const pa = a.getAbsolutePosition().clone(), pb = b.getAbsolutePosition().clone();
+      const mid = pa.add(pb).scale(0.5);
+      const flat = (v: Vector3) => v.subtract(up.scale(Vector3.Dot(v, up))).normalize();
+      return { l: flat(pa.subtract(mid)), r: flat(pb.subtract(mid)) };
+    };
+    const browOut = outward("brow_l", "brow_r");
+    const mouthOut = outward("mouth_l", "mouth_r");
+    const bend = (bone: string, axes: [Vector3, Vector3, Vector3][]): Bend => {
+      const node = byBone(bone)!;
+      this.refresh(node);
+      node.rotationQuaternion ??= Quaternion.FromEulerVector(node.rotation);
+      const world = node.getWorldMatrix().clone();
+      const inv = world.clone().invert();
+      const rest = new Matrix();
+      node.rotationQuaternion.toRotationMatrix(rest);
+      const b: Bend = { node, rest, axes: axes.map(([a]) => Vector3.TransformNormal(a, inv).normalize()) };
+      // calibrate each axis's sign: probe point (offset from the bone) must move along `want`
+      axes.forEach(([, off, want], i) => {
+        const probeW = node.getAbsolutePosition().add(off);
+        const local = Vector3.TransformCoordinates(probeW, inv);
+        const angles = axes.map((_, k) => (k === i ? 0.2 : 0));
+        this.pose(b, angles);
+        this.refresh(node);
+        const moved = Vector3.TransformCoordinates(local, node.getWorldMatrix()).subtract(probeW);
+        if (Vector3.Dot(moved, want) < 0) b.axes[i].scaleInPlace(-1);
+        this.pose(b, axes.map(() => 0));
+        this.refresh(node);
+      });
+      return b;
+    };
+    const ahead = fwd.scale(0.06);
+    const lid = ["l", "r"].map((sd) => bend(`lid_${sd}`, [[side, fwd.scale(0.02), up.scale(-1)]]));
+    const jaw = bend("jaw", [[side, ahead.add(up.scale(-0.05)), up.scale(-1)]]);
+    const brow = ["l", "r"].map((sd) => {
+      const out = browOut[sd as "l" | "r"];
+      // + about the forward axis: the inner end (toward the nose) goes down
+      return bend(`brow_${sd}`, [[side, ahead, up], [fwd, ahead.add(out.scale(-0.02)), up.scale(-1)]]);
+    });
+    const mouth = ["l", "r"].map((sd) => {
+      const out = mouthOut[sd as "l" | "r"];
+      // + about the up axis: the corner draws outward (the mouth widens in a smile)
+      return bend(`mouth_${sd}`, [[side, ahead, up], [up, ahead, out]]);
+    });
+    this.face = { lid, jaw, brow, mouth };
+    if (byBone("hair")) {
+      const bone = bend("hair", [[side, up.scale(0.1), fwd.scale(-1)], [fwd, up.scale(0.1), side]]);
+      this.hair = { bone, a: [0, 0], v: [0, 0], last: null, vel: new Vector3(), t: 0 };
+    }
+  }
+
+  private poseFace(f: FacePose) {
+    const F = this.face!;
+    const M = FACE_MAX;
+    this.pose(F.lid[0], [f.lidL * M.lid]);
+    this.pose(F.lid[1], [f.lidR * M.lid]);
+    this.pose(F.jaw, [Math.max(-0.1, f.jaw) * M.jaw]);
+    for (const b of F.brow) this.pose(b, [f.brow * M.browUp, f.browIn * M.browTilt]);
+    for (const b of F.mouth) this.pose(b, [f.smile * M.smileUp, Math.max(0, f.smile) * M.smileBack]);
+  }
+
+  /**
+   * Hair swings on a spring: it lags behind the head when the person starts, stops or turns, and
+   * stirs in the breeze. The bone only moves the strands that stand off the scalp.
+   */
+  private swingHair(wind: number) {
+    const H = this.hair!;
+    const now = performance.now() / 1000;
+    const dt = Math.min(0.05, H.t ? now - H.t : 0);
+    H.t = now;
+    const pos = H.bone.node.getAbsolutePosition();
+    if (!H.last || dt <= 0) {
+      H.last = pos.clone();
+      return;
+    }
+    const vel = pos.subtract(H.last).scaleInPlace(1 / dt);
+    const acc = vel.subtract(H.vel).scaleInPlace(1 / dt);
+    H.vel.copyFrom(vel);
+    H.last.copyFrom(pos);
+    // the acceleration in the person's own frame: forward and to the left
+    const rootW = this.rig.root.getWorldMatrix();
+    const fwd = Vector3.TransformNormal(new Vector3(0, 0, 1), rootW).normalize();
+    const left = Vector3.TransformNormal(new Vector3(-1, 0, 0), rootW).normalize();
+    const breeze = Math.sin(now * 1.3 + this.seed) * 0.5 + Math.sin(now * 2.9 + this.seed * 2) * 0.3;
+    const target = [
+      Math.max(-0.22, Math.min(0.22, Vector3.Dot(acc, fwd) * 0.012 + Vector3.Dot(vel, fwd) * 0.016)) + wind * breeze * 0.05,
+      Math.max(-0.2, Math.min(0.2, -Vector3.Dot(acc, left) * 0.012)) + wind * breeze * 0.04,
+    ];
+    for (let i = 0; i < 2; i++) {
+      // a damped spring toward where the motion pushes it (stiff enough that it never flops)
+      H.v[i] += ((target[i] - H.a[i]) * 90 - H.v[i] * 9) * dt;
+      H.a[i] += H.v[i] * dt;
+    }
+    this.pose(H.bone, H.a);
+  }
+
   /** local = R(axis0, a0) x R(axis1, a1) x ... x rest (row vectors: applied in the bone's own frame). */
   private pose(b: Bend, angles: number[]) {
     this.mA.copyFrom(b.rest);
@@ -523,7 +655,7 @@ export class SkinnedBody {
   }
 
   /** Follow the rig (call after the PersonModel has posed its joints). */
-  update(shoesOn: boolean, hands?: HandPose) {
+  update(shoesOn: boolean, hands?: HandPose, face?: FacePose, wind = 0) {
     const rig = this.rig;
     rig.root.computeWorldMatrix(true);
     // the rig's joints, parents first (MAP order is parent-first on the PersonModel side)
@@ -549,6 +681,8 @@ export class SkinnedBody {
       if (!cam || Vector3.DistanceSquared(cam.globalPosition, this.root.getAbsolutePosition()) < far) {
         this.clock = performance.now() / 1000;
         this.poseHands(hands);
+        if (face && this.face) this.poseFace(face);
+        if (this.hair) this.swingHair(wind);
       }
     }
     for (const m of this.shoes) m.setEnabled(shoesOn);

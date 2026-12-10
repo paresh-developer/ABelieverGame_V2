@@ -1,5 +1,7 @@
 import type { AdminSettings } from "./settings";
-import type { Antic } from "../npc/PersonModel";
+import type { Antic, Expression } from "../npc/PersonModel";
+import type { FacePose } from "../npc/SkinnedBody";
+import type { Sfx } from "../audio/AudioSynth";
 
 /**
  * The admin page (admin.html) and the game run in separate tabs of the same browser and talk over
@@ -23,12 +25,16 @@ export interface PanelState {
   zoom: number;
   /** Hand sliders moved on the panel (only these shape the held pose). */
   touched: string[];
+  /** Hold this face on the character the camera looks at (null: their own face). */
+  face: Partial<FacePose> | null;
 }
 
 export type AdminMsg =
   | ({ type: "state" } & PanelState)
   | { type: "night"; on: boolean }
   | { type: "music"; play?: string; skip?: boolean }
+  | { type: "sfx"; sample: Sfx }
+  | { type: "express"; kind: Expression }
   | { type: "reload" }
   | { type: "ping" }
   | { type: "bye" }
@@ -36,9 +42,16 @@ export type AdminMsg =
   | { type: "here"; night: boolean; tracks: string[]; playing: string | null };
 
 /** Pose to hold while tuning (undefined: leave Arjun alone and just play). */
-export const POSES: [string, Antic | "holdHand" | null | undefined][] = [
+/** Poses only the admin page makes: holding Dadi's hand, walking and running on the spot. */
+export type AdminPose = "holdHand" | "walk" | "run";
+/** Speeds for the on-the-spot walk and run (m/s, as the player walks and runs). */
+export const GAIT: Record<string, number> = { walk: 1.6, run: 4.5 };
+
+export const POSES: [string, Antic | AdminPose | null | undefined][] = [
   ["Play normally", undefined],
   ["Standing", null],
+  ["Walking", "walk"],
+  ["Running", "run"],
   ["Holding Dadi's hand", "holdHand"],
   ["Arm circles", "armCircles"],
   ["Side bend", "sideBend"],
@@ -52,6 +65,16 @@ export const POSES: [string, Antic | "holdHand" | null | undefined][] = [
 /** Characters the close-up camera can look at. Arjun is the one who holds the poses; everyone's
  *  relaxed hand follows the hand sliders. */
 export const WHO = ["Arjun", "Pandit-ji", "Dadi", "Sadhu", "Poor man", "Chaiwala"];
+
+/** The sound effects on the admin page: kind, label, what it is. */
+export const SFX: [Sfx, string][] = [
+  ["birds", "Birds (the koel's call every 10-25 s)"],
+  ["horns", "Traffic horns"],
+  ["dogs", "Street dogs barking"],
+  ["radio", "Auto-rickshaw radio"],
+  ["town", "Town rumble"],
+  ["water", "River, sea and wind"],
+];
 
 export const VIEWS: [string, number | null][] = [
   ["Front", 0],

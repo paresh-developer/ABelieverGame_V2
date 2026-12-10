@@ -13,6 +13,8 @@ export interface AdminSettings {
   music: number;
   /** Tracks (file names without the extension) left out of the playlist. */
   musicOff: string[];
+  /** Volume of each kind of sound effect (1 = as made, 0 = off). */
+  sfx: { birds: number; dogs: number; horns: number; radio: number; town: number; water: number };
 }
 
 /** The shipped values: hands tuned with the user against a standing reference photo. */
@@ -22,6 +24,7 @@ export const BUILT_IN: AdminSettings = {
   skin: { tone: 0, warm: 0 },
   music: 1,
   musicOff: [],
+  sfx: { birds: 1, dogs: 1, horns: 1, radio: 1, town: 1, water: 1 },
 };
 
 const KEY = "aBeliever.admin";
@@ -44,6 +47,7 @@ export function adminSettings(): AdminSettings {
     skin: { ...BUILT_IN.skin, ...s.skin },
     music: typeof s.music === "number" ? s.music : BUILT_IN.music,
     musicOff: Array.isArray(s.musicOff) ? s.musicOff : [],
+    sfx: { ...BUILT_IN.sfx, ...s.sfx },
   };
 }
 
