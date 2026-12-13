@@ -1,4 +1,5 @@
 import { Forest } from "./Foliage";
+import { plantGreenery } from "./Greenery";
 import { Facades } from "./Facades";
 import {
   AbstractMesh,
@@ -96,9 +97,10 @@ export function buildDistrict(scene: Scene, low = false): District {
   const gW = BEACH_X0 + WORLD + 30;
   const ground = MeshBuilder.CreateGround("ground", { width: gW, height: 2 * WORLD + 60 }, scene);
   ground.position.x = BEACH_X0 - gW / 2;
-  ground.material = grime.earth;
-  (grime.earth.diffuseTexture as Texture).uScale = gW / 7;
-  (grime.earth.diffuseTexture as Texture).vScale = (2 * WORLD + 60) / 7;
+  // rough grass with earth showing through: a green town (see Greenery)
+  ground.material = grime.meadow;
+  (grime.meadow.diffuseTexture as Texture).uScale = gW / 7;
+  (grime.meadow.diffuseTexture as Texture).vScale = (2 * WORLD + 60) / 7;
   ground.receiveShadows = true;
   const groundCol = MeshBuilder.CreateBox("groundCol", { width: gW, height: 2, depth: 2 * WORLD + 60 }, scene);
   groundCol.position.set(BEACH_X0 - gW / 2, -1, 0);
@@ -183,7 +185,9 @@ export function buildDistrict(scene: Scene, low = false): District {
   const plaza = strip("#c9b48f", 2 * (INNER - WALK_W), 2 * (INNER - WALK_W), 0, 0, 0.01, 0.02);
   plaza.material = grime.plaza;
   Grime.planarUV(plaza, 8);
-  strip(PALETTE.grass, 16, 80, -34, 0, 0.03, 0.02);
+  const parkGrass = strip(PALETTE.grass, 16, 80, -34, 0, 0.03, 0.02);
+  parkGrass.material = grime.lawn;
+  Grime.planarUV(parkGrass, 5);
 
   // ------------------------------------------------------------------ temple
   buildTemple(scene, root, cast, diyas, lamps, grime);
@@ -450,6 +454,8 @@ export function buildDistrict(scene: Scene, low = false): District {
   collider(scene, 36, 12, 1, B + 17, -3, -B);
   collider(scene, 1, 12, 2 * B, -B, 0, 0);
 
+  // gardens, the avenue of trees round the ring road and the belts of trees round the town
+  plantGreenery(scene, forest, grime, low, BEACH_LANE_Z);
   forest.build(cast);
 
   for (const m of scene.meshes) {

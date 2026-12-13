@@ -322,7 +322,7 @@ export class Landscape {
         pos.push(x, y, z);
         // colour: dry scrub on the lower slopes, ochre rock, pale bare rock on the crests
         const hN = y / 180;
-        const scrub = [0.36, 0.42, 0.24];
+        const scrub = [0.3, 0.43, 0.21]; // green scrub and trees on the lower slopes
         const rock = [0.5, 0.42, 0.33];
         const bare = [0.64, 0.6, 0.54];
         const k1 = smooth(0.06, 0.35, hN + (vnoise(x * 0.05, z * 0.05) - 0.5) * 0.15);

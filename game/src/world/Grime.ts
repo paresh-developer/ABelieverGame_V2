@@ -72,6 +72,12 @@ export class Grime {
   readonly asphalt: StandardMaterial;
   readonly paving: StandardMaterial;
   readonly earth: StandardMaterial;
+  /** Mown lawn (gardens, verges, the park). */
+  readonly lawn: StandardMaterial;
+  /** Rough grass with bare earth showing through: the open ground round the town. */
+  readonly meadow: StandardMaterial;
+  /** Clipped hedge (box-mapped). */
+  readonly hedge: StandardMaterial;
   /** The temple courtyard: worn marble slabs, marigold petals, diya-oil and kumkum stains. */
   readonly courtyard: StandardMaterial;
   /** The open ground round the temple compound: uneven sandstone flags, dust and leaves. */
@@ -339,6 +345,41 @@ export class Grime {
       speckle(c, S, R, 2000 * k * k, 120, 255, 0.2);
     });
 
+    // grass: many short blades over a mottled green, a few clover patches and worn spots
+    const grass = (base: string, bare: number) => (c: Ctx, R: () => number) => {
+      c.fillStyle = base;
+      c.fillRect(0, 0, S, S);
+      for (let i = 0; i < 26; i++) wrap(S, R() * S, R() * S, 60 * k, (x, y) => blob(c, x, y, (14 + R() * 40) * k, `rgba(${R() < 0.5 ? "40,70,20" : "150,175,80"},${0.1 + R() * 0.12})`, R));
+      for (let i = 0; i < bare; i++) wrap(S, R() * S, R() * S, 40 * k, (x, y) => blob(c, x, y, (8 + R() * 22) * k, `rgba(150,125,90,${0.25 + R() * 0.3})`, R));
+      for (let i = 0; i < 2600 * k * k; i++) {
+        const x = R() * S;
+        const y = R() * S;
+        const g = 90 + R() * 90;
+        c.strokeStyle = `rgba(${Math.round(g * 0.55)},${Math.round(g)},${Math.round(g * 0.3)},${0.35 + R() * 0.4})`;
+        c.lineWidth = 1;
+        c.beginPath();
+        c.moveTo(x, y);
+        c.lineTo(x + (R() - 0.5) * 3 * k, y - (2 + R() * 4) * k);
+        c.stroke();
+      }
+      for (let i = 0; i < 10; i++) wrap(S, R() * S, R() * S, 16 * k, (x, y) => blob(c, x, y, (4 + R() * 7) * k, "rgba(70,120,40,0.35)", R));
+    };
+    const lawn = make(scene, "gr_lawn", S, grass("#5f8f34", 2));
+    const meadow = make(scene, "gr_meadow", S, grass("#6e8a3c", 14));
+    const hedge = make(scene, "gr_hedge", S, (c, R) => {
+      c.fillStyle = "#3d6e23";
+      c.fillRect(0, 0, S, S);
+      // small leaves, light on top of dark, with a few dark holes into the bush
+      for (let i = 0; i < 18; i++) wrap(S, R() * S, R() * S, 24 * k, (x, y) => blob(c, x, y, (5 + R() * 12) * k, "rgba(15,35,10,0.45)", R));
+      for (let i = 0; i < 1500 * k * k; i++) {
+        const g = 70 + R() * 110;
+        c.fillStyle = `rgba(${Math.round(g * 0.5)},${Math.round(g)},${Math.round(g * 0.32)},0.85)`;
+        c.beginPath();
+        c.ellipse(R() * S, R() * S, (1.6 + R() * 1.6) * k, (0.9 + R()) * k, R() * Math.PI, 0, Math.PI * 2);
+        c.fill();
+      }
+    });
+
     const m = (name: string, tex: Texture) => {
       const mt = new StandardMaterial(name, scene);
       mt.diffuseTexture = tex;
@@ -348,6 +389,11 @@ export class Grime {
     this.asphalt = m("grAsphalt", asphalt);
     this.paving = m("grPaving", paving);
     this.earth = m("grEarth", earth);
+    this.lawn = m("grLawn", lawn);
+    this.meadow = m("grMeadow", meadow);
+    this.hedge = m("grHedge", hedge);
+    // light through the leaves, as on the trees: a hedge in shade is dark green, not black
+    this.hedge.emissiveColor = new Color3(0.1, 0.13, 0.07);
     this.courtyard = m("grCourtyard", courtyard);
     this.plaza = m("grPlaza", plaza);
   }

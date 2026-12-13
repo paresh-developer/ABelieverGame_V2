@@ -19,7 +19,8 @@ import { collider, rng } from "../core/helpers";
 import { TREE_SPOTS } from "./StreetLife";
 
 /**
- * Procedural Indian street trees: neem, gulmohar, ashoka and peepal.
+ * Procedural Indian street trees: neem, gulmohar, ashoka, peepal and amaltas; garden shrubs
+ * (bougainvillea, kaner); and cheap "grove" trees for the green belts round the town.
  *
  * Each tree is a real trunk + branch tubes ending in leafy clumps, plus a fringe of alpha-tested
  * leaf cards so the silhouette breaks up like real foliage. The clumps use "canopy normals"
@@ -28,7 +29,7 @@ import { TREE_SPOTS } from "./StreetLife";
  * Leaves sway in the wind in the vertex shader (no CPU cost).
  */
 
-export type Species = "neem" | "gulmohar" | "ashoka" | "peepal";
+export type Species = "neem" | "gulmohar" | "ashoka" | "peepal" | "amaltas" | "bougainvillea" | "kaner" | "grove" | "groveTall";
 
 interface Spec {
   trunkH: [number, number];
@@ -54,6 +55,10 @@ interface Spec {
   droop?: number;
   /** Whitewash + geru band painted on the trunk base, as on town streets. */
   painted?: boolean;
+  /** Seen from afar only: coarse clumps, no leaf cards (the belts of trees round the town). */
+  lite?: boolean;
+  /** Coarse clumps (with leaf cards): small or many plants, where the finer clumps cost too much. */
+  coarse?: boolean;
 }
 
 const SPECS: Record<Species, Spec> = {
@@ -76,6 +81,33 @@ const SPECS: Record<Species, Spec> = {
     trunkH: [3.6, 3.6], trunkR: 0.72, lean: 0.1, branches: [6, 7], branchLen: [3.2, 4.2], branchUp: 0.5,
     crown: [6.4, 3.6, 7.6], clumps: 40, clumpR: [1.1, 1.6],
     leaf: "#6c9c34", leafDark: "#3b6a20", bark: "#6e5e4c", cards: 24, cardSize: 0.95, cell: 1,
+  },
+  // Indian laburnum: hanging chains of yellow flowers (the long-leaf sprites, drooping, tinted gold)
+  amaltas: {
+    trunkH: [2.3, 2.8], trunkR: 0.2, lean: 0.22, branches: [4, 5], branchLen: [1.6, 2.2], branchUp: 0.5,
+    crown: [2.8, 1.9, 4.3], clumps: 16, clumpR: [0.8, 1.2],
+    leaf: "#6e9a32", leafDark: "#3f6a1e", flower: "#f2c414", flowerShare: 0.75, bark: "#6a5a48", cards: 16, cardSize: 0.62, cell: 2, droop: 0.85, painted: true,
+  },
+  bougainvillea: {
+    trunkH: [0.25, 0.35], trunkR: 0.05, lean: 0.3, branches: [0, 0], branchLen: [0, 0], branchUp: 0,
+    crown: [1.0, 0.75, 0.75], clumps: 7, clumpR: [0.38, 0.55],
+    leaf: "#4f7f2a", leafDark: "#2e5418", flower: "#c8177c", flowerShare: 0.85, bark: "#5b4636", cards: 9, cardSize: 0.42, cell: 3, coarse: true,
+  },
+  // oleander: narrow leaves and pink flowers, taller than it is wide
+  kaner: {
+    trunkH: [0.3, 0.4], trunkR: 0.05, lean: 0.15, branches: [0, 0], branchLen: [0, 0], branchUp: 0,
+    crown: [0.8, 1.0, 1.05], clumps: 7, clumpR: [0.36, 0.5],
+    leaf: "#4a7a2c", leafDark: "#2b5019", flower: "#ef6f9f", flowerShare: 0.55, bark: "#5b4636", cards: 9, cardSize: 0.4, cell: 2, droop: 0.3, coarse: true,
+  },
+  grove: {
+    trunkH: [2.6, 3.4], trunkR: 0.26, lean: 0.2, branches: [0, 0], branchLen: [0, 0], branchUp: 0,
+    crown: [3.4, 2.4, 5.2], clumps: 6, clumpR: [1.6, 2.1],
+    leaf: "#55862f", leafDark: "#2c531a", bark: "#5b4636", cards: 0, cardSize: 0, cell: 0, lite: true,
+  },
+  groveTall: {
+    trunkH: [4.5, 5.5], trunkR: 0.3, lean: 0.1, branches: [0, 0], branchLen: [0, 0], branchUp: 0,
+    crown: [2.7, 3.4, 7.4], clumps: 6, clumpR: [1.5, 2.0],
+    leaf: "#467a2a", leafDark: "#234815", bark: "#54473a", cards: 0, cardSize: 0, cell: 0, lite: true,
   },
 };
 
@@ -192,7 +224,7 @@ interface Built {
   cards: Geo;
 }
 
-function buildTree(spec: Spec, seed: number, low: boolean): Built {
+function buildTree(spec: Spec, seed: number, low: boolean, coarse = false): Built {
   const R = rng(seed);
   const solid = new Geo();
   const cards = new Geo();
@@ -306,7 +338,7 @@ function buildTree(spec: Spec, seed: number, low: boolean): Built {
     return c;
   };
 
-  const ico = low ? ICO_LO : ICO_HI;
+  const ico = low || coarse || spec.lite || spec.coarse ? ICO_LO : ICO_HI;
   const pos = ico.positions!;
   const idx = ico.indices!;
   const cellU = (spec.cell % 2) * 0.5;
@@ -481,9 +513,10 @@ interface Planted {
   z: number;
   yaw: number;
   scale: number;
+  coarse: boolean;
 }
 
-const VARIANTS: Record<Species, number> = { neem: 3, gulmohar: 2, ashoka: 2, peepal: 1 };
+const VARIANTS: Record<Species, number> = { neem: 3, gulmohar: 2, ashoka: 2, peepal: 1, amaltas: 2, bougainvillea: 2, kaner: 2, grove: 3, groveTall: 2 };
 
 export class Forest {
   private planted: Planted[] = [];
@@ -495,11 +528,14 @@ export class Forest {
     private low: boolean,
   ) {}
 
-  /** Plant a tree (with a trunk collider). y = ground height of its base. */
-  plant(species: Species, x: number, z: number, y = 0, scale = 0.9 + this.R() * 0.25) {
-    TREE_SPOTS.push(new Vector3(x, 0, z));
+  /** Plant a tree (with a trunk collider, and its leaves fall round it). y = ground height of its
+   *  base. Shrubs and the far belts of trees go in with `solid` false: no collider, no falling leaves.
+   *  `coarse` trees (the long avenues) get coarser leaf clumps, built as their own variants. */
+  plant(species: Species, x: number, z: number, y = 0, scale = 0.9 + this.R() * 0.25, solid = true, coarse = false) {
     const spec = SPECS[species];
-    this.planted.push({ species, x, y, z, yaw: this.R() * Math.PI * 2, scale });
+    this.planted.push({ species, x, y, z, yaw: this.R() * Math.PI * 2, scale, coarse });
+    if (!solid) return;
+    TREE_SPOTS.push(new Vector3(x, 0, z));
     const w = spec.trunkR * 2 * scale;
     collider(this.scene, w, Math.min(3, spec.trunkH[0]), w, x, y, z);
   }
@@ -525,16 +561,18 @@ export class Forest {
     });
 
     let seed = 11;
-    for (const species of Object.keys(VARIANTS) as Species[]) {
-      const trees = this.planted.filter((p) => p.species === species);
+    let coarseSeed = 5011; // its own sequence, so the fine trees keep their shapes
+    for (const species of Object.keys(VARIANTS) as Species[]) for (const coarse of [false, true]) {
+      const trees = this.planted.filter((p) => p.species === species && p.coarse === coarse);
       if (!trees.length) continue;
       const n = Math.min(VARIANTS[species], trees.length);
       for (let v = 0; v < n; v++) {
         const mine = trees.filter((_, i) => i % n === v);
-        const built = buildTree(SPECS[species], seed++ * 97 + v * 13, this.low);
+        const built = buildTree(SPECS[species], (coarse ? coarseSeed++ : seed++) * 97 + v * 13, this.low, coarse);
+        const tag = `${species}${coarse ? "_c" : ""}${v}`;
         const parts: [Geo, StandardMaterial, string][] = [
-          [built.solid, solidMat, `tree_${species}${v}`],
-          [built.cards, cardMat, `leaves_${species}${v}`],
+          [built.solid, solidMat, `tree_${tag}`],
+          [built.cards, cardMat, `leaves_${tag}`],
         ];
         for (const [geo, material, name] of parts) {
           if (!geo.i.length) continue;
@@ -553,7 +591,8 @@ export class Forest {
           m.thinInstanceSetBuffer("matrix", buf, 16, true);
           m.thinInstanceRefreshBoundingInfo(false);
           m.freezeWorldMatrix();
-          cast(m);
+          // the far belts are only ever seen at a distance: no shadows from them
+          if (!SPECS[species].lite) cast(m);
           this.meshes.push(m);
         }
       }
