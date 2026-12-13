@@ -507,7 +507,9 @@ export class Game implements GameCtx {
         this.voice.stop();
         return;
       }
-      const m = models().find((x) => x.spec.name === speaker || x.spec.name.startsWith(speaker));
+      // street talk is labelled by role ("Ben", "Kaka", "Ba"): the speaker is whoever Arjun is talking to
+      // (matching the label against names would find "Business3" for "Ba")
+      const m = this.peds.talking?.npc.model ?? models().find((x) => x.spec.name === speaker || x.spec.name.startsWith(speaker));
       if (m) m.talking = true;
       // whoever speaks turns to face Arjun first
       const npc = this.mission.npcs().find((n) => n.model === m);

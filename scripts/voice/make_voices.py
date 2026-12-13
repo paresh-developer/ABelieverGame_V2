@@ -1,0 +1,344 @@
+"""
+Records every line the people of Ratnapur speak, in Hindi and Gujarati, with local Piper neural
+voices, as small MP3s the game plays instead of the device's speech voices.
+
+    python scripts/voice/make_voices.py            # record what is missing, drop what is no longer said
+    python scripts/voice/make_voices.py --force    # record everything again (after changing voiceCast.json)
+    python scripts/voice/make_voices.py --voice dadi --force   # one voice again
+    python scripts/voice/make_voices.py --list     # only list the lines and what has no Hindi reading
+
+Fully offline. Needs:
+  * the Piper voices in W:/Documents/Projects/piper-voices (PIPER_VOICES to change):
+    hi_IN-pratham-medium (man), hi_IN-rohan-medium (man), hi_IN-priyamvada-medium (woman);
+  * ffmpeg (FFMPEG to point at it; the copy that comes with Free Download Manager is found).
+
+Who says what is read from the game's own code (mission dialogue, speech bubbles, the street
+talk, the sabzi-wala's calls); which voice each person gets is in game/src/audio/voiceCast.json,
+which audio/Voice.ts reads too. A line is filed under a hash of "<voice>|<text as the game passes
+it to Voice.speak>", so the game finds it without any table of texts:
+  * Hindi / Gujarati: the translation from i18n/strings.ts (Gujarati is read by the Hindi voices
+    after shifting it to Devanagari letters, as the game already does for live speech);
+  * lines with no translation that are Hindi or Gujarati written in Latin letters (street talk,
+    "Kem cho?"): their Devanagari reading from scripts/voice/readings.json, used in every language.
+English sentences are left to the device's English voice.
+
+Writes game/public/voice/<hash>.mp3 and game/src/audio/voiceLines.json (the list of hashes).
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import wave
+from fractions import Fraction
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC = ROOT / "game" / "src"
+OUT = ROOT / "game" / "public" / "voice"
+LIST = SRC / "audio" / "voiceLines.json"
+CAST = json.loads((SRC / "audio" / "voiceCast.json").read_text(encoding="utf-8"))
+READINGS = json.loads((Path(__file__).parent / "readings.json").read_text(encoding="utf-8"))
+READINGS.pop("_about", None)
+VOICE_DIR = Path(os.environ.get("PIPER_VOICES", "W:/Documents/Projects/piper-voices"))
+
+LIT = r'"((?:[^"\\]|\\.)*)"'
+
+
+def unq(s):
+    return json.loads('"' + s + '"')
+
+
+def read(rel):
+    return (SRC / rel).read_text(encoding="utf-8")
+
+
+# ------------------------------------------------------------------------------------ translations
+
+STRINGS = {}
+for m in re.finditer(r'(?:' + LIT + r'|([A-Za-z_]\w*))\s*:\s*\{\s*hi:\s*' + LIT + r'\s*,\s*gu:\s*' + LIT + r'\s*,?\s*\}', read("i18n/strings.ts"), re.S):
+    key = unq(m.group(1)) if m.group(1) is not None else m.group(2)
+    STRINGS[key] = {"hi": unq(m.group(3)), "gu": unq(m.group(4))}
+
+
+def tr(en, lang):
+    """The same lookup as tr() in i18n/lang.ts."""
+    if lang == "en":
+        return en
+    if en in STRINGS:
+        return STRINGS[en][lang]
+    nums = re.findall(r"\d+", en)
+    if nums:
+        key = re.sub(r"\d+", "{n}", en)
+        if key in STRINGS:
+            it = iter(nums)
+            return re.sub(r"\{n\}", lambda _: next(it, ""), STRINGS[key][lang])
+    return en
+
+
+# ------------------------------------------------------------------------------------ who says what
+
+ADULTS = CAST["crowd"]["male"] + CAST["crowd"]["female"] + ["elder_m", "elder_f"]
+EVERYONE = sorted(CAST["voices"])
+SAID = {}  # english source -> set of voices
+
+
+def says(voices, text, where):
+    if not text or text == "…" or text in CAST["names"] or text in CAST["labelsBySex"]:
+        return  # (the speaker labels in Game.ts NAMES look like lines to the patterns above)
+    SAID.setdefault(text, {"voices": set(), "where": set()})
+    SAID[text]["voices"].update(voices)
+    SAID[text]["where"].add(where)
+
+
+def voice_of_name(name):
+    return CAST["names"].get(name)
+
+
+# mission dialogue: ["Speaker", "line"] and { speaker: "Speaker", text: "line" }
+for rel in ("mission/sandhyaAarti.ts", "core/Game.ts"):
+    src = read(rel)
+    for m in re.finditer(r'\[\s*"([^"]+)"\s*,\s*' + LIT + r'\s*\]', src):
+        v = voice_of_name(m.group(1))
+        if v:
+            says([v], unq(m.group(2)), rel)
+    for m in re.finditer(r'speaker:\s*"([^"]+)"\s*,\s*text:\s*' + LIT, src):
+        v = voice_of_name(m.group(1))
+        if v:
+            says([v], unq(m.group(2)), rel)
+
+# speech bubbles of the mission's people: this.priest.say("…" or cond ? "…" : "…", seconds)
+FIELDS = {"priest": "pandit", "sadhu": "sadhu", "dadi": "dadi", "chaiwala": "ramesh", "flower": "kamla", "ghee": "gopal", "mehta": "mehta"}
+for m in re.finditer(r'this\.(\w+)\.say\(((?:[^;])*?),\s*[\d.]+\)', read("mission/sandhyaAarti.ts")):
+    v = FIELDS.get(m.group(1))
+    if v is None:
+        print(f"  ! unknown speaker this.{m.group(1)}.say: add it to FIELDS")
+        continue
+    for t in re.findall(LIT, m.group(2)):
+        says([v], unq(t), "mission bubble")
+
+# anyone hit or bumped
+for t in re.findall(r'who\.say\(' + LIT, read("core/Game.ts")):
+    says(EVERYONE, unq(t), "bumped")
+bump = re.search(r'BUMP_LINES[^=]*=\s*\[(.*?)\];', read("npc/Npc.ts"), re.S)
+for t in re.findall(LIT, bump.group(1)):
+    says(EVERYONE, unq(t), "bump")
+
+# street greetings and neighbours' chats
+ped = read("npc/Pedestrians.ts")
+for t in re.findall(LIT, re.search(r'const GREETINGS\s*=\s*\[(.*?)\];', ped, re.S).group(1)):
+    says(ADULTS, unq(t), "greeting")
+for t in re.findall(LIT, re.search(r'const CHATS[^=]*=\s*\[(.*?)\n\];', ped, re.S).group(1)):
+    says(ADULTS, unq(t), "chat")
+kid_hello = re.search(r'w\.role === "kid" \? \[(.*?)\]', ped)
+for t in re.findall(LIT, kid_hello.group(1)):
+    says(["boy", "girl"], unq(t), "kid greeting")
+
+# the sabzi-wala's calls
+for t in re.findall(LIT, re.search(r'const CALLS\s*=\s*\[(.*?)\];', read("world/Laari.ts"), re.S).group(1)):
+    says(["sabzi"], unq(t), "sabzi call")
+
+# talking to people on the street: talkFor() lines and replies, said by the role's two voices
+names = {m.group(1): (m.group(2), m.group(3)) for m in re.finditer(r'(\w+):\s*\["([^"]+)",\s*"([^"]+)"\]', re.search(r'const NAMES[^=]*=\s*\{(.*?)\};', read("core/Game.ts"), re.S).group(1))}
+
+
+def role_voices(role):
+    pair = []
+    for i, label in enumerate(names.get(role, ("", ""))):
+        v = CAST["names"].get(label) or (CAST["labelsBySex"].get(label) or [None, None])[i]
+        if v:
+            pair.append(v)
+    return pair
+
+
+folk = read("npc/Folk.ts")
+body = folk[folk.index("export function talkFor"):]
+blocks = re.split(r'\n    (case "(\w+)":|default:)', body)
+# re.split with groups: [pre, label, role, block, label, role, block, ...]
+for i in range(1, len(blocks) - 2, 3):
+    role = blocks[i + 1] or "towns"
+    block = blocks[i + 2]
+    voices = role_voices(role)
+    if role == "tourist" or not voices:
+        continue  # visitors from elsewhere speak English: the device's voice
+    for m in re.finditer(r'(label|hint|deed|reply)?:?\s*' + LIT, block):
+        if m.group(1) in ("label", "hint", "deed"):
+            continue
+        says(voices, unq(m.group(2)), f"talk {role}")
+
+
+# ------------------------------------------------------------------------------------ what to record
+
+def fnv(s):
+    """FNV-1a over UTF-16 code units, as voiceKey() in audio/Voice.ts."""
+    h = 0x811C9DC5
+    b = s.encode("utf-16-le")
+    for i in range(0, len(b), 2):
+        h ^= b[i] | (b[i + 1] << 8)
+        h = (h * 0x01000193) & 0xFFFFFFFF
+    return f"{h:08x}"
+
+
+def reading(text, lang):
+    """What the Hindi voice reads for a line as the game passes it."""
+    s = text
+    if lang == "gu":
+        s = "".join(chr(ord(c) - 0x180) if 0x0A80 <= ord(c) <= 0x0AFF else c for c in s)
+    s = re.sub(r"₹\s?(\d+)", r"\1 रुपये", s)
+    s = s.replace("…", ", ").replace("“", "").replace("”", "").replace('"', "").replace("'", "")
+    s = re.sub(r"\s*,\s*,", ",", s)
+    return re.sub(r"\s+", " ", s).strip(" ,")
+
+
+JOBS = {}  # hash -> (voice, key, reading)
+missing = []
+for en, info in SAID.items():
+    for lang in ("hi", "gu"):
+        t = tr(en, lang)
+        if t != en:
+            for v in info["voices"]:
+                JOBS[fnv(f"{v}|{t}")] = (v, t, reading(t, lang))
+        elif en in READINGS:
+            for v in info["voices"]:
+                JOBS[fnv(f"{v}|{en}")] = (v, en, reading(READINGS[en], "hi"))
+        elif lang == "hi":
+            missing.append((en, sorted(info["where"])))
+
+keys = {}
+for h, (v, k, _) in JOBS.items():
+    if h in keys and keys[h] != (v, k):
+        sys.exit(f"hash collision {h}: {keys[h]} and {(v, k)}")
+    keys[h] = (v, k)
+
+
+# ------------------------------------------------------------------------------------ recording
+
+def find_ffmpeg():
+    for c in (os.environ.get("FFMPEG"), shutil.which("ffmpeg"), os.path.expandvars(r"%LOCALAPPDATA%\Softdeluxe\Free Download Manager\ffmpeg.exe")):
+        if c and Path(c).exists():
+            return c
+    sys.exit("ffmpeg not found: set FFMPEG to ffmpeg.exe")
+
+
+_models = {}
+
+
+def model(name):
+    if name not in _models:
+        try:
+            from piper_tts import PiperVoice  # noqa: F401
+        except ImportError:
+            from piper import PiperVoice  # older name of the same package
+        _models[name] = PiperVoice.load(str(VOICE_DIR / f"hi_IN-{name}-medium.onnx"))
+    return _models[name]
+
+
+def synth(voice_id, text):
+    try:
+        from piper_tts import SynthesisConfig
+    except ImportError:
+        from piper import SynthesisConfig
+    c = CAST["voices"][voice_id]
+    v = model(c["model"])
+    sr = v.config.sample_rate
+    shift = 2 ** (c.get("pitch", 0) / 12)
+    cfg = SynthesisConfig(length_scale=c.get("length", 1.0) * shift)
+    pause = np.zeros(int(sr * 0.22), dtype=np.float32)
+    parts = []
+    for sentence in v.phonemize(text):
+        if not sentence:
+            continue
+        a = v.phoneme_ids_to_audio(v.phonemes_to_ids(sentence), cfg).astype(np.float32)
+        if parts:
+            parts.append(pause)
+        parts.append(a)
+    y = np.concatenate(parts)
+    if shift != 1:
+        from scipy.signal import resample_poly  # (slow to import: only when recording)
+
+        # played faster / slower: the pitch moves, the length comes back to what was asked
+        f = Fraction(1 / shift).limit_denominator(200)
+        y = resample_poly(y, f.numerator, f.denominator).astype(np.float32)
+    # trim the silence Piper leaves at both ends, keep a breath of it
+    loud = np.flatnonzero(np.abs(y) > 0.02 * np.abs(y).max())
+    if len(loud):
+        y = y[max(0, loud[0] - int(sr * 0.04)): loud[-1] + int(sr * 0.12)]
+    # even loudness across voices (RMS of the speech), no clipping
+    rms = np.sqrt(np.mean(y[np.abs(y) > 0.01 * np.abs(y).max()] ** 2)) or 1e-6
+    y = y * (0.12 / rms)
+    peak = np.abs(y).max()
+    if peak > 0.95:
+        y = y * (0.95 / peak)
+    return y, sr
+
+
+def encode(ffmpeg, y, sr, fx, out):
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+        tmp = f.name
+    try:
+        with wave.open(tmp, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(sr)
+            w.writeframes((np.clip(y, -1, 1) * 32767).astype(np.int16).tobytes())
+        # a warmer, clearer voice: no rumble, a little presence, gentle compression
+        chain = ["highpass=f=75", "equalizer=f=3200:t=q:w=1.2:g=2", "acompressor=threshold=-20dB:ratio=2.5:attack=5:release=90:makeup=1"]
+        if fx:
+            chain.insert(1, fx)
+        chain.append("alimiter=limit=0.95")
+        subprocess.run([ffmpeg, "-v", "error", "-y", "-i", tmp, "-af", ",".join(chain), "-ac", "1", "-ar", "22050",
+                        "-c:a", "libmp3lame", "-b:a", "40k", str(out)], check=True)
+    finally:
+        os.unlink(tmp)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--force", action="store_true", help="record again even where the file exists")
+    ap.add_argument("--voice", help="only this voice (with --force: record it again)")
+    ap.add_argument("--list", action="store_true", help="list the lines, record nothing")
+    a = ap.parse_args()
+
+    by_voice = {}
+    for h, (v, k, r) in JOBS.items():
+        by_voice.setdefault(v, []).append((h, k, r))
+    print(f"{len(SAID)} spoken lines, {len(JOBS)} recordings over {len(by_voice)} voices")
+    for v in sorted(by_voice):
+        print(f"  {v:8} {len(by_voice[v])}")
+    if missing:
+        print(f"\n{len(missing)} lines have no Hindi translation or reading (the device's voice reads them):")
+        for en, where in sorted(missing):
+            print(f"  [{', '.join(where)}] {en}")
+    if a.list:
+        return
+
+    ffmpeg = find_ffmpeg()
+    OUT.mkdir(parents=True, exist_ok=True)
+    made = 0
+    for h, (v, k, r) in sorted(JOBS.items(), key=lambda x: x[1][0]):
+        out = OUT / f"{h}.mp3"
+        if a.voice and v != a.voice:
+            continue
+        if out.exists() and not a.force:
+            continue
+        y, sr = synth(v, r)
+        encode(ffmpeg, y, sr, CAST["voices"][v].get("fx"), out)
+        made += 1
+        if made % 50 == 0:
+            print(f"  recorded {made}…", flush=True)
+    stale = [p for p in OUT.glob("*.mp3") if p.stem not in JOBS]
+    for p in stale:
+        p.unlink()
+    LIST.write_text(json.dumps(sorted(JOBS), separators=(",", ":")) + "\n", encoding="utf-8")
+    size = sum(p.stat().st_size for p in OUT.glob("*.mp3"))
+    print(f"recorded {made}, removed {len(stale)} no longer said; {len(JOBS)} files, {size / 1e6:.1f} MB in {OUT.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,7 +1,12 @@
 import { gujaratiToDevanagari, lang, voiceEnabled } from "../i18n/lang";
+import CAST from "./voiceCast.json";
+import RECORDED_LIST from "./voiceLines.json";
 
 /**
- * Spoken dialogue through the operating system's own speech voices (Web Speech API).
+ * Spoken dialogue. Lines recorded ahead of time with local neural voices (scripts/voice/make_voices.py:
+ * Piper, Hindi men's and women's voices; every person has their own voice, see voiceCast.json) are
+ * played from public/voice/. Anything not recorded (English sentences, new lines) goes through the
+ * operating system's own speech voices (Web Speech API).
  * The game itself sends nothing anywhere: voices installed on the device (localService) are
  * preferred; phones often list their built-in voices without that flag (Android), so when no such
  * voice exists for the language the device's own voices for it are used.
@@ -12,6 +17,8 @@ export interface VoiceProfile {
   female: boolean;
   pitch: number;
   rate: number;
+  /** The recorded voice (a key of voiceCast.json "voices"); none: live speech only. */
+  voice?: string;
 }
 
 const FEMALE_NAMES = /kalpana|heera|zira|hazel|susan|swara|female/i;
@@ -27,19 +34,70 @@ const PROFILES: Record<string, VoiceProfile> = {
   "Gopal-bhai": { female: false, pitch: 0.88, rate: 0.96 },
 };
 
+/** FNV-1a over UTF-16 code units: the recordings' file names (the same as fnv() in make_voices.py). */
+export function voiceKey(s: string) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+const RECORDED = new Set<string>(RECORDED_LIST as string[]);
+
+/** Which recorded voice a speaker has: named people, street-talk labels, then the crowd by name. */
+function recordedVoice(name: string, female: boolean): string | undefined {
+  const names = CAST.names as Record<string, string>;
+  if (names[name]) return names[name];
+  const bySex = (CAST.labelsBySex as Record<string, string[]>)[name];
+  if (bySex) return bySex[female ? 1 : 0];
+  for (const [prefix, pair] of Object.entries(CAST.prefixes as Record<string, string[]>)) if (name.startsWith(prefix)) return pair[female ? 1 : 0];
+  // visitors from elsewhere speak English: the device's voice
+  if (name.startsWith("Tourist") || name === "Traveller") return undefined;
+  const crowd = female ? CAST.crowd.female : CAST.crowd.male;
+  return crowd[parseInt(voiceKey(name).slice(-4), 16) % crowd.length];
+}
+
 export function voiceProfile(name: string, female = false): VoiceProfile {
-  if (PROFILES[name]) return PROFILES[name];
+  const voice = recordedVoice(name, PROFILES[name]?.female ?? female);
+  if (PROFILES[name]) return { ...PROFILES[name], voice };
   let h = 0;
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return { female, pitch: 0.85 + (h % 40) / 100, rate: 0.95 + (h % 15) / 100 };
+  return { female, pitch: 0.85 + (h % 40) / 100, rate: 0.95 + (h % 15) / 100, voice };
+}
+
+/** A moment of silence (WAV) to unlock the audio element on phones from the first tap. */
+function silence() {
+  const n = 800;
+  const b = new DataView(new ArrayBuffer(44 + n * 2));
+  const str = (o: number, t: string) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF");
+  b.setUint32(4, 36 + n * 2, true);
+  str(8, "WAVEfmt ");
+  b.setUint32(16, 16, true);
+  b.setUint16(20, 1, true);
+  b.setUint16(22, 1, true);
+  b.setUint32(24, 8000, true);
+  b.setUint32(28, 16000, true);
+  b.setUint16(32, 2, true);
+  b.setUint16(34, 16, true);
+  str(36, "data");
+  b.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([b.buffer], { type: "audio/wav" }));
 }
 
 export class Voice {
   private voices: SpeechSynthesisVoice[] = [];
   private readonly ok = typeof window !== "undefined" && "speechSynthesis" in window;
+  /** Plays the recorded lines (one at a time, like speech). */
+  private readonly clip: HTMLAudioElement | null = typeof Audio !== "undefined" ? new Audio() : null;
+  /** Ends the recorded line now playing (its onEnd). */
+  private clipEnd: (() => void) | null = null;
 
   constructor() {
-    if (!this.ok) return;
+    if (this.clip) this.clip.preload = "auto";
+    if (!this.ok && !this.clip) return;
     const load = () => (this.voices = speechSynthesis.getVoices());
     load();
     speechSynthesis.addEventListener("voiceschanged", load);
@@ -56,7 +114,13 @@ export class Voice {
       } catch {
         /* no speech here */
       }
-      load();
+      // the same for recorded lines: an element that has played once from a tap may play later
+      if (this.clip && !this.clipEnd) {
+        this.clip.src = silence();
+        this.clip.volume = 0;
+        void this.clip.play().catch(() => {});
+      }
+      if (this.ok) load();
     };
     window.addEventListener("pointerdown", unlock, true);
     window.addEventListener("touchend", unlock, true);
@@ -94,13 +158,23 @@ export class Voice {
    */
   speak(text: string, profile: VoiceProfile, onEnd: () => void, interrupt = true, volume = 1) {
     const fallback = () => setTimeout(onEnd, Math.min(5000, 600 + text.length * 55));
-    if (!this.ok || !voiceEnabled()) return fallback();
+    if (!voiceEnabled()) return fallback();
+    const key = profile.voice ? voiceKey(`${profile.voice}|${text}`) : "";
+    if (this.clip && RECORDED.has(key)) {
+      if (!interrupt && this.busy()) return fallback();
+      this.stopClip();
+      // cancelling when nothing is queued can swallow the next line on some phones
+      if (this.ok && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
+      return this.play(key, text, profile, onEnd, volume);
+    }
+    if (!this.ok) return fallback();
     const voice = this.pick(profile.female);
     // no voices listed yet (iOS fills the list late): still speak, in the language, and let the
     // device choose. Voices listed but none for this language: stay silent rather than read Hindi
     // in an English voice.
     if (!voice && this.voices.length > 0) return fallback();
-    if (!interrupt && speechSynthesis.speaking) return fallback();
+    if (!interrupt && this.busy()) return fallback();
+    this.stopClip();
     // cancelling when nothing is queued can swallow the next line on some phones
     if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
     const spoken = (lang() === "gu" ? gujaratiToDevanagari(text) : text).replace(/[“”"…]/g, " ").replace(/₹\s?(\d+)/g, "$1 rupees");
@@ -124,7 +198,52 @@ export class Voice {
     speechSynthesis.speak(u);
   }
 
+  /** Something is being said now (a recording or live speech). */
+  private busy() {
+    return !!this.clipEnd || (this.ok && speechSynthesis.speaking);
+  }
+
+  /** A recorded line; if it cannot play (missing file, blocked), the live voice says it instead. */
+  private play(key: string, text: string, profile: VoiceProfile, onEnd: () => void, volume: number) {
+    const clip = this.clip!;
+    let done = false;
+    const end = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(cap);
+      if (this.clipEnd === end) this.clipEnd = null;
+      clip.onended = clip.onerror = null;
+      onEnd();
+    };
+    const instead = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(cap);
+      if (this.clipEnd === end) this.clipEnd = null;
+      clip.onended = clip.onerror = null;
+      this.speak(text, { ...profile, voice: undefined }, onEnd, true, volume);
+    };
+    // a line is never longer than this: never leave a mouth moving
+    const cap = setTimeout(end, 6000 + text.length * 160);
+    this.clipEnd = end;
+    clip.onended = end;
+    clip.onerror = instead;
+    clip.src = `voice/${key}.mp3`;
+    clip.volume = Math.max(0, Math.min(1, volume));
+    clip.currentTime = 0;
+    void clip.play().catch(instead);
+  }
+
+  private stopClip() {
+    if (!this.clipEnd || !this.clip) return;
+    this.clip.pause();
+    const end = this.clipEnd;
+    this.clipEnd = null;
+    end();
+  }
+
   stop() {
+    this.stopClip();
     if (this.ok) speechSynthesis.cancel();
   }
 }

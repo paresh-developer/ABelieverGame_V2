@@ -25,6 +25,7 @@ BelieverGame/
 │   ├── tests/                 Vitest tests for the karma system
 │   └── scripts/check-offline.mjs  fails if the build calls any outside URL
 │   (public/ktx2/: the KTX2 texture decoder, served locally; see its README.txt)
+│   (public/voice/: every NPC line recorded as MP3 by scripts/voice/make_voices.py; who speaks with which voice: src/audio/voiceCast.json)
 ├── scripts/                   Blender Python scripts (run headless)
 │   ├── run.py                 wrapper: runs a script and writes logs/<script>.log
 │   ├── 01_base_human.py       step 1: base body via MPFB (MakeHuman)
@@ -37,6 +38,7 @@ BelieverGame/
 │   ├── build_cast.sh          builds/exports the whole cast, then runs make_ktx2.mjs
 │   ├── assets/16_anims_to_blend.py  a Model studio recording -> blend/anims/<clip>.blend (keyed action)
 │   ├── anims_to_blend.sh      runs it for every recording
+│   ├── voice/make_voices.py   records every NPC line (Hindi, Gujarati, street Hinglish) with local Piper voices -> game/public/voice/ (readings.json: Devanagari for Latin-letter lines)
 │   ├── blender_addon/         Believer pose sliders: named sliders for every bone of the game rig (install believer_pose.zip from disk)
 │   └── tools/basis/           the Basis Universal encoder (WASM) make_ktx2.mjs uses
 ├── blend/
@@ -67,6 +69,8 @@ BelieverGame/
 | Save-data viewer (WinForms) | `...\MCA_SEM_6_PROJECT\DataFile\DataFile.sln` |
 | Temple wall models | `...\MCA_SEM_6_PROJECT\Development\Blender Models\Temple Wals.blend` |
 | Demo videos | `...\MCA_SEM_6_PROJECT\Demo Video\` |
+| Piper neural voices (Hindi: pratham, rohan men; priyamvada woman) used by `scripts/voice/make_voices.py` | `W:\Documents\Projects\piper-voices\` (pratham and priyamvada are CC BY-NC-SA 4.0: non-commercial use, with credit; check rohan's model card before any commercial release) |
+| ffmpeg used to encode the voice MP3s | `%LOCALAPPDATA%\Softdeluxe\Free Download Managerfmpeg.exe` (or set `FFMPEG`) |
 
 ---
 
@@ -242,3 +246,4 @@ Controls: WASD move, Shift run, Space jump, E interact, F car, H horn, Q prana s
 | 2026-12-10 | Blender clips open ready to edit: the armature selected and active in Pose Mode with every bone selected, and Only Show Selected off in the animation editors (the files opened with the backdrop selected, so the Dope Sheet looked empty though the keys were there). `anims_to_blend.sh` now skips a clip saved in Blender since it was built (a `.built` stamp beside its recording), so hand fixes are never overwritten; `FORCE=1` rebuilds anyway. |
 | 2026-12-10 | Believer pose sliders, a Blender add-on for the game rig (`scripts/blender_addon/`, installed from `believer_pose.zip`; no download): a Believer tab in the sidebar with quick controls (hips, lean and turn, spine, head, shoulders, arm raise/forward/twist, elbow, palm, wrist, fist and each finger, spread, thumb, hip, knee, foot, toes; 0 = rest, 1 = the whole movement, left and right side by side, Both sides to mirror) and, for every bone, rotation, location and scale on X, Y and Z. The sliders read the pose on the current frame and key what they move with Auto Keying on. Bend directions are found from each skeleton; the elbow, knee, finger and thumb hinges are the axes the game's own clips bend on (fists and thumb checked in renders). Tested on Arjun: every slider reads back what it set. |
 | 2026-12-10 | Pose sliders 1.1: every bone gets named sliders for its natural movements instead of X/Y/Z (97 sliders on 52 bones: finger curl open-closed and spread, thumb across/to palm/roll, wrist bend and side, elbow straight-bent, palm up-down, arm raise at side-overhead, forward, roll, shoulder shrug, back and neck bend/side/twist, head nod/tilt/turn, hips move/lean/tilt/turn, leg forward/out/turn, knee, ankle up/point/roll, toes), with each end's look written beside the slider; panels Selected bone and Every bone (by body part), quick controls kept, raw X/Y/Z moved to a closed panel. Elbow now -1 straight, 0 rest (the rig rests bent 47 deg), 1 fully bent; arm raise -1 is at the side. Tested on Arjun: every slider reads back what it set and leaves the bone's other sliders alone; directions checked and rendered. |
+| 2026-12-13 | Recorded voices for every NPC: all 114 spoken lines (mission dialogue, speech bubbles, greetings, neighbours' chats, bumps, street talk, the sabzi-wala's calls) are recorded in Hindi and Gujarati with local Piper neural voices (811 MP3s, 9.4 MB in `game/public/voice/`, fetched only when spoken) and played instead of the robotic device voices; anything not recorded (English sentences, tourists) still uses the device's voice, and a recording that cannot play falls back to it. 18 original voices (`game/src/audio/voiceCast.json`; none imitates a real person): Arjun young, Pandit-ji deep and slow, Sadhu Baba low and gravelly with a little echo, Dadi trembling, Kamla-ben, Gopal-bhai, Mehta-bhai, Ramesh, the sabzi-wala, three townsmen, two townswomen, an old man and old woman, a schoolboy and a schoolgirl; men from the pratham and rohan voices, women and children from priyamvada, varied by pitch, pace and light effects. Street talk written in Latin letters ("Kem cho? Shu joie che?") is read from Devanagari readings (`scripts/voice/readings.json`) in every language. Street talk now plays in the voice of whoever Arjun is talking to (a woman's voice for a woman) and moves their mouth; before, the role label ("Ba") could match another person's name ("Business3"). `python scripts/voice/make_voices.py` records new or changed lines (`--force` after changing a voice). |

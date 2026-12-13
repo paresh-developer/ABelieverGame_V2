@@ -1,0 +1,57 @@
+{
+  "_about": "Who speaks with which recorded voice. Read by scripts/voice/make_voices.py (which records the lines) and by audio/Voice.ts (which plays them). model: a Piper voice in W:/Documents/Projects/piper-voices; pitch: semitones; length: >1 is slower; fx: extra ffmpeg filters. Original voices only: no voice here imitates a real person.",
+  "voices": {
+    "arjun": { "model": "rohan", "pitch": 0, "length": 0.95, "about": "Arjun, 22: young, quick, friendly" },
+    "pandit": { "model": "pratham", "pitch": -1.5, "length": 1.12, "fx": "equalizer=f=180:t=q:w=1:g=3", "about": "Pandit-ji: deep, slow, warm, a priest's measured way of speaking" },
+    "sadhu": { "model": "pratham", "pitch": -4.5, "length": 1.3, "fx": "equalizer=f=150:t=q:w=1:g=4,aecho=0.85:0.6:45:0.18", "about": "Sadhu Baba, 70: low, gravelly, unhurried" },
+    "dadi": { "model": "priyamvada", "pitch": -1, "length": 1.22, "fx": "vibrato=f=5.5:d=0.08", "about": "Dadi: an old woman's warm, slightly trembling voice" },
+    "mehta": { "model": "pratham", "pitch": 1, "length": 1.0, "about": "Mehta-bhai: a businessman, plain and polite" },
+    "ramesh": { "model": "rohan", "pitch": -2, "length": 0.9, "about": "Ramesh Chaiwala: brisk street seller" },
+    "kamla": { "model": "priyamvada", "pitch": 0, "length": 1.0, "about": "Kamla-ben: the flower seller, cheerful" },
+    "gopal": { "model": "rohan", "pitch": -1, "length": 1.05, "about": "Gopal-bhai: the ghee seller, calm" },
+    "sabzi": { "model": "pratham", "pitch": -0.5, "length": 0.95, "fx": "highpass=f=140,aecho=0.8:0.5:60:0.12", "about": "the sabzi-wala calling down the lane" },
+    "man1": { "model": "pratham", "pitch": 0, "length": 1.0, "about": "townsman" },
+    "man2": { "model": "rohan", "pitch": 1, "length": 0.97, "about": "townsman, a little higher" },
+    "man3": { "model": "pratham", "pitch": -1.5, "length": 1.05, "about": "townsman, lower and slower" },
+    "woman1": { "model": "priyamvada", "pitch": 1, "length": 0.97, "about": "townswoman, younger" },
+    "woman2": { "model": "priyamvada", "pitch": -1.5, "length": 1.04, "about": "townswoman, lower" },
+    "elder_m": { "model": "rohan", "pitch": -2.5, "length": 1.2, "fx": "vibrato=f=5:d=0.05", "about": "an old man (kaka, baba)" },
+    "elder_f": { "model": "priyamvada", "pitch": -2.5, "length": 1.2, "fx": "vibrato=f=5.5:d=0.07", "about": "an old woman (ba, amma)" },
+    "boy": { "model": "priyamvada", "pitch": 3, "length": 0.88, "about": "a schoolboy" },
+    "girl": { "model": "priyamvada", "pitch": 5, "length": 0.9, "about": "a schoolgirl" }
+  },
+  "names": {
+    "Arjun": "arjun",
+    "Pandit-ji": "pandit",
+    "Sadhu Baba": "sadhu",
+    "Dadi": "dadi",
+    "Mehta-bhai": "mehta",
+    "Ramesh Chaiwala": "ramesh",
+    "Kamla-ben": "kamla",
+    "Gopal-bhai": "gopal",
+    "Sabzi-wala": "sabzi",
+    "Schoolboy": "boy",
+    "Schoolgirl": "girl",
+    "Businessman": "man2",
+    "Businesswoman": "woman1",
+    "Baba": "elder_m",
+    "Amma": "elder_f",
+    "Kaka": "elder_m",
+    "Ba": "elder_f",
+    "Bhai": "man1",
+    "Ben": "woman2"
+  },
+  "labelsBySex": {
+    "Labourer": ["man3", "woman2"]
+  },
+  "prefixes": {
+    "Kid": ["boy", "girl"],
+    "Business": ["man2", "woman1"],
+    "Labourer": ["man3", "woman2"],
+    "Poor": ["elder_m", "elder_f"]
+  },
+  "crowd": {
+    "male": ["man1", "man2", "man3"],
+    "female": ["woman1", "woman2"]
+  }
+}
