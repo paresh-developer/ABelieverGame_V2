@@ -30,6 +30,8 @@ export const REST_HAND = adminSettings().hands; // the admin page (admin.html) c
 export const HOLD_HAND = adminSettings().grip;
 /** The hand on a run (a loose fist), blended in as a walk turns into a run; the admin studio tunes it. */
 export const RUN_HAND = adminSettings().run;
+/** The running hand behind the body and on the downswing: open, gently curled, palm turned back. */
+const RUN_LOOSE = { c: 0.4, t: 0.3, fs: -0.98, wf: 0.15, wt: -0.35 };
 
 /** A skin tone anywhere between the lightest and the deepest Indian tones (t 0..1). */
 export function skinTone(t: number, warm = 0): string {
@@ -984,15 +986,36 @@ export class PersonModel {
       j.sRx = walkR * (1 - r) + runR * r;
       j.eL = (-0.2 - swing * 0.35 - Math.max(0, -sw) * 0.4) * (1 - r) + r * (-1.4 - Math.max(0, w) * 0.18);
       j.eR = (-0.2 - swing * 0.35 - Math.max(0, sw) * 0.4) * (1 - r) + r * (-1.4 - Math.max(0, -w) * 0.18);
-      // hands: loose and soft on a walk (wrists trail the swing a little); a relaxed, unclenched
-      // fist on a run with the thumb resting on the index finger
+      // hands: loose and soft on a walk (wrists trail the swing a little). On a run the hand changes
+      // through the swing, as in a run-cycle breakdown: it closes into a loose fist as the arm comes
+      // up in front (thumb on top, palm to the body: RUN_HAND, the studio's running-hand sliders),
+      // opens and trails on the downswing with the wrist dropping past the hip, and is open and gently
+      // curled behind, palm turned back. (One fixed fist for the whole cycle looked wrong somewhere
+      // in every version: a claw from the front, fingers merging, a palm-up waiter's hand.)
       const RH = RUN_HAND;
-      j.cL = j.cR = REST_HAND.c + r * (RH.c - REST_HAND.c);
-      j.tL = j.tR = 0.3 + r * (RH.t - 0.3);
-      j.fsL = j.fsR = REST_HAND.fs + r * (RH.fs - REST_HAND.fs);
-      j.wfL = (0.1 + walkL * 0.12) * (1 - r) + r * RH.wf;
-      j.wfR = (0.1 + walkR * 0.12) * (1 - r) + r * RH.wf;
-      j.wtL = j.wtR = REST_HAND.wt + r * (RH.wt - REST_HAND.wt); // palms toward the thighs (as standing); running: a little more, toward the body
+      const runHand = (front: number, drag: number) => {
+        const k = front ** 0.8;
+        return {
+          c: RUN_LOOSE.c + (RH.c - RUN_LOOSE.c) * k,
+          t: RUN_LOOSE.t + (RH.t - RUN_LOOSE.t) * k,
+          fs: RUN_LOOSE.fs + (RH.fs - RUN_LOOSE.fs) * k,
+          wf: RUN_LOOSE.wf + (RH.wf - RUN_LOOSE.wf) * k - 1.2 * drag, // the hand drops from the wrist on the downswing
+          wt: RUN_LOOSE.wt + (RH.wt - RUN_LOOSE.wt) * k,
+        };
+      };
+      // how far forward each arm is (0 behind/level .. 1 at the front), and whether it is swinging back
+      const hL = runHand(Math.max(0, w), Math.max(0, -Math.cos(ph)) * (1 - Math.max(0, w)));
+      const hR = runHand(Math.max(0, -w), Math.max(0, Math.cos(ph)) * (1 - Math.max(0, -w)));
+      j.cL = REST_HAND.c + r * (hL.c - REST_HAND.c);
+      j.cR = REST_HAND.c + r * (hR.c - REST_HAND.c);
+      j.tL = 0.3 + r * (hL.t - 0.3);
+      j.tR = 0.3 + r * (hR.t - 0.3);
+      j.fsL = REST_HAND.fs + r * (hL.fs - REST_HAND.fs);
+      j.fsR = REST_HAND.fs + r * (hR.fs - REST_HAND.fs);
+      j.wfL = (0.1 + walkL * 0.12) * (1 - r) + r * hL.wf;
+      j.wfR = (0.1 + walkR * 0.12) * (1 - r) + r * hR.wf;
+      j.wtL = REST_HAND.wt + r * (hL.wt - REST_HAND.wt); // palms toward the thighs (as standing)
+      j.wtR = REST_HAND.wt + r * (hR.wt - REST_HAND.wt);
       // toes bend at the ball of the foot as the heel lifts to push off (stance, leg behind)
       const toe = (phase: number) => (Math.cos(phase) > 0 && Math.sin(phase) > 0 ? Math.min(0.75, (0.7 + r * 0.4) * Math.sin(phase) ** 2) : 0);
       j.toeL = toe(ph);
