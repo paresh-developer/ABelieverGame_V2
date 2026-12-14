@@ -490,6 +490,10 @@ export class SkinnedBody {
       if (tAx.length() < 1e-6) tAx = Vector3.Cross(t3.subtract(t2), toward);
       tAx.normalize();
       if (Vector3.Dot(Vector3.Cross(tAx, t3.subtract(t2)), toward) < 0) tAx.scaleInPlace(-1);
+      // pose() turns the opposite way to a quaternion about the same axis (see the spread axis below),
+      // so the axis that brings the tip toward the palm for a quaternion takes it away here: flipped.
+      // (Without this every thumb curl swung the thumb up and out, never across the palm.)
+      tAx.scaleInPlace(-1);
       // the thumb's base also swings out, away from the index, as the hand opens (devW: + toward the thumb side)
       const thumb = [1, 2, 3].map((n) => bend(`thumb_0${n}_${sd}`, n === 1 ? [tAx, spreadW] : [tAx]));
       this.hands.push({ wrist, fingers, thumb, restFan });
@@ -672,9 +676,13 @@ export class SkinnedBody {
       // life: relaxed hands are never quite still (tiny, slow, out-of-step finger drift); none in
       // a fist or a held mudra, where the hand is set
       const life = Math.max(0, 1 - Math.abs(c - 0.3) * 2.2) * 0.045;
+      const fist = Math.max(0, Math.min(1, (c - 1) / 0.3));
       for (let f = 0; f < H.fingers.length; f++) {
         // the index can come straight out of the curl (pointing) or curl in further (mudra)
-        const cf = (f === 0 ? (ix >= 0 ? c * (1 - ix) : c + (1 - c) * -ix * 0.9) : c) * FINGERS[f][1];
+        // (a full fist, curl past 1 as on the run, evens out the cascade: the index curls as far as the
+        // rest, instead of standing up above the fist beside the thumb)
+        const cascade = FINGERS[f][1] + (1 - FINGERS[f][1]) * fist;
+        const cf = (f === 0 ? (ix >= 0 ? c * (1 - ix) : c + (1 - c) * -ix * 0.9) : c) * cascade;
         const drift = life * Math.sin(this.clock * (1.1 + f * 0.23) + f * 1.7 + side * 2.3 + this.seed);
         const segs = H.fingers[f];
         this.pose(segs[0], [(cf + drift) * SEG[0], fanAt(f, sp) - H.restFan[f]]);
