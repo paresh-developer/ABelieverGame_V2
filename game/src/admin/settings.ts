@@ -23,9 +23,9 @@ export interface AdminSettings {
 export const BUILT_IN: AdminSettings = {
   hands: { c: -0.05, fs: -0.98, wt: -0.47, t: 0.3, i: 0, wf: 0.08, wd: -0.45 },
   grip: { c: 0.62, t: 0.55, fs: -0.98, wt: -0.4 },
-  // run: the hand at the front of the swing, a loose fist, thumb on top, palm to the body (behind
+  // run: the hand at the front of the swing, a fist, thumb wrapped over the fingers (behind
   // the body it opens and trails: RUN_LOOSE in PersonModel)
-  run: { c: 1, t: 0.6, fs: -0.98, wf: 0.05, wt: -0.6 },
+  run: { c: 1.15, t: 0.95, fs: -0.98, wf: 0.05, wt: -0.6 },
   skin: { tone: 0, warm: 0 },
   music: 1,
   musicOff: [],

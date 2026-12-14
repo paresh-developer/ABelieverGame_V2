@@ -76,16 +76,22 @@ interface Bend {
 
 /** Per finger segment: how far (rad) it bends at full curl (base, middle, tip). */
 const SEG = [1.15, 1.45, 0.95];
+/** Index .. pinky: how far (rad) each finger's hinge is tilted so it draws in toward the middle
+ *  finger as it curls (none for the middle finger; signed by which side of it the finger lies). */
+const CONVERGE = [0.17, 0, 0.11, 0.2];
+const CONVERGE_SIGN = -1;
 /** Index .. pinky: the little finger curls more than the index (a relaxed hand's natural cascade). */
 const FINGERS: [string, number][] = [["index", 0.85], ["middle", 1.0], ["ring", 1.12], ["pinky", 1.25]];
 /** Index .. pinky: each finger's angle (rad, + toward the thumb) from the middle finger, in the
  *  palm's plane, for spread -1 (together), 0 (relaxed) and 1 (fanned). The fingers are aimed at these
- *  angles from their measured rest angles, so a splayed Blender rest hand doesn't leak through. */
+ *  angles from their measured rest angles, so a splayed Blender rest hand doesn't leak through.
+ *  "Together" angles each finger in a little toward the middle one: these fingers are slimmer than
+ *  the knuckle spacing, so parallel fingers showed a gap between each pair (a splayed look). */
 const FAN: [number, number, number][] = [
-  [0.03, 0.12, 0.38],
+  [-0.06, 0.12, 0.38],
   [0, 0, 0],
-  [-0.03, -0.1, -0.3],
-  [-0.08, -0.24, -0.62],
+  [0.04, -0.1, -0.3],
+  [0.05, -0.24, -0.62],
 ];
 const fanAt = (f: number, s: number) => {
   const [a, b, c] = FAN[f];
@@ -468,10 +474,21 @@ export class SkinnedBody {
       };
       const restFan = FINGERS.map(([f]) => fanOf(f));
       const fingers = FINGERS.map(([f], k) => {
-        // a finger's own rest-curl axis only if it is close to the hand's (within ~18°): the MPFB
-        // index is nearly straight at rest, so its measured axis is 30° off and it curled sideways,
-        // away from the others, leaving a gap that made a fist look like an open claw
-        const a = fingerAxes[k].length() > 0 && Vector3.Dot(fingerAxes[k], flexW) > 0.95 ? fingerAxes[k] : flexW;
+        // each finger's own hinge: square to that finger's direction, flat in the palm. (A shared or
+        // measured axis was a few degrees off square to each splayed rest finger, so curling also swung
+        // it sideways: the index swung out toward the thumb, the tip gap to the middle doubling to 5 cm,
+        // while the middle, ring and little fingers swung in on top of each other: a claw with merged
+        // fingers. Measured on Arjun at curl 0 / 0.5 / 1 / 1.3.)
+        const dk = inPalm(P(`${f}_02_${sd}`).subtract(P(`${f}_01_${sd}`)));
+        let a = Vector3.Cross(fanN, dk).normalize();
+        if (Vector3.Dot(a, flexW) < 0) a.scaleInPlace(-1);
+        // then tilted a little (CONVERGE) so a curling finger also draws in toward the middle one, as
+        // real fingers do: these fingers are thinner than the knuckle spacing, so a fist of parallel
+        // fingers showed a dark gap between each pair
+        if (CONVERGE[k] !== 0) {
+          const sign = Vector3.Dot(dk.subtract(midDir), thumbWay) >= 0 ? 1 : -1; // + = finger on the thumb side
+          a = a.applyRotationQuaternion(Quaternion.RotationAxis(fanN, CONVERGE[k] * sign * CONVERGE_SIGN)).normalize();
+        }
         // the knuckle also swings sideways in the palm's plane (spread); the other joints only bend
         return [1, 2, 3].map((n) => bend(`${f}_0${n}_${sd}`, n === 1 ? [a, spreadW] : [a]));
       });
@@ -672,7 +689,7 @@ export class SkinnedBody {
       // spread closes as the hand curls (a fist has its fingers together)
       // (the MPFB rest hand is already splayed: below 0 closes the fingers in from it)
       const cc = Math.max(0, Math.min(1, c));
-      const sp = Math.max(-1, Math.min(1, (L ? h.fsL : h.fsR) ?? -0.45)) * (1 - cc) - 0.6 * cc;
+      const sp = Math.max(-1, Math.min(1, (L ? h.fsL : h.fsR) ?? -0.45)) * (1 - cc) - cc;
       // life: relaxed hands are never quite still (tiny, slow, out-of-step finger drift); none in
       // a fist or a held mudra, where the hand is set
       const life = Math.max(0, 1 - Math.abs(c - 0.3) * 2.2) * 0.045;
@@ -685,7 +702,12 @@ export class SkinnedBody {
         const cf = (f === 0 ? (ix >= 0 ? c * (1 - ix) : c + (1 - c) * -ix * 0.9) : c) * cascade;
         const drift = life * Math.sin(this.clock * (1.1 + f * 0.23) + f * 1.7 + side * 2.3 + this.seed);
         const segs = H.fingers[f];
-        this.pose(segs[0], [(cf + drift) * SEG[0], fanAt(f, sp) - H.restFan[f]]);
+        // the big knuckle takes more of the bend as the hand closes (past curl 0.5), so a fist folds at
+        // the knuckles instead of hooking at the middle joints round a hole (a claw). The MPFB fingers
+        // rest bent ~20° back at the knuckle, so without this a full curl left the knuckles only ~45°
+        // past straight while the middle joints bent 60-90° (measured on Arjun).
+        const kn = (cf + drift) * SEG[0] + Math.max(0, cf - 0.5) * 1.0;
+        this.pose(segs[0], [Math.min(1.95, kn), fanAt(f, sp) - H.restFan[f]]);
         for (let k = 1; k < 3; k++) this.pose(segs[k], [(cf + drift) * SEG[k]]);
       }
       this.pose(H.thumb[0], [t * 0.35, Math.max(0, sp) * 0.45 * (1 - 0.6 * Math.max(0, t))]);
