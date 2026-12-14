@@ -12,7 +12,8 @@ import {
   Vector3,
   VertexData,
 } from "@babylonjs/core";
-import { addStatic, rng } from "../core/helpers";
+import { addStatic } from "../core/helpers";
+import { HILL, HILL_GAP, TRAIL_HALF, hillsY, nearTrail, smooth, terrainY, vnoise } from "./Terrain";
 import { Wind } from "./Wind";
 
 /**
@@ -45,47 +46,6 @@ export function sandY(x: number, z: number) {
   const d = x - s;
   return Math.max(-14, SEA_Y - 0.05 * d - 0.0004 * d * d);
 }
-
-// ------------------------------------------------------------------ noise (for the hills)
-
-function hash(x: number, y: number) {
-  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return s - Math.floor(s);
-}
-function vnoise(x: number, y: number) {
-  const ix = Math.floor(x);
-  const iy = Math.floor(y);
-  const fx = x - ix;
-  const fy = y - iy;
-  const ux = fx * fx * (3 - 2 * fx);
-  const uy = fy * fy * (3 - 2 * fy);
-  const a = hash(ix, iy);
-  const b = hash(ix + 1, iy);
-  const c = hash(ix, iy + 1);
-  const d = hash(ix + 1, iy + 1);
-  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
-}
-/** Ridged multifractal: sharp crests, worn valleys. */
-function ridged(x: number, y: number) {
-  let v = 0;
-  let amp = 0.55;
-  let w = 1;
-  for (let i = 0; i < 6; i++) {
-    let n = 1 - Math.abs(vnoise(x, y) * 2 - 1);
-    n = n * n * w;
-    w = Math.min(1, n * 1.8);
-    v += n * amp;
-    x = x * 2.03 + 17.3;
-    y = y * 2.03 + 5.1;
-    amp *= 0.5;
-  }
-  return v;
-}
-
-const smooth = (a: number, b: number, x: number) => {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 // ------------------------------------------------------------------ shaders
 
@@ -282,6 +242,7 @@ export class Landscape {
 
   constructor(private scene: Scene, low: boolean) {
     this.hillMat = this.hills(low);
+    this.tekri(low, this.hillMat);
     this.beach(low);
     this.seaMat = this.sea(low);
     if (!low) this.spray = this.makeSpray();
@@ -290,9 +251,8 @@ export class Landscape {
   /** The ring of hills: everywhere but the sea side, rising from the town's edge to high ridges. */
   private hills(low: boolean) {
     const scene = this.scene;
-    const R = rng(311);
     // open to the sea: the hills end in headlands either side of the bay
-    const gap = 0.62;
+    const gap = HILL_GAP;
     const NA = low ? 120 : 190;
     const radii: number[] = [];
     for (let r = 105; r < 700; ) {
@@ -302,23 +262,18 @@ export class Landscape {
     const pos: number[] = [];
     const col: number[] = [];
     const idx: number[] = [];
-    const seed = R() * 100;
     for (let i = 0; i <= NA; i++) {
       const a = gap + (i / NA) * (Math.PI * 2 - 2 * gap); // angle from +x (east)
       const ca = Math.cos(a);
       const sa = Math.sin(a);
-      // how far round from the sea: 0 at the headlands, 1 on the far side
-      const away = smooth(gap, gap + 0.7, a) * smooth(gap, gap + 0.7, Math.PI * 2 - a);
       for (const r of radii) {
         const x = ca * r;
         const z = sa * r;
-        // the valley floor near town stays just below the ground; the hills rise behind it
-        const env = smooth(135, 300, r) * (0.55 + 0.45 * smooth(250, 600, r));
-        const n = ridged(x * 0.0072 + seed, z * 0.0072 - seed);
-        const big = 0.35 + 0.65 * vnoise(x * 0.0022 + 3, z * 0.0022 - 7);
-        let y = -0.35 + env * (n * 190 * big + 8) * (0.3 + 0.7 * away);
-        // at the headlands, drop below the sea so the hill mesh ends underwater
-        if (away < 0.08 && r > 120) y = Math.min(y, -3 + away * 40);
+        let y = hillsY(x, z);
+        // Ratna Tekri: its own finer, walkable mesh (see tekri) lies over this one, which keeps
+        // well below it there and blends back to the ridges round its foot
+        const dp = Math.hypot(x - HILL.x, z - HILL.z);
+        if (dp < HILL.r + 16) y = terrainY(x, z) - 6 * (1 - smooth(HILL.wall - 2, HILL.wall + 10, dp));
         pos.push(x, y, z);
         // colour: dry scrub on the lower slopes, ochre rock, pale bare rock on the crests
         const hN = y / 180;
@@ -363,6 +318,62 @@ export class Landscape {
     m.freezeWorldMatrix();
     m.doNotSyncBoundingInfo = true;
     return sh;
+  }
+
+  /**
+   * Ratna Tekri, the picnic hill: a fine square of ground over it (2 m apart; phones 2.8 m) you can
+   * walk on, with the footpath trodden bare as it winds up and paving on the terrace at the top.
+   * Same shader as the hills, so the two meet without a seam; its rim sinks under them, and at its
+   * foot, where it is level with the town, it tucks just under the town's ground.
+   */
+  private tekri(low: boolean, hillMat: ShaderMaterial) {
+    const step = low ? 2.8 : 2;
+    const half = HILL.wall + 10;
+    const n = Math.ceil((2 * half) / step) + 1;
+    const pos: number[] = [];
+    const col: number[] = [];
+    const idx: number[] = [];
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const x = HILL.x - half + i * step;
+        const z = HILL.z - half + j * step;
+        const dp = Math.hypot(x - HILL.x, z - HILL.z);
+        let y = terrainY(x, z);
+        y -= 4 * smooth(HILL.wall + 2, HILL.wall + 9, dp);
+        // the town's flat ground runs to x -130 (and |z| 130): stay under it where they meet
+        if (x > -131 && Math.abs(z) < 131 && y < 0.08) y = -0.08;
+        pos.push(x, y, z);
+        // dry grass and green scrub, the path trodden to bare red earth, paving on the top terrace
+        const g = vnoise(x * 0.09, z * 0.09);
+        const v = 0.9 + vnoise(x * 0.5, z * 0.5) * 0.18;
+        let c = [0.34 + g * 0.26, 0.44 + g * 0.1, 0.21 + g * 0.12];
+        const t = dp < HILL.r + 6 ? nearTrail(x, z) : { d: 99 };
+        const path = 1 - smooth(TRAIL_HALF - 0.4, TRAIL_HALF + 0.5, t.d);
+        const earth = [0.58, 0.43, 0.3];
+        c = c.map((q, k) => q + (earth[k] - q) * path);
+        const top = 1 - smooth(HILL.top - 1, HILL.top + 0.2, dp);
+        const paving = [0.74, 0.68, 0.57];
+        c = c.map((q, k) => q + (paving[k] - q) * top);
+        col.push(c[0] * v, c[1] * v, c[2] * v, 1);
+      }
+    for (let j = 0; j < n - 1; j++)
+      for (let i = 0; i < n - 1; i++) {
+        const a = j * n + i;
+        idx.push(a, a + 1, a + n, a + 1, a + n + 1, a + n); // same winding as the beach: normals up
+      }
+    const m = new Mesh("tekri", this.scene);
+    const vd = new VertexData();
+    vd.positions = pos;
+    vd.indices = idx;
+    vd.colors = col;
+    const nrm: number[] = [];
+    VertexData.ComputeNormals(pos, idx, nrm);
+    vd.normals = nrm;
+    vd.applyToMesh(m);
+    m.material = hillMat;
+    m.isPickable = false;
+    m.freezeWorldMatrix();
+    addStatic(m, PhysicsShapeType.MESH);
   }
 
   /** The beach: walkable sand from the town's edge down under the sea, wet and darker near the water. */

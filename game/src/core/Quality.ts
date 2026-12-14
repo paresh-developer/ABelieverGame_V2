@@ -37,6 +37,15 @@ export function saveChoice(c: QualityChoice) {
 }
 
 /**
+ * The level the world is built for at load (how many people, towers, trees). Switching graphics
+ * in the menu changes shadows and post-processing at once; the crowd follows on the next load.
+ */
+export function buildLevel(engine: Engine): QualityLevel {
+  const c = savedChoice();
+  return c === "auto" ? detectQuality(engine) : c;
+}
+
+/**
  * The look of the game at three costs.
  * - low (phones): render at most ~720 lines, small shadow map with only people and vehicles,
  *   no post-processing passes; tone mapping, contrast and vignette still run inside the materials.

@@ -55,7 +55,57 @@ export const POI = {
   chabutro: new Vector3(-8, 0, -33),
 };
 
-export const inRect = (p: Vector3, r: { x0: number; x1: number; z0: number; z1: number }, pad = 0) =>
+/**
+ * The S.T. bus stand on the south side, east of the bazaar: a long shelter on the footpath with
+ * benches and the route board, the depot yard and office behind it (no shops built on x0..x1).
+ * The S.T. bus pulls up at the kerb with its middle at `stopX` (outer lane, heading west).
+ */
+export const BUS_STAND = { x0: 18, x1: 46, z0: -(OUTER + WALK_W), z1: -76, stopX: 31, shelterX0: 21.5, shelterX1: 40.5 };
+
+/** Shared between the traffic and the crowd: is the S.T. bus standing at the stand, and where is its door. */
+export const BUS = { dwelling: false, door: new Vector3(26.9, 0.1, -(OUTER + 0.4)), arrivals: 0 };
+
+export type TowerKind = "flats" | "office" | "mall";
+/**
+ * The new town round the old one: apartment blocks of 5-12 storeys, an office tower and a mall,
+ * in a second row behind the shops on the north, east and south (the west stays low, so the view
+ * from Ratna Tekri runs over it). face: which way the front looks (towards town).
+ * `low`: also built on phones.
+ */
+export const TOWERS: { x: number; z: number; w: number; d: number; floors: number; face: "n" | "s" | "e" | "w"; kind: TowerKind; low?: boolean }[] = [
+  // (the rows of shops fill |x| or |z| 58-76 out to 92 along each side, so the towers stand
+  // behind them, in the corners beyond them, and clear of the bazaar and the lane to the beach)
+  // north, facing south over the shops
+  { x: -86, z: 87, w: 12, d: 12, floors: 7, face: "s", kind: "flats" },
+  { x: -47, z: 88, w: 12, d: 12, floors: 12, face: "s", kind: "flats", low: true },
+  { x: -21, z: 87, w: 24, d: 16, floors: 4, face: "s", kind: "mall", low: true },
+  { x: 8, z: 88, w: 14, d: 12, floors: 8, face: "s", kind: "flats" },
+  { x: 30, z: 89, w: 12, d: 12, floors: 11, face: "s", kind: "flats", low: true },
+  { x: 48, z: 87, w: 16, d: 14, floors: 10, face: "s", kind: "office", low: true },
+  { x: 86, z: 86, w: 12, d: 12, floors: 9, face: "s", kind: "flats" },
+  // east, facing west
+  { x: 88, z: 40, w: 12, d: 12, floors: 9, face: "w", kind: "flats" },
+  { x: 88, z: 22, w: 12, d: 12, floors: 6, face: "w", kind: "flats", low: true },
+  { x: 88, z: -22, w: 14, d: 12, floors: 10, face: "w", kind: "flats" },
+  { x: 88, z: -44, w: 12, d: 12, floors: 8, face: "w", kind: "flats", low: true },
+  { x: 86, z: -86, w: 12, d: 12, floors: 12, face: "w", kind: "flats" },
+  // south, facing north
+  { x: -86, z: -86, w: 12, d: 12, floors: 7, face: "n", kind: "flats" },
+  { x: -50, z: -88, w: 12, d: 12, floors: 11, face: "n", kind: "flats", low: true },
+  { x: -36, z: -87, w: 10, d: 12, floors: 5, face: "n", kind: "flats" },
+  { x: 40, z: -88, w: 12, d: 12, floors: 9, face: "n", kind: "flats", low: true },
+];
+
+/** Inside a tower's footprint (with a margin)? */
+export const inTower = (x: number, z: number, pad = 2) =>
+  TOWERS.some((t) => {
+    const ns = t.face === "n" || t.face === "s";
+    const hw = (ns ? t.w : t.d) / 2 + pad;
+    const hd = (ns ? t.d : t.w) / 2 + pad;
+    return Math.abs(x - t.x) < hw && Math.abs(z - t.z) < hd;
+  });
+
+export const inRect =(p: Vector3, r: { x0: number; x1: number; z0: number; z1: number }, pad = 0) =>
   p.x >= r.x0 - pad && p.x <= r.x1 + pad && p.z >= r.z0 - pad && p.z <= r.z1 + pad;
 
 /** Rounded-rectangle loop (for traffic lanes and sidewalk paths), clockwise seen from above. */

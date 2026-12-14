@@ -139,8 +139,9 @@ export class Game implements GameCtx {
     setCharacterTextures(lowGfx);
     this.district = buildDistrict(scene, lowGfx);
     this.street = new StreetLife(scene, lowGfx);
-    // the sabzi-wala's laari goes door to door down the homes' lane
-    this.laari = new Laari(scene, lowGfx, { x: 26.4, z0: -42, z1: 38, doors: [-36, -19, -2, 15, 32] });
+    // the sabzi-wala's laari goes door to door down the homes' lane, on the paving in front of the
+    // doors (between the garden's edge at x 26.8 and the house fronts at 29), never on the lawns
+    this.laari = new Laari(scene, lowGfx, { x: 27.95, z0: -42, z1: 38, doors: [-36, -19, -2, 15, 32] });
     // his calls carry down the lane: loud beside the cart, fainter further off, unheard past 20 m
     this.laari.call = (text, at) => {
       const d = dist2D(at, this.focus());
@@ -584,14 +585,14 @@ export class Game implements GameCtx {
             near = b;
           }
         }
-        return near ? new Vector3(near.x, 0, near.z) : far;
+        return near ? new Vector3(near.x, near.y, near.z) : far;
       },
       radius: 1.5,
       label: () => (near ? "[E] Sit on the bench" : null),
       act: () => {
         const b = near;
         if (!b) return;
-        this.player.sitAt(b.x, b.z, b.rotY + Math.PI);
+        this.player.sitAt(b.x, b.z, b.rotY + Math.PI, b.y);
         this.hud.toast(tr(SIT_LINES[Math.floor(Math.random() * SIT_LINES.length)]) + "\n" + tr("(move to stand up)"), true);
       },
     });

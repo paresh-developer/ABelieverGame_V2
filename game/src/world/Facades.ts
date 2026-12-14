@@ -39,6 +39,12 @@ class Builder {
     this.i.push(base, base + 2, base + 1, base, base + 3, base + 2);
   }
 
+  /** A quad whose winding is chosen to face `n` (local space), whatever order its corners come in. */
+  quadAuto(a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, col: Color3) {
+    if (Vector3.Dot(Vector3.Cross(b.subtract(a), c.subtract(a)), n) < 0) this.quad(a, d, c, b, n, col);
+    else this.quad(a, b, c, d, n, col);
+  }
+
   /** Axis-aligned (in local space) box by centre and size; `skip` drops faces (e.g. "b" for a wall-mounted back). */
   box(cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, col: Color3, skip = "", tilt?: Matrix) {
     const hx = sx / 2;
@@ -297,6 +303,184 @@ export class Facades {
     if (R() < 0.6) {
       const cl = CLOTHES[Math.floor(R() * CLOTHES.length)];
       b.box(x + (R() - 0.5) * (w - 1.2), ry + 0.55, zf + dep + 0.01, 0.9 + R() * 0.6, 0.85, 0.02, cl);
+    }
+  }
+
+  /**
+   * A tall block of the new town, all four sides drawn (seen from everywhere):
+   * - flats: stilt parking under 5-12 floors of homes, balconies in stacks with washing on the
+   *   rails, AC units, a lift room and black water tanks on the roof;
+   * - office: bands of blue glass and grey spandrels with vertical fins;
+   * - mall: tall floors, a glass atrium over the entrance, coloured cladding bands, a canopy.
+   * Windows are lighter than the shop rows' (no frames or grills) and the far sides of the
+   * flats carry fewer: they are 25-40 m away and many of them. Lit windows glow at night.
+   */
+  tower(s: { x: number; z: number; w: number; d: number; floors: number; face: Vector3; colour: string; kind: "flats" | "office" | "mall"; group: string }) {
+    const R = this.R;
+    const b = this.g(s.group);
+    const yaw = Math.atan2(s.face.x, s.face.z);
+    const fh = s.kind === "mall" ? 4.5 : s.kind === "office" ? 3.6 : 3;
+    const H = s.floors * fh;
+    const hw = s.w / 2;
+    const hd = s.d / 2;
+    const at = (turn: number) => {
+      b.m = Matrix.RotationY(yaw + turn).multiply(Matrix.Translation(s.x, 0, s.z));
+      this.lit.m = b.m;
+    };
+    // the four faces: [turn, width across, distance out]
+    const faces: [number, number, number][] = [
+      [0, s.w, hd],
+      [Math.PI, s.w, hd],
+      [Math.PI / 2, s.d, hw],
+      [-Math.PI / 2, s.d, hw],
+    ];
+    const wall = C(s.colour).scale(0.95 + R() * 0.06);
+    const trim = Color3.Lerp(TRIM, wall, 0.2);
+
+    if (s.kind === "office") {
+      const glass = C("#2f4f6b").scale(0.9 + R() * 0.15);
+      const spandrel = C("#b9bec4");
+      at(0);
+      for (let f = 0; f < s.floors; f++) {
+        const y = f * fh;
+        b.box(0, y + 0.45, 0, s.w, 0.9, s.d, spandrel, "td");
+        b.box(0, y + 0.9 + (fh - 0.9) / 2, 0, s.w - 0.06, fh - 0.9, s.d - 0.06, glass, "td");
+        // lights on in some of the offices, late
+        for (const [turn, width, out] of faces) {
+          at(turn);
+          const n = Math.floor(width / 3);
+          for (let k = 0; k < n; k++) if (R() < 0.3) this.lit.panel(-width / 2 + (width / n) * (k + 0.5), y + 0.9 + (fh - 0.9) / 2, out + 0.02, width / n - 0.4, fh - 1.3, Color3.White());
+        }
+        at(0);
+      }
+      // vertical fins on the front and back, a crown and the plant room on top
+      for (const turn of [0, Math.PI]) {
+        at(turn);
+        for (let x = -hw + 1; x <= hw - 1 + 1e-3; x += 2) b.box(x, H / 2, hd + 0.2, 0.14, H, 0.4, spandrel, "b");
+      }
+      at(0);
+      b.box(0, H + 0.6, 0, s.w + 0.3, 1.2, s.d + 0.3, spandrel, "d");
+      b.box(-hw * 0.3, H + 2.4, -hd * 0.2, s.w * 0.4, 2.4, s.d * 0.4, C("#8d9396"), "d");
+      b.box(0, 1.6, hd + 1.6, 6, 0.2, 3.2, trim); // porch over the door
+      b.panel(0, 1.35, hd + 0.01, 3, 2.7, C("#1d2833"));
+      return;
+    }
+
+    // body: four graded walls and the roof
+    for (const [turn, width, out] of faces) {
+      at(turn);
+      b.wall(-width / 2, width / 2, out, H, wall);
+    }
+    at(0);
+    b.box(0, H - 0.01, 0, s.w, 0.02, s.d, C("#9c958a"), "fblrd");
+    // floor bands all round, and the parapet
+    for (let f = 1; f < s.floors; f++) b.box(0, f * fh, 0, s.w + 0.18, 0.16, s.d + 0.18, trim, "");
+    b.box(0, H + 0.5, hd - 0.08, s.w, 1.0, 0.16, trim);
+    b.box(0, H + 0.5, -hd + 0.08, s.w, 1.0, 0.16, trim);
+    b.box(hw - 0.08, H + 0.5, 0, 0.16, 1.0, s.d - 0.32, trim);
+    b.box(-hw + 0.08, H + 0.5, 0, 0.16, 1.0, s.d - 0.32, trim);
+
+    if (s.kind === "mall") {
+      // glass atrium over the entrance, cladding bands, shop windows lit along the ground floor
+      at(0);
+      const glass = C("#3d6378");
+      const aw = s.w * 0.4;
+      b.box(0, H / 2 + 0.6, hd + 0.3, aw, H - 1.2, 0.6, glass, "b");
+      for (let x = -aw / 2 + 1.5; x < aw / 2 - 0.5; x += 1.5) b.box(x, H / 2 + 0.6, hd + 0.62, 0.08, H - 1.2, 0.06, C("#d0d3d4"), "b");
+      const band = C(["#c0392b", "#d35400", "#1f618d"][Math.floor(R() * 3)]);
+      for (let f = 1; f < s.floors; f++) {
+        for (const side of [-1, 1]) b.box(side * (aw / 2 + (hw - aw / 2) / 2), f * fh + 0.6, hd + 0.06, hw - aw / 2 - 0.2, 0.9, 0.12, band, "b");
+      }
+      for (const side of [-1, 1]) {
+        const cx = side * (aw / 2 + (hw - aw / 2) / 2);
+        b.panel(cx, 1.6, hd + 0.02, hw - aw / 2 - 1, 2.6, C("#2b3440"));
+        this.lit.panel(cx, 1.6, hd + 0.03, hw - aw / 2 - 1.2, 2.4, Color3.White());
+      }
+      b.box(0, 3.6, hd + 2.2, aw + 2, 0.3, 4.4, trim); // canopy over the doors
+      for (const side of [-1, 1]) b.box(side * (aw / 2 + 0.8), 1.8, hd + 4.1, 0.25, 3.6, 0.25, C("#8d9396"));
+      // windows high up on the side walls, a lift room and plant on the roof
+      for (const [turn, width, out] of faces.slice(2)) {
+        at(turn);
+        for (let f = 1; f < s.floors; f++) for (let x = -width / 2 + 3; x < width / 2 - 2; x += 4) b.panel(x, f * fh + 2.2, out + 0.02, 2.4, 1.4, GLASS);
+      }
+      at(0);
+      b.box(-hw * 0.4, H + 1.5, 0, 4, 3, 4, wall.scale(0.95), "d");
+      for (let k = 0; k < 3; k++) b.box(hw * 0.2 + k * 2.2, H + 0.6, -hd * 0.4, 1.6, 1.2, 1.2, AC);
+      return;
+    }
+
+    // ---- flats
+    // stilt parking: the ground floor is open, dark, on pillars
+    for (const [turn, width, out] of faces) {
+      at(turn);
+      b.panel(0, 1.3, out + 0.01, width - 0.6, 2.6, C("#3a3633"));
+      for (let x = -width / 2 + 0.3; x <= width / 2 - 0.3 + 1e-3; x += Math.max(2.5, (width - 0.6) / Math.round((width - 0.6) / 3.5))) b.box(x, 1.3, out + 0.12, 0.45, 2.6, 0.25, wall.scale(0.85), "b");
+    }
+    const detail = !this.low;
+    for (const [fi, [turn, width, out]] of faces.entries()) {
+      at(turn);
+      const front = fi < 2; // front and back: homes; the sides: the stair and bathroom windows
+      const n = front ? Math.max(2, Math.floor((width - 1) / 2.4)) : Math.max(1, Math.floor((width - 1) / 3.2));
+      // balconies stack up in columns on the front (two) and the back (one)
+      const bcols = fi === 0 ? [1, n - 2] : fi === 1 ? [Math.floor(n / 2)] : [];
+      for (let f = 1; f < s.floors; f++) {
+        const y0 = f * fh;
+        for (let k = 0; k < n; k++) {
+          const x = -width / 2 + (width / n) * (k + 0.5);
+          if (bcols.includes(k)) {
+            this.flatBalcony(b, x, y0, out, Math.min(2.6, width / n + 0.5), wall, trim, detail);
+            continue;
+          }
+          if (!front && !detail && k % 2) continue;
+          const cy = y0 + 1.6;
+          b.panel(x, cy, out + 0.02, 1.1, 1.25, GLASS.scale(0.9 + R() * 0.25));
+          b.box(x, cy + 0.82, out + 0.22, 1.5, 0.07, 0.44, trim, "b"); // chajja
+          if (R() < 0.25) this.lit.panel(x, cy, out + 0.03, 1.0, 1.15, Color3.White());
+          if (R() < (front ? 0.12 : 0.25)) {
+            b.box(x + (R() - 0.5) * 0.3, cy - 1.05, out + 0.18, 0.8, 0.55, 0.32, AC, "b");
+            b.panel(x, cy - 1.05, out + 0.35, 0.42, 0.42, C("#6d6d6a"));
+          }
+        }
+      }
+    }
+    // roof: the lift and stair room, black water tanks on a frame, a dish
+    at(0);
+    b.box(hw * 0.25, H + 1.6, -hd * 0.25, 3.2, 3.2, 3.6, wall.scale(0.96), "d");
+    b.box(hw * 0.25, H + 3.25, -hd * 0.25, 3.5, 0.1, 3.9, trim);
+    const tanks = 2 + Math.floor(R() * 3);
+    b.box(-hw * 0.4, H + 0.6, hd * 0.2, tanks * 1.6 + 0.2, 0.12, 1.8, GRILL); // the frame they sit on
+    for (const lx of [-hw * 0.4 - tanks * 0.8 + 0.2, -hw * 0.4 + tanks * 0.8 - 0.2]) b.box(lx, H + 0.3, hd * 0.2, 0.1, 0.6, 1.6, GRILL);
+    for (let k = 0; k < tanks; k++) this.prism(b, -hw * 0.4 - (tanks - 1) * 0.8 + k * 1.6, H + 0.66, hd * 0.2, 0.68, 1.45, C("#1b1c1d"));
+    if (R() < 0.6) {
+      b.box(hw * 0.6, H + 0.5, hd * 0.5, 0.06, 1.0, 0.06, PIPE);
+      b.box(hw * 0.6, H + 1.1, hd * 0.5, 0.75, 0.75, 0.05, C("#d0d3d4"), "", Matrix.RotationX(-0.9).multiply(Matrix.RotationY(R() * 6.28)));
+    }
+  }
+
+  /** A flat's balcony: slab, a solid parapet with a rail on top, the door behind, washing on the rail. */
+  private flatBalcony(b: Builder, x: number, y0: number, out: number, w: number, wall: Color3, trim: Color3, detail: boolean) {
+    const R = this.R;
+    const dep = 1.1;
+    b.panel(x, y0 + 1.2, out + 0.02, w - 0.8, 2.3, C("#4a3f37")); // the door and window behind
+    b.box(x, y0 + 0.07, out + dep / 2, w, 0.14, dep, trim, "b");
+    b.box(x, y0 + 0.55, out + dep - 0.05, w, 0.8, 0.1, wall.scale(0.92), "b");
+    for (const side of [-1, 1]) b.box(x + (side * w) / 2 - side * 0.05, y0 + 0.55, out + dep / 2, 0.1, 0.8, dep, wall.scale(0.92));
+    if (detail) b.box(x, y0 + 1.0, out + dep - 0.05, w, 0.05, 0.06, GRILL, "b");
+    if (R() < 0.45) {
+      const cl = CLOTHES[Math.floor(R() * CLOTHES.length)];
+      b.box(x + (R() - 0.5) * (w - 1), y0 + 0.65, out + dep + 0.02, 0.7 + R() * 0.5, 0.75, 0.02, cl);
+    }
+    if (R() < 0.3) b.box(x + (R() < 0.5 ? -1 : 1) * (w / 2 - 0.35), y0 + 0.42, out + dep - 0.3, 0.35, 0.5, 0.3, C("#b5651d")); // a potted plant
+  }
+
+  /** An upright many-sided prism (water tank) standing on (cx, y, cz). */
+  private prism(b: Builder, cx: number, y: number, cz: number, r: number, h: number, col: Color3, sides = 8) {
+    const P = (k: number, yy: number) => v3(cx + Math.cos((k / sides) * Math.PI * 2) * r, yy, cz + Math.sin((k / sides) * Math.PI * 2) * r);
+    for (let k = 0; k < sides; k++) {
+      const a = (k + 0.5) / sides;
+      const n = v3(Math.cos(a * Math.PI * 2), 0, Math.sin(a * Math.PI * 2));
+      b.quadAuto(P(k, y), P(k + 1, y), P(k + 1, y + h), P(k, y + h), n, col);
+      b.quadAuto(v3(cx, y + h, cz), P(k, y + h), P(k + 1, y + h), P(k + 1, y + h), v3(0, 1, 0), col.scale(1.1));
     }
   }
 

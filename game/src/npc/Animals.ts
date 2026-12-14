@@ -1,5 +1,6 @@
 import { Color3, Matrix, Mesh, MeshBuilder, PhysicsBody, PhysicsMotionType, PhysicsRaycastResult, PhysicsShapeBox, Quaternion, Ray, Scene, StandardMaterial, TransformNode, Vector3, type PhysicsEngineV2 } from "@babylonjs/core";
 import type { AudioSynth } from "../audio/AudioSynth";
+import { Atmosphere } from "../core/Atmosphere";
 import { GROUP, angleDiff, dist2D, mat } from "../core/helpers";
 import { skinMerge } from "../core/rigidMerge";
 import { INNER, OUTER } from "../world/layout";
@@ -312,6 +313,8 @@ interface Bird {
   peck: number;
   /** Called to the grain at the chabutro (until it is eaten). */
   fed?: boolean;
+  /** Walking back to its own spot after dusk (it won't fly). */
+  walkHome?: boolean;
   /** Where the floor height was last measured, and that height. */
   gx?: number;
   gz?: number;
@@ -469,6 +472,14 @@ export class Birds {
     this.grain.thinInstanceCount = 0; // grows as the handful lands (update)
     for (const b of this.birds) {
       if (b.kind !== "pigeon" || dist2D(this.flocks[b.flock].c, at) > 35) continue;
+      if (this.roosting) {
+        // after dusk nobody flies in: only the pigeons already close by waddle over to the grain
+        if (b.state === "ground" && dist2D(b.p, at) < 7) {
+          b.fed = true;
+          b.target = this.grainSpot();
+        }
+        continue;
+      }
       b.fed = true;
       if (b.state === "ground" && dist2D(b.p, at) < 7) {
         b.state = "land"; // a short flutter-hop over to the grain
@@ -490,7 +501,11 @@ export class Birds {
       if (!b.fed) return;
       b.fed = false;
       // full, they clap up and go home: a few turns over the square, then down at their own spot
-      if (b.state === "ground" || b.state === "land") {
+      // (after dusk they walk back instead)
+      if (this.roosting) {
+        b.target = this.groundSpot(b.flock);
+        b.walkHome = true;
+      } else if (b.state === "ground" || b.state === "land") {
         b.state = "fly";
         b.t = 3 + (i % 3);
         b.v.set(0, 3, 0);
@@ -549,6 +564,14 @@ export class Birds {
     let any = false;
     for (const b of this.birds) {
       if (b.kind !== "pigeon" || b.state !== "ground") continue;
+      if (dist2D(b.p, p) < radius && this.roosting) {
+        // after dusk they don't take off: a few quick steps out of the way
+        const dx = b.p.x - p.x;
+        const dz = b.p.z - p.z;
+        const d = Math.hypot(dx, dz) || 1;
+        b.target = new Vector3(b.p.x + (dx / d) * 0.9, b.p.y, b.p.z + (dz / d) * 0.9);
+        continue;
+      }
       if (dist2D(b.p, p) < radius) {
         // the whole flock goes up together
         for (const o of this.birds) {
@@ -564,7 +587,22 @@ export class Birds {
     if (any) this.audio.flutter(0.14 / (1 + (dist2D(p, ear) / 8) ** 2));
   }
 
+  /** After dusk the birds keep to the ground and the perches: none of them flies. */
+  private get roosting() {
+    return Atmosphere.dark > 0.3;
+  }
+
   update(dt: number, ear: Vector3, scarers: { p: Vector3; r: number }[]) {
+    const roost = this.roosting;
+    if (roost) {
+      // dusk: anyone still in the air comes straight down to their own spot (or the grain)
+      for (const b of this.birds) {
+        if (b.kind === "pigeon" && b.state === "fly") {
+          b.state = "land";
+          b.target = b.fed && this.feedAt ? this.grainSpot() : this.groundSpot(b.flock);
+        }
+      }
+    }
     for (const s of scarers) this.scare(s.p, s.r, ear);
 
     // sounds: pigeons coo when you're close; crows caw now and then
@@ -575,7 +613,7 @@ export class Birds {
       if (near) this.audio.coo(0.05 / (1 + (Vector3.Distance(near.p, ear) / 5) ** 2));
     }
     this.cawT -= dt;
-    if (this.cawT <= 0) {
+    if (this.cawT <= 0 && !roost) {
       this.cawT = 4 + Math.random() * 9;
       const crows = this.birds.filter((b) => b.kind === "crow");
       const c = crows[Math.floor(Math.random() * crows.length)];
@@ -600,10 +638,13 @@ export class Birds {
         // peck, hop a little, turn (at the grain: peck much more, and keep to the grain)
         const eating = b.fed && this.feedAt;
         b.peck = Math.max(0, b.peck - dt);
-        if (Math.random() < dt * (eating ? 2.6 : 0.9)) b.peck = 0.35;
-        if (Math.random() < dt * (eating ? 0.6 : 0.25)) b.target = eating ? this.grainSpot() : this.groundSpot(b.flock);
+        // after dusk they settle: hardly a peck, and no wandering off
+        const calm = roost && !eating ? 0.15 : 1;
+        if (Math.random() < dt * (eating ? 2.6 : 0.9) * calm) b.peck = 0.35;
+        if (Math.random() < dt * (eating ? 0.6 : 0.25) * calm && !b.walkHome) b.target = eating ? this.grainSpot() : this.groundSpot(b.flock);
         const d = dist2D(b.p, b.target);
-        if (d > 0.05 && d < (eating ? 2.5 : 1.5)) {
+        if (b.walkHome && d < 0.1) b.walkHome = false;
+        if (d > 0.05 && d < (eating ? (roost ? 8 : 2.5) : b.walkHome ? 40 : 1.5)) {
           const want = Math.atan2(b.target.x - b.p.x, b.target.z - b.p.z);
           b.yaw += angleDiff(b.yaw, want) * Math.min(1, dt * 6);
           const step = Math.min(d, 0.35 * dt);
@@ -657,6 +698,10 @@ export class Birds {
         b.pitch = b.peck > 0 ? -0.3 + Math.sin(b.peck * 20) * 0.2 : 0;
         b.flap = -1.35;
         b.roll = 0;
+      } else if (roost) {
+        // kites roost in the trees beyond the town after dusk: out of the sky
+        b.p.set(b.target.x, -50, b.target.z);
+        b.flap = 0;
       } else {
         // kites: slow circles on the thermals, wings out, banked into the turn
         const R = 18 + (i % 3) * 6;

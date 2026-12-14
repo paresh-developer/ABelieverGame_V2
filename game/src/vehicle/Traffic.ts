@@ -1,8 +1,8 @@
 import { Mesh, MeshBuilder, PhysicsBody, PhysicsMotionType, PhysicsShapeBox, Quaternion, Scene, Vector3 } from "@babylonjs/core";
 import { GROUP, angleDiff, dist2D } from "../core/helpers";
 import { Driver } from "./Driver";
-import { LoopSampler, RING, loopPath } from "../world/layout";
-import { autoRickshaw, car, schoolBus, type CarBody, type VehicleModel } from "./VehicleModels";
+import { BUS, BUS_STAND, INNER, LoopSampler, OUTER, RING, loopPath } from "../world/layout";
+import { autoRickshaw, car, schoolBus, stBus, type CarBody, type VehicleModel } from "./VehicleModels";
 import { groundY } from "../world/StreetLife";
 
 interface TrafficCar {
@@ -18,6 +18,8 @@ interface TrafficCar {
   yaw: number;
   /** An auto with the FM radio on, loud. */
   radio: boolean;
+  /** The S.T. bus: where it stops (distance along its lane, counting laps) and how long it has left there. */
+  stop?: { next: number; dwell: number };
 }
 
 /**
@@ -53,20 +55,28 @@ export class Traffic {
           : isAuto
             ? autoRickshaw(scene, `auto${n}`)
             : car(scene, bodies[carN++ % bodies.length], colours[n % colours.length], `traffic${n}`);
-        const collider = MeshBuilder.CreateBox("trafficCol", { width: model.width, height: 1.4, depth: model.length }, scene);
-        collider.isVisible = false;
-        collider.metadata = { traffic: true };
-        collider.rotationQuaternion = Quaternion.Identity();
-        const body = new PhysicsBody(collider, PhysicsMotionType.ANIMATED, false, scene);
-        const shape = new PhysicsShapeBox(Vector3.Zero(), Quaternion.Identity(), new Vector3(model.width, 1.4, model.length), scene);
-        shape.filterMembershipMask = GROUP.TRAFFIC;
-        body.shape = shape;
-        body.disablePreStep = false;
         const kind = isBus ? "bus" : isAuto ? "auto" : "car";
-        const driver = model.seat ? new Driver(scene, model, kind, n) : null;
-        this.cars.push({ model, collider, body, lane, d: (lane.length / count) * i + li * 13, speed: 0, maxSpeed: isBus ? 6 : isAuto ? 7 : 9, kind, driver, yaw: 0, radio: false });
+        this.add(scene, model, lane, (lane.length / count) * i + li * 13, kind, isBus ? 6 : isAuto ? 7 : 9, n);
         n++;
       }
+    }
+    // the S.T. bus to Ahmedabad: round the ring on the outer lane, pulling up at the bus stand on
+    // the south road (heading west) for a while each time round
+    {
+      const d0 = outer.length * 0.47;
+      const bus = this.add(scene, stBus(scene, "stBus"), outer, d0, "bus", 6.5, n++);
+      let best = Infinity;
+      let at = 0;
+      const want = new Vector3(BUS_STAND.stopX, 0, -(RING + 2.2));
+      for (let d = 0; d < outer.length; d += 0.25) {
+        const e = Vector3.Distance(outer.sample(d).pos, want);
+        if (e < best) {
+          best = e;
+          at = d;
+        }
+      }
+      while (at < d0 + 20) at += outer.length;
+      bus.stop = { next: at, dwell: 0 };
     }
     // the radio is on, loud, in a couple of the autos (which ones changes every visit)
     const autos = this.cars.filter((c) => c.kind === "auto").sort(() => Math.random() - 0.5);
@@ -75,6 +85,22 @@ export class Traffic {
       c.driver?.setMusic(true);
     }
     this.update(0);
+  }
+
+  private add(scene: Scene, model: VehicleModel, lane: LoopSampler, d: number, kind: TrafficCar["kind"], maxSpeed: number, n: number) {
+    const collider = MeshBuilder.CreateBox("trafficCol", { width: model.width, height: 1.4, depth: model.length }, scene);
+    collider.isVisible = false;
+    collider.metadata = { traffic: true };
+    collider.rotationQuaternion = Quaternion.Identity();
+    const body = new PhysicsBody(collider, PhysicsMotionType.ANIMATED, false, scene);
+    const shape = new PhysicsShapeBox(Vector3.Zero(), Quaternion.Identity(), new Vector3(model.width, 1.4, model.length), scene);
+    shape.filterMembershipMask = GROUP.TRAFFIC;
+    body.shape = shape;
+    body.disablePreStep = false;
+    const driver = model.seat ? new Driver(scene, model, kind, n) : null;
+    const c: TrafficCar = { model, collider, body, lane, d, speed: 0, maxSpeed, kind, driver, yaw: 0, radio: false };
+    this.cars.push(c);
+    return c;
   }
 
   /** The radio auto nearest to p (and how far it is), if any. */
@@ -102,6 +128,10 @@ export class Traffic {
       let blocked = false;
       const ahead = pos.add(fwd.scale(4.5));
       for (const o of obs) {
+        // people on the footpaths never stop the traffic (round a corner the look-ahead cuts
+        // across the kerb, and the queue at the bus stand would hold up the whole ring)
+        const ring = Math.max(Math.abs(o.x), Math.abs(o.z));
+        if (ring < INNER - 0.3 || ring > OUTER + 0.3) continue;
         const rel = o.subtract(pos);
         const along = Vector3.Dot(rel, fwd);
         const side = Math.abs(rel.x * fwd.z - rel.z * fwd.x);
@@ -125,7 +155,8 @@ export class Traffic {
         }
       }
       void ahead;
-      const target = blocked ? 0 : c.maxSpeed;
+      let target = blocked ? 0 : c.maxSpeed;
+      if (c.stop) target = this.busStop(c, dt, target, pos, yaw);
       c.speed += Math.sign(target - c.speed) * Math.min(Math.abs(target - c.speed), (blocked ? 14 : 3) * dt);
       c.d += c.speed * dt;
       c.model.root.position.set(pos.x, groundY(pos.x, pos.z), pos.z); // on the drawn road, not 3 cm into it
@@ -136,6 +167,35 @@ export class Traffic {
       c.collider.position.set(pos.x, 0.7, pos.z);
       c.collider.rotationQuaternion = Quaternion.RotationAxis(Vector3.Up(), yaw);
     }
+  }
+
+  /** The S.T. bus: ease up to the stand, wait with the door open while people get on and off, go. */
+  private busStop(c: TrafficCar, dt: number, target: number, pos: Vector3, yaw: number) {
+    const st = c.stop!;
+    if (st.dwell > 0) {
+      st.dwell -= dt;
+      // the door is on the left (kerb) side, just behind the front wheels
+      const hl = c.model.length / 2;
+      BUS.door.set(pos.x + Math.sin(yaw) * (hl - 0.8) - Math.cos(yaw) * (c.model.width / 2 + 0.55), 0.1, pos.z + Math.cos(yaw) * (hl - 0.8) + Math.sin(yaw) * (c.model.width / 2 + 0.55));
+      if (st.dwell <= 0) {
+        st.next += c.lane.length;
+        BUS.dwelling = false;
+        this.honk(pos);
+      }
+      return 0;
+    }
+    const rem = st.next - c.d;
+    if (rem < 0.5) {
+      // at the stand (or a little past it): stop, then the doors open
+      if (c.speed < 0.3) {
+        st.dwell = 18;
+        BUS.dwelling = true;
+        BUS.arrivals++;
+      }
+      return 0;
+    }
+    // brake gently into the stop
+    return rem < 30 ? Math.min(target, Math.sqrt(2 * 1.3 * Math.max(0, rem)) + 0.2) : target;
   }
 
   nearestDistance(p: Vector3) {

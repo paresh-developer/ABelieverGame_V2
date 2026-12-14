@@ -512,13 +512,18 @@ export class StreetLife {
   }
 
   private mergeLabels(planes: Mesh[], name: string) {
-    if (!planes.length) return;
-    const merged = Mesh.MergeMeshes(planes, true, true);
-    if (!merged) return;
-    merged.name = name;
-    merged.freezeWorldMatrix();
-    merged.isPickable = false;
-    merged.receiveShadows = true;
+    // the boards can fall on more than one atlas page (one material each): merge each page's on its
+    // own, or a merged mesh shows every board with the first page's picture at its place
+    const byMat = new Map<unknown, Mesh[]>();
+    for (const p of planes) byMat.set(p.material, [...(byMat.get(p.material) ?? []), p]);
+    for (const group of byMat.values()) {
+      const merged = Mesh.MergeMeshes(group, true, true);
+      if (!merged) continue;
+      merged.name = name;
+      merged.freezeWorldMatrix();
+      merged.isPickable = false;
+      merged.receiveShadows = true;
+    }
   }
 
   private flatMat(name: string, twoSided: boolean, spec = 0) {

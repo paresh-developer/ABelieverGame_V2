@@ -164,7 +164,7 @@ export class Npc {
     if (this.fallenTimer > 0) {
       this.fallenTimer -= dt;
       if (this.fallenTimer <= 0) this.model.setPose("none");
-      this.model.update(dt, 0);
+      this.anim(dt, 0);
       return;
     }
     if (this.led) {
@@ -180,7 +180,7 @@ export class Npc {
       this.moving = this.speed > 0.1;
       this.model.look = 0;
       this.sync();
-      this.model.update(dt, this.speed);
+      this.anim(dt, this.speed);
       return;
     }
     this.speed = 0;
@@ -243,7 +243,7 @@ export class Npc {
     } else this.model.look = 0;
     this.sync();
     // a turn on the spot reads as small steps
-    this.model.update(dt, this.speed || (turning > 0.3 ? 0.45 : 0));
+    this.anim(dt, this.speed || (turning > 0.3 ? 0.45 : 0));
   }
 
   /**
@@ -331,6 +331,23 @@ export class Npc {
       this.say(a, 2);
       if (o.rank === 0) setTimeout(() => o.say(b, 2), 800);
     }
+  }
+
+  /** Off in the haze (culled by the crowd): still walks its route, but the body isn't posed. */
+  animate = true;
+  /** Pose every Nth frame (the crowd sets 2 or 4 for people further off), with the time saved up. */
+  animEvery = 1;
+  private animAcc = 0;
+  private animN = Math.floor(Math.random() * 4);
+  private anim(dt: number, speed: number) {
+    if (!this.animate) {
+      this.animAcc = 0;
+      return;
+    }
+    this.animAcc += dt;
+    if (++this.animN % this.animEvery !== 0) return;
+    this.model.update(Math.min(this.animAcc, 0.15), speed);
+    this.animAcc = 0;
   }
 
   private sync() {

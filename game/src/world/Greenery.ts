@@ -3,7 +3,8 @@ import { addStatic, box, rng } from "../core/helpers";
 import type { Forest, Species } from "./Foliage";
 import { Grime } from "./Grime";
 import { BEACH_X0 } from "./Landscape";
-import { MARKET, OUTER, WALK_W } from "./layout";
+import { BUS_STAND, MARKET, OUTER, WALK_W, inTower } from "./layout";
+import { HILL, WEST_LANE_Z } from "./Terrain";
 
 /**
  * A green town, after Gandhinagar: tree-lined avenues, lawns with clipped hedges, bougainvillea and
@@ -79,29 +80,30 @@ export function plantGreenery(scene: Scene, forest: Forest, grime: Grime, low: b
 
   // ---------------------------------------------------------------- east garden (temple wall to the colony houses)
   {
-    // a paved path is left in front of the house doors (x 28.95)
-    const [x0, x1, z0, z1] = [23.2, 27.2, -12.5, 33.5];
+    // a paved path is left in front of the house doors (x 28.95): the sabzi-wala's laari runs
+    // along it (x 27.95, see Game), so the lawn stops at 26.8
+    const [x0, x1, z0, z1] = [23.2, 26.8, -12.5, 33.5];
     lawn(x0, x1, z0, z1);
     tree("amaltas", 25.2, -5.5);
     tree("neem", 25.2, 9);
     tree("amaltas", 25.2, 24);
     for (let z = z0 + 1.2; z < z1 - 0.8; z += 3) if (![-5.5, 9, 24].some((t) => Math.abs(t - z) < 2)) shrub(23.9, z, "kaner");
     // bougainvillea either side of each house's path
-    for (const zd of [-2, 15, 32]) for (const s of [-1.7, 1.7]) if (zd + s < z1 - 0.5) shrub(26.6, zd + s, "bougainvillea");
+    for (const zd of [-2, 15, 32]) for (const s of [-1.7, 1.7]) if (zd + s < z1 - 0.5) shrub(26.1, zd + s, "bougainvillea");
   }
 
   // ---------------------------------------------------------------- south-east garden (beside the parked car)
   {
-    const [x0, x1, z0, z1] = [13.2, 27.2, -40.2, -16];
+    const [x0, x1, z0, z1] = [13.2, 26.8, -40.2, -16];
     lawn(x0, x1, z0, z1);
     // (a gulmohar already stands at 16, -24)
     tree("amaltas", 23.5, -20);
     tree("neem", 22.5, -36.8);
     tree("gulmohar", 15.8, -37);
-    tree("ashoka", 26.2, -29.5, 0.95);
+    tree("ashoka", 25.8, -29.5, 0.95);
     hedgeRun("x", -39.8, x0 + 0.4, x1 - 0.4, [[18.6, 20.6]]);
     hedgeRun("z", x0 + 0.4, z0 + 0.6, z1 - 0.4, [[-31, -27.5]]);
-    for (const [x, z] of [[14.6, -17.4], [26, -17.4], [19.5, -30], [21.6, -27.6], [17.6, -32.2], [25.8, -38.4], [14.8, -33.5]]) shrub(x, z);
+    for (const [x, z] of [[14.6, -17.4], [25.6, -17.4], [19.5, -30], [21.6, -27.6], [17.6, -32.2], [25.4, -38.4], [14.8, -33.5]]) shrub(x, z);
   }
 
   // ---------------------------------------------------------------- south-west garden (by the chabutro)
@@ -137,11 +139,12 @@ export function plantGreenery(scene: Scene, forest: Forest, grime: Grime, low: b
     const sides: { x: (t: number) => number; z: (t: number) => number; skip: (t: number) => boolean }[] = [
       // north: the welcome arch's post stands on this footpath at x -26
       { x: (t) => t, z: () => at, skip: (t) => Math.abs(t + 26) < 4 },
-      // south: the market street's mouth and the bus stop
-      { x: (t) => t, z: () => -at, skip: (t) => Math.abs(t) < mouth || Math.abs(t - 24) < 4.5 },
+      // south: the market street's mouth and the S.T. bus stand
+      { x: (t) => t, z: () => -at, skip: (t) => Math.abs(t) < mouth || (t > BUS_STAND.shelterX0 - 1.5 && t < BUS_STAND.shelterX1 + 3.5) },
       // east: the lane down to the beach
       { x: () => at, z: (t) => t, skip: (t) => Math.abs(t - beachLaneZ) < 6.5 },
-      { x: () => -at, z: (t) => t, skip: () => false },
+      // west: the lane out to Ratna Tekri
+      { x: () => -at, z: (t) => t, skip: (t) => Math.abs(t - WEST_LANE_Z) < 4 },
     ];
     for (const s of sides) {
       for (let t = -45; t <= 46; t += 11.5) {
@@ -172,6 +175,10 @@ export function plantGreenery(scene: Scene, forest: Forest, grime: Grime, low: b
         if (Math.abs(px) < 30 && pz < -55 && pz > -106) continue; // the market street's shops
         if (px > 50 && Math.abs(pz - beachLaneZ) < 8) continue; // the lane to the beach
         if (px > BEACH_X0 - 6) continue;
+        if (inTower(px, pz, 3)) continue; // the tall blocks of the new town
+        if (px < -55 && Math.abs(pz - WEST_LANE_Z) < 7) continue; // the lane to Ratna Tekri
+        if (Math.hypot(px - HILL.x, pz - HILL.z) < HILL.r + 2) continue; // the tekri has its own trees
+        if (pz < -55 && px > BUS_STAND.x0 - 2 && px < BUS_STAND.x1 + 2 && pz > BUS_STAND.z1 - 4) continue; // the bus depot
         forest.plant(tall ? "groveTall" : "grove", px, pz, 0, scale, false);
       }
     }

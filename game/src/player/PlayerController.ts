@@ -241,14 +241,14 @@ export class PlayerController {
     return !!this.seat;
   }
 
-  /** Sit on a bench (x,z = seat centre; yaw = which way he faces). */
-  sitAt(x: number, z: number, yaw: number) {
+  /** Sit on the bench at (x, z), facing yaw; y: the ground it stands on (0 in town). */
+  sitAt(x: number, z: number, yaw: number, y = 0) {
     const fwd = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-    const pos = new Vector3(x, 0, z).add(fwd.scale(0.06));
-    this.seat = { pos, yaw, up: new Vector3(x, 0.1, z).add(fwd.scale(0.85)) };
+    const pos = new Vector3(x, y, z).add(fwd.scale(0.06));
+    this.seat = { pos, yaw, up: new Vector3(x, y + 0.1, z).add(fwd.scale(0.85)) };
     this.shape.filterCollideMask = 0;
     this.body.setGravityFactor(0);
-    this.teleport(new Vector3(pos.x, 0.05, pos.z), yaw);
+    this.teleport(new Vector3(pos.x, y + 0.05, pos.z), yaw);
     this.model.setPose("bench");
   }
 

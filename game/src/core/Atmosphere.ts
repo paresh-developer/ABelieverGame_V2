@@ -35,6 +35,14 @@ export class Atmosphere {
   private starMat: StandardMaterial;
   progress = 0;
   night = 0;
+  /**
+   * How dark it is for the birds: 0 by day, 1 once the sun is down (dusk) or at night. Pigeons,
+   * crows and kites go to roost as it rises; none of them fly after dusk (see Birds).
+   */
+  static dark = 0;
+  /** Fog density for the hour, before the thinning with height (see follow). */
+  private baseFog = 0.0045;
+  private fogLift = 1;
 
   constructor(private scene: Scene) {
     this.hemi = new HemisphericLight("hemi", new Vector3(0.1, 1, 0.2), scene);
@@ -115,6 +123,11 @@ export class Atmosphere {
   /** Keep the shadow map centred on the player. */
   follow(p: Vector3) {
     this.sun.position.copyFrom(p).subtractInPlace(this.sun.direction.scale(110));
+    // the haze lies in the valley: up on the picnic hill the view clears, and the town and the
+    // sea show through (the town floor is y 0, the hill top about 26 m)
+    const up = Math.max(0, Math.min(1, (p.y - 2) / 20));
+    this.fogLift = 1 - 0.5 * up * up * (3 - 2 * up);
+    this.scene.fogDensity = this.baseFog * this.fogLift;
   }
 
   addCasters(meshes: AbstractMesh[]) {
@@ -168,7 +181,11 @@ export class Atmosphere {
 
     const fog = Color3.Lerp(Color3.Lerp(new Color3(0.93, 0.78, 0.6), new Color3(0.5, 0.33, 0.35), p), new Color3(0.12, 0.14, 0.24), n);
     this.scene.fogColor = fog;
-    this.scene.fogDensity = lerp(lerp(0.0045, 0.006, p), 0.0075, n);
+    this.baseFog = lerp(lerp(0.0045, 0.006, p), 0.0075, n);
+    this.scene.fogDensity = this.baseFog * this.fogLift;
+    // the sun touches the horizon at progress ~0.85 (22° → -4°): the birds go home as it sets
+    const dusk = Math.max(0, Math.min(1, (p - 0.8) / 0.12));
+    Atmosphere.dark = Math.max(n, dusk * dusk * (3 - 2 * dusk));
     this.scene.clearColor = Color4.FromColor3(fog, 1);
     const disc = Color3.Lerp(new Color3(1, 0.88, 0.6), new Color3(1, 0.45, 0.2), p);
     (this.sunDisc.material as StandardMaterial).emissiveColor = Color3.Lerp(disc, new Color3(0.92, 0.94, 1), n);

@@ -1,8 +1,10 @@
-import { Color3, MeshBuilder, Scene, StandardMaterial, Vector3 } from "@babylonjs/core";
+import { Color3, type Engine, MeshBuilder, Scene, StandardMaterial, Vector3 } from "@babylonjs/core";
+import { type QualityLevel, buildLevel } from "../core/Quality";
 import { type Role, businessman, labourer, poorElder, schoolKid, tourist } from "./Folk";
 import type { PersonSpec } from "./PersonModel";
 import { dist2D, rng } from "../core/helpers";
-import { INNER, LoopSampler, MARKET, OUTER, WALK_W, loopPath } from "../world/layout";
+import { BUS, BUS_STAND, INNER, LoopSampler, MARKET, OUTER, POI, WALK_W, loopPath } from "../world/layout";
+import { HILL } from "../world/Terrain";
 import { Npc } from "./Npc";
 import { randomTownsperson } from "./PersonModel";
 
@@ -29,7 +31,11 @@ export interface Walker {
   /** Sits in one place (the old man by the mandir gate). */
   seated: boolean;
   /** The pose a stationary person rests in ("sit" by default; shopkeepers stand). */
-  rest?: "sit" | "none";
+  rest?: "sit" | "none" | "bench";
+  /** Seconds left of a gesture (talking in a group) before the rest pose comes back. */
+  gestureT?: number;
+  /** Waiting at the bus stand: where they wait, and whether they are walking to the bus, riding it, or getting off. */
+  stand?: { home: Vector3; yaw: number; state: "wait" | "board" | "gone" | "alight" };
   route: LoopSampler | Vector3[];
   d: number;
   dir: 1 | -1;
@@ -46,9 +52,21 @@ export class Pedestrians {
   /** Someone Arjun is talking to: they stop and face him. */
   talking: Walker | null = null;
   private low: boolean;
+  /** People standing (or sitting) together talking: one speaks a line now and then. */
+  private groups: { members: Walker[]; centre: Vector3; t: number; lines: string[]; next: number }[] = [];
+  private busSeen = 0;
+  private scene: Scene;
 
+  /**
+   * India is crowded: on the ring's footpaths, the bazaar, round the chai stall, at the bus stand.
+   * How many depends on the graphics level the town was built for (phones: about the old number;
+   * desktops: two and a half times as many).
+   */
   constructor(scene: Scene, low = false) {
     this.low = low;
+    this.scene = scene;
+    const level: QualityLevel = low ? "low" : buildLevel(scene.getEngine() as Engine);
+    const N = { low: { ring: 5, market: 5 }, medium: { ring: 8, market: 7 }, high: { ring: 11, market: 9 } }[level];
     const R = rng(2026);
     const innerWalk = new LoopSampler(loopPath(INNER - WALK_W / 2, 3, 3));
     const outerWalk = new LoopSampler(loopPath(OUTER + WALK_W / 2, 3, 3), true);
@@ -69,8 +87,8 @@ export class Pedestrians {
       return spec;
     };
     for (const [route, count] of [
-      [innerWalk, 5],
-      [outerWalk, 5],
+      [innerWalk, N.ring],
+      [outerWalk, N.ring],
     ] as const) {
       for (let k = 0; k < count; k++) {
         const d = (route.length / count) * k + R() * 10;
@@ -84,7 +102,7 @@ export class Pedestrians {
       }
     }
     // market street strollers (back and forth)
-    for (let k = 0; k < 5; k++) {
+    for (let k = 0; k < N.market; k++) {
       const side = k % 2 ? 1 : -1;
       const x = side * (MARKET.halfW + WALK_W / 2) + (R() - 0.5);
       const route = [new Vector3(x, 0.1, -58), new Vector3(x, 0.1, MARKET.zEnd + 4)];
@@ -159,6 +177,175 @@ export class Pedestrians {
       bowl.isPickable = false;
       this.walkers.push({ ...this.base(npc, spec), role: "poor", seated: true, route: [at, at], d: 0, dir: 1 });
     }
+    this.standers(scene, level, dress, i);
+  }
+
+  /**
+   * The crowd that stays put: customers round the chai stall, people waiting at the S.T. bus
+   * stand (some get on when the bus comes, others get off), neighbours stopped to talk on the
+   * plaza and in the park and garden, and a family having a picnic up on Ratna Tekri.
+   */
+  private standers(scene: Scene, level: QualityLevel, dress: (s: PersonSpec) => PersonSpec, n0: number) {
+    const G = rng(1857);
+    let n = n0;
+    const more = level !== "low";
+    const most = level === "high";
+    const towns = () => dress(randomTownsperson(G, n++));
+    const put = (spec: PersonSpec, at: Vector3, yaw: number, rest: "none" | "bench" | "sit") => {
+      const npc = new Npc(scene, spec, at, yaw);
+      npc.rank = 1;
+      if (rest !== "none") npc.model.setPose(rest);
+      const w: Walker = { ...this.base(npc, spec), seated: true, rest, route: [at, at], d: 0, dir: 1 };
+      this.walkers.push(w);
+      return w;
+    };
+    const face = (from: Vector3, to: Vector3) => Math.atan2(to.x - from.x, to.z - from.z);
+    /** A ring of people facing the middle, talking in turn. */
+    const huddle = (cx: number, cz: number, count: number, y = 0.06) => {
+      const c = new Vector3(cx, y, cz);
+      const members: Walker[] = [];
+      const a0 = G() * Math.PI * 2;
+      for (let i = 0; i < count; i++) {
+        const a = a0 + (i / count) * Math.PI * 2 + (G() - 0.5) * 0.4;
+        const r = count === 2 ? 0.55 : 0.72;
+        const at = new Vector3(cx + Math.sin(a) * r, y, cz + Math.cos(a) * r);
+        members.push(put(towns(), at, face(at, c), "none"));
+      }
+      this.groups.push({ members, centre: c, t: 2 + G() * 6, lines: [], next: 0 });
+      return members;
+    };
+
+    // ---- chai stall: two on the bench with their glasses, a few standing about the counter's end
+    {
+      const ch = POI.chai;
+      const benchZ = ch.z - 1.6;
+      const sit = [put(towns(), new Vector3(-7.0 - 0.45, 0, benchZ - 0.06), Math.PI, "bench")];
+      if (more) sit.push(put(towns(), new Vector3(-7.0 + 0.45, 0, benchZ - 0.06), Math.PI, "bench"));
+      const spots: [number, number][] = [[-8.15, ch.z - 2.95], [-7.25, ch.z - 3.55]];
+      if (more) spots.push([-8.35, ch.z + 2.6]);
+      if (most) spots.push([-6.7, ch.z - 2.7]);
+      const standing = spots.map(([x, z]) => {
+        const at = new Vector3(x, 0.1, z);
+        return put(towns(), at, face(at, new Vector3(-7.6, 0, ch.z - 3.1)), "none");
+      });
+      const all = [...sit, ...standing];
+      this.groups.push({ members: all, centre: new Vector3(-7.6, 0, ch.z - 2.4), t: 3, lines: [], next: 0 });
+    }
+
+    // ---- the S.T. bus stand: sitting on the benches, standing at the kerb looking for the bus
+    {
+      const back = -(OUTER + WALK_W) - 3.8;
+      const benches = [BUS_STAND.shelterX0 + 2.2, BUS_STAND.shelterX0 + 5.2, (BUS_STAND.shelterX0 + BUS_STAND.shelterX1) / 2 + 4.2, (BUS_STAND.shelterX0 + BUS_STAND.shelterX1) / 2 + 7.2];
+      const seats: [number, number][] = [[benches[0], -0.45], [benches[2], 0.45]];
+      if (more) seats.push([benches[1], 0.4], [benches[3], -0.4]);
+      if (most) seats.push([benches[0], 0.45]);
+      for (const [bx, o] of seats) put(towns(), new Vector3(bx + o, 0, back + 0.75 + 0.06), 0, "bench");
+      const waits: [number, number][] = [[27.6, -55.5], [30.4, -56.3], [33.6, -55.7]];
+      if (more) waits.push([25.2, -56.6], [36.2, -56.0]);
+      if (most) waits.push([31.4, -55.2]);
+      for (const [x, z] of waits) {
+        const at = new Vector3(x, 0.1, z);
+        // looking east, up the road the bus comes along
+        const yaw = Math.PI / 2 + (G() - 0.5) * 0.9;
+        const w = put(towns(), at, yaw, "none");
+        w.stand = { home: at.clone(), yaw, state: "wait" };
+      }
+    }
+
+    // ---- neighbours stopped to talk: on the plaza, by the temple gate, in the park, in the north garden
+    huddle(8, -41.2, more ? 3 : 2);
+    if (more) {
+      huddle(-9.4, -19.5, 3);
+      huddle(-29.2, -6.5, 2, 0.04);
+      huddle(-13.5, 38.3, 2, 0.08);
+    }
+
+    // ---- a family's picnic on the top of Ratna Tekri, on their durrie, looking out over the town
+    if (more) {
+      const a = (-48 * Math.PI) / 180;
+      const cx = HILL.x + Math.cos(a) * 4.2;
+      const cz = HILL.z + Math.sin(a) * 4.2;
+      const out = Math.atan2(Math.cos(a), Math.sin(a));
+      const spots: [number, number, PersonSpec][] = [
+        [-0.65, 0.1, towns()],
+        [0.0, -0.35, towns()],
+        [0.65, 0.15, { ...schoolKid(G, n++), glb: undefined }],
+      ];
+      if (most) spots.push([0.2, 0.55, towns()]);
+      const fam: Walker[] = [];
+      for (const [u, v, spec] of spots) {
+        // u across the durrie, v back from its front edge
+        const at = new Vector3(cx + Math.cos(out) * u - Math.sin(out) * v, HILL.h + 0.03, cz - Math.sin(out) * u - Math.cos(out) * v);
+        fam.push(put(spec, at, out + (G() - 0.5) * 0.6, "sit"));
+      }
+      this.groups.push({ members: fam, centre: new Vector3(cx, HILL.h, cz), t: 4, lines: [], next: 0 });
+    }
+    return n;
+  }
+
+  /** Groups talk among themselves: a short exchange in turn, then a quiet spell. */
+  private groupTalk(dt: number, player: Vector3) {
+    for (const g of this.groups) {
+      g.t -= dt;
+      if (g.t > 0) continue;
+      const near = dist2D(g.centre, player) < 26;
+      const free = g.members.filter((m) => m !== this.talking && m.npc.fallenTimer <= 0);
+      if (!near || free.length < 2) {
+        g.t = 3;
+        continue;
+      }
+      if (g.next >= g.lines.length) {
+        g.lines = CHATS[Math.floor(Math.random() * CHATS.length)];
+        g.next = 0;
+      }
+      const who = free[g.next % free.length];
+      who.npc.say(g.lines[g.next], 2.4);
+      if (who.rest === "none") {
+        who.npc.model.setPose("talk");
+        who.gestureT = 2.2;
+      }
+      g.next++;
+      g.t = g.next >= g.lines.length ? 14 + Math.random() * 16 : 2.4;
+    }
+  }
+
+  /** The bus stand: when the S.T. bus pulls up, riders get off and a couple of those waiting get on. */
+  private busStand() {
+    const waiting = this.walkers.filter((w) => w.stand);
+    if (BUS.dwelling && BUS.arrivals !== this.busSeen) {
+      this.busSeen = BUS.arrivals;
+      // whoever rode off last time comes back on this bus
+      for (const w of waiting) {
+        if (w.stand!.state !== "gone") continue;
+        w.stand!.state = "alight";
+        w.npc.place(BUS.door.clone(), Math.PI);
+        w.npc.model.root.setEnabled(true);
+        w.npc.walkTo(w.stand!.home);
+      }
+      const ready = waiting.filter((w) => w.stand!.state === "wait" && w !== this.talking).sort(() => Math.random() - 0.5);
+      for (const w of ready.slice(0, Math.min(2, Math.max(1, ready.length - 2)))) {
+        w.stand!.state = "board";
+        w.npc.walkTo(BUS.door.clone());
+      }
+    }
+    for (const w of waiting) {
+      const st = w.stand!;
+      if (st.state === "board") {
+        if (!BUS.dwelling) {
+          st.state = "alight"; // missed it: back to their place
+          w.npc.walkTo(st.home);
+        } else if (dist2D(w.npc.position, BUS.door) < 0.7) {
+          st.state = "gone";
+          w.npc.target = null;
+          w.npc.model.root.setEnabled(false);
+          w.npc.place(new Vector3(st.home.x, -30, -70), st.yaw); // out of everyone's way while riding
+        } else if (!w.npc.target) w.npc.walkTo(BUS.door.clone());
+      } else if (st.state === "alight" && dist2D(w.npc.position, st.home) < 0.3) {
+        st.state = "wait";
+        w.npc.target = null;
+        void w.npc.turnTo(w.npc.position.add(new Vector3(Math.sin(st.yaw), 0, Math.cos(st.yaw))));
+      } else if (st.state === "alight" && !w.npc.target) w.npc.walkTo(st.home);
+    }
   }
 
   private base(npc: Npc, spec: PersonSpec) {
@@ -200,15 +387,42 @@ export class Pedestrians {
    */
   update(dt: number, player: Vector3, mood: "greet" | "avoid" | "normal") {
     this.startChats(dt);
+    this.groupTalk(dt, player);
+    this.busStand();
     const cull = this.low ? 55 : 80;
+    // where the camera looks: people behind it are posed only now and then
+    const cam = this.scene.activeCamera;
+    const cp = cam?.globalPosition;
+    const fw = cam?.getDirection(Vector3.Forward());
     for (const w of this.walkers) {
       const npc = w.npc;
-      // far away (and lost in the haze anyway): not drawn
-      const vis = dist2D(npc.position, player) < cull;
+      if (w.stand?.state === "gone") continue; // riding the bus
+      // far away (and lost in the haze anyway): not drawn, and not posed
+      const vis = Math.abs(npc.position.x - player.x) < cull && Math.abs(npc.position.z - player.z) < cull && dist2D(npc.position, player) < cull;
       if (npc.model.root.isEnabled() !== vis) npc.model.root.setEnabled(vis);
+      npc.animate = vis;
+      if (vis) {
+        // people further off are re-posed less often: nobody sees a step skipped at 30 m
+        const d2 = (npc.position.x - player.x) ** 2 + (npc.position.z - player.z) ** 2;
+        npc.animEvery = d2 < 22 * 22 ? 1 : d2 < 45 * 45 ? 2 : 4;
+        // sitting or waiting about: only breathing and glances, every other frame is plenty
+        if ((w.seated || w.stand?.state === "wait") && this.talking !== w && !w.gestureT) npc.animEvery = Math.max(2, npc.animEvery);
+        if (cp && fw) {
+          const vx = npc.position.x - cp.x, vz = npc.position.z - cp.z;
+          const len = Math.hypot(vx, vz);
+          // outside a cone wider than the view (and not right beside the camera)
+          if (len > 4 && (vx * fw.x + vz * fw.z) / (len * Math.hypot(fw.x, fw.z) || 1) < 0.35) npc.animEvery = 8;
+        }
+      }
+      if (w.stand && w.stand.state !== "wait") {
+        // getting on or off the bus: just walking
+        npc.update(dt);
+        continue;
+      }
       if (w.seated) {
         const rest = w.rest ?? "sit";
-        if (this.talking !== w && npc.model.pose !== rest) npc.model.setPose(rest);
+        if (w.gestureT !== undefined && w.gestureT > 0) w.gestureT -= dt;
+        else if (this.talking !== w && npc.model.pose !== rest) npc.model.setPose(rest);
         npc.update(dt);
         continue;
       }

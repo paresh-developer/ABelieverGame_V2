@@ -16,6 +16,7 @@ import {
 } from "@babylonjs/core";
 import { GROUP, box, collider, cyl, mat, rng, sign, sphere, addStatic } from "../core/helpers";
 import { BEACH_X0 } from "./Landscape";
+import { buildBusStand, buildTekri, buildTowers, onBusStand, onWestLane, parkBus, tekriBounds, type Kit } from "./NewTown";
 
 /** Where the lane from the ring road to the beach runs (z). */
 export const BEACH_LANE_Z = 4;
@@ -258,7 +259,7 @@ export function buildDistrict(scene: Scene, low = false): District {
   // tall ashoka columns in the gaps between the colony houses, and by the bus stop
   for (let i = 0; i < 4; i++) forest.plant("ashoka", 30.2, -27.5 + i * 17);
   forest.plant("ashoka", 19, -(OUTER + 1.4));
-  forest.plant("gulmohar", 31, -(OUTER + 1.6));
+  forest.plant("gulmohar", 44.6, -(OUTER + 1.6)); // (beside the S.T. bus stand's kiosk)
 
   // ------------------------------------------------------------------ outer town buildings
   const sides: { axis: "x" | "z"; sign: 1 | -1 }[] = [
@@ -276,8 +277,13 @@ export function buildDistrict(scene: Scene, low = false): District {
       t += w + 0.4;
       // leave the market street mouth open on the south side
       if (s.axis === "z" && s.sign === -1 && Math.abs(centre) < 22) continue;
-      // the lane down to the beach (Chowpatty) on the east side: no building, same random draws
-      if (s.axis === "x" && s.sign === 1 && Math.abs(centre - BEACH_LANE_Z) < w / 2 + 3.5) {
+      // the lane down to the beach (Chowpatty) on the east side, the lane west to Ratna Tekri and
+      // the S.T. bus stand on the south: no building, same random draws
+      const skip =
+        (s.axis === "x" && s.sign === 1 && Math.abs(centre - BEACH_LANE_Z) < w / 2 + 3.5) ||
+        (s.axis === "x" && s.sign === -1 && onWestLane(centre, w)) ||
+        (s.axis === "z" && s.sign === -1 && onBusStand(centre, w));
+      if (skip) {
         R(); R(); R();
         if (R() > 0.35) { R(); R(); }
         R(); R(); R();
@@ -426,13 +432,11 @@ export function buildDistrict(scene: Scene, low = false): District {
     }
   }
 
-  // bus stop on the outer south sidewalk
-  const bs = new Vector3(24, 0, -(OUTER + 1.6));
-  box(scene, "#2e86c1", 5, 0.12, 1.8, bs.x, 2.6, bs.z);
-  box(scene, "#bdc3c7", 0.12, 2.6, 0.12, bs.x - 2.3, 0, bs.z + 0.7);
-  box(scene, "#bdc3c7", 0.12, 2.6, 0.12, bs.x + 2.3, 0, bs.z + 0.7);
-  bench(scene, bs.x, bs.z + 0.4, Math.PI);
-  sign(scene, ["Mandir Chowk", "BUS STOP · બસ સ્ટોપ"], 2.6, 0.7, new Vector3(bs.x, 3.2, bs.z), Math.PI, "#1b4f72");
+  // the new town round the old: the S.T. bus stand, the tall blocks, the lane west to Ratna Tekri
+  const kit: Kit = { scene, low, facades, forest, grime, cast, bench };
+  buildBusStand(kit);
+  buildTowers(kit);
+  buildTekri(kit);
 
   // town welcome arch over the north road
   const archZ = RING;
@@ -452,7 +456,8 @@ export function buildDistrict(scene: Scene, low = false): District {
   collider(scene, 1, 12, 2 * B, 133, -3, 0);
   collider(scene, 36, 12, 1, B + 17, -3, B);
   collider(scene, 36, 12, 1, B + 17, -3, -B);
-  collider(scene, 1, 12, 2 * B, -B, 0, 0);
+  // west: open where the lane leaves for Ratna Tekri, whose walkable ground has its own ring of walls
+  tekriBounds(scene, B);
 
   // gardens, the avenue of trees round the ring road and the belts of trees round the town
   plantGreenery(scene, forest, grime, low, BEACH_LANE_Z);
@@ -472,6 +477,8 @@ export function buildDistrict(scene: Scene, low = false): District {
   const aartiFlame = scene.getMeshByName("aartiFlame") as Mesh;
   const jalDrop = scene.getMeshByName("murtiDrop") as Mesh;
   const streetLights = new StreetLights(scene, lampSpots, bulbMat);
+  const parked = parkBus(scene);
+  casters.push(...(parked.root.getChildMeshes() as AbstractMesh[]));
   return { root, shadowCasters: casters, breakables, lamps, diyas, bell, aartiFlame, jalDrop, streetLights };
 }
 
@@ -760,18 +767,19 @@ function buildTemple(scene: Scene, root: TransformNode, cast: (m: AbstractMesh) 
 // -------------------------------------------------------------------------- props
 
 /** Every bench in town, for sitting on: centre and facing (the sitter faces rotY + PI). */
-export const BENCHES: { x: number; z: number; rotY: number }[] = [];
+export const BENCHES: { x: number; z: number; rotY: number; y: number }[] = [];
 
-export function bench(scene: Scene, x: number, z: number, rotY: number, stone = false) {
-  BENCHES.push({ x, z, rotY });
+/** A bench at (x, z) turned rotY (any angle); y: the ground under it (the tekri's top is 26 m up). */
+export function bench(scene: Scene, x: number, z: number, rotY: number, stone = false, y = 0) {
+  BENCHES.push({ x, z, rotY, y });
   const n = new TransformNode("bench", scene);
-  n.position.set(x, 0, z);
+  n.position.set(x, y, z);
   n.rotation.y = rotY;
   const top = stone ? "#b3a796" : "#6d4c41";
   box(scene, top, 1.8, 0.08, 0.5, 0, 0.45, 0, { parent: n });
   box(scene, top, 1.8, 0.4, 0.06, 0, 0.55, 0.24, { parent: n });
   for (const sx of [-0.8, 0.8]) box(scene, stone ? "#9c9080" : "#333", stone ? 0.16 : 0.08, 0.45, 0.45, sx, 0, 0, { parent: n });
-  collider(scene, rotY ? 0.5 : 1.8, 0.6, rotY ? 1.8 : 0.5, x, 0, z);
+  collider(scene, 1.8, 0.6, 0.5, x, y, z, 0, rotY);
 }
 
 /**

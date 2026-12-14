@@ -535,11 +535,59 @@ export function autoRickshaw(scene: Scene, name = "auto"): VehicleModel {
  * windscreen, "SCHOOL BUS / સ્કૂલ બસ" boards front and back. Body is one merged draw; the
  * lettered boards share the sign atlas.
  */
+/** How a bus is painted and lettered (the body is the same for all). */
+interface BusLivery {
+  /** Main paint (lower panels, pillars, roof, back wall). */
+  body: string;
+  /** The band under the windows. */
+  band: string;
+  /** Number plate colour (yellow: commercial). */
+  plate: string;
+  /** Lettered boards: front (above the windscreen), back, and the two sides. */
+  front: [string, string];
+  back: [string, string];
+  side: [string, string];
+  board: string;
+  ink: string;
+  length?: number;
+}
+
 export function schoolBus(scene: Scene, name = "schoolBus"): VehicleModel {
+  return busModel(scene, name, {
+    body: "#f1b40f",
+    band: "#6e3b17",
+    plate: "#f4d03f",
+    front: ["SCHOOL BUS", "સ્કૂલ બસ · स्कूल बस"],
+    back: ["SCHOOL BUS", "Ratnapur Vidyalaya"],
+    side: ["RATNAPUR VIDYALAYA", "રત્નપુર વિદ્યાલય"],
+    board: "#f1b40f",
+    ink: "#3b1f0b",
+  });
+}
+
+/**
+ * The State Transport (S.T.) bus: the long red-and-cream intercity bus that stops at the bus stand
+ * on its way to Ahmedabad, its destination on the board above the windscreen in Gujarati.
+ */
+export function stBus(scene: Scene, name = "stBus"): VehicleModel {
+  return busModel(scene, name, {
+    body: "#b3261e",
+    band: "#efe6cf",
+    plate: "#f4d03f",
+    front: ["અમદાવાદ", "AHMEDABAD · अहमदाबाद"],
+    back: ["S.T. · એસ.ટી.", "GJ-RT · Ratnapur Depot"],
+    side: ["RATNAPUR – AHMEDABAD", "રત્નપુર – અમદાવાદ · एक्सप्रेस"],
+    board: "#1b1b1b",
+    ink: "#ffd54f",
+    length: 10,
+  });
+}
+
+function busModel(scene: Scene, name: string, liv: BusLivery): VehicleModel {
   const root = new TransformNode(name, scene);
-  const Y = "#f1b40f";
-  const BR = "#6e3b17";
-  const L = 8.4;
+  const Y = liv.body;
+  const BR = liv.band;
+  const L = liv.length ?? 8.4;
   const W = 2.3;
   const hl = L / 2;
   const hw = W / 2;
@@ -553,7 +601,8 @@ export function schoolBus(scene: Scene, name = "schoolBus"): VehicleModel {
   // windows: dark glass with yellow pillars and bars, filling the band right up to the roof
   for (const s of [-1, 1]) {
     boxP(scene, root, "#1d2833", 0.02, 0.92, L - 0.2, s * (hw + 0.005), 1.99, 0);
-    for (let k = 0; k < 9; k++) boxP(scene, root, Y, 0.05, 0.92, 0.12, s * (hw + 0.02), 1.99, -hl + 0.2 + k * ((L - 0.4) / 8));
+    const pillars = Math.round(L) + 1;
+    for (let k = 0; k < pillars; k++) boxP(scene, root, Y, 0.05, 0.92, 0.12, s * (hw + 0.02), 1.99, -hl + 0.2 + k * ((L - 0.4) / (pillars - 1)));
     for (const y of [1.8, 2.15]) boxP(scene, root, "#9aa0a6", 0.03, 0.025, L - 0.4, s * (hw + 0.03), y, 0);
     // front corner pillars, so the windscreen meets the side glass with no gap
     boxP(scene, root, Y, 0.14, 0.92, 0.12, s * (hw - 0.07), 1.99, hl - 0.06);
@@ -574,7 +623,7 @@ export function schoolBus(scene: Scene, name = "schoolBus"): VehicleModel {
   boxP(scene, root, "#1d2833", W - 0.5, 0.7, 0.02, 0, 1.97, -hl - 0.005);
   for (const s of [-1, 1]) boxP(scene, root, "#b0151a", 0.18, 0.28, 0.03, s * 0.92, 0.85, -hl - 0.01, 0.4);
   boxP(scene, root, "#1b1b1b", W + 0.06, 0.2, 0.14, 0, 0.32, -hl - 0.06);
-  boxP(scene, root, "#f4d03f", 0.5, 0.16, 0.02, 0, 0.6, -hl - 0.02); // yellow commercial plate
+  boxP(scene, root, liv.plate, 0.5, 0.16, 0.02, 0, 0.6, -hl - 0.02); // yellow commercial plate
   for (const s of [-1, 1]) boxP(scene, root, "#1b1b1b", 0.05, 0.4, 0.2, s * (hw + 0.1), 2.0, hl - 0.1); // mirrors
   const wheels = [
     wheel(scene, root, -wx, wz[0], 0.48, 0.3, "#c9ccce", 14),
@@ -587,10 +636,10 @@ export function schoolBus(scene: Scene, name = "schoolBus"): VehicleModel {
   // the lettered boards (one merged mesh on the sign atlas)
   const boards = [
     // the front board stands on the roof, above the windscreen
-    sign(scene, ["SCHOOL BUS", "સ્કૂલ બસ · स्कूल बस"], 1.6, 0.42, new Vector3(0, 2.83, hl - 0.04), Math.PI, "#f1b40f", "#3b1f0b"),
-    sign(scene, ["SCHOOL BUS", "Ratnapur Vidyalaya"], 1.6, 0.42, new Vector3(0, 1.2, -hl - 0.03), 0, "#f1b40f", "#3b1f0b"),
-    sign(scene, ["RATNAPUR VIDYALAYA", "રત્નપુર વિદ્યાલય"], 3.4, 0.36, new Vector3(-(hw + 0.03), 1.12, 0), Math.PI / 2, "#f1b40f", "#3b1f0b"),
-    sign(scene, ["RATNAPUR VIDYALAYA", "રત્નપુર વિદ્યાલય"], 3.4, 0.36, new Vector3(hw + 0.03, 1.12, 0), -Math.PI / 2, "#f1b40f", "#3b1f0b"),
+    sign(scene, liv.front, 1.6, 0.42, new Vector3(0, 2.83, hl - 0.04), Math.PI, liv.board, liv.ink),
+    sign(scene, liv.back, 1.6, 0.42, new Vector3(0, 1.2, -hl - 0.03), 0, liv.board, liv.ink),
+    sign(scene, liv.side, 3.4, 0.36, new Vector3(-(hw + 0.03), 1.12, 0), Math.PI / 2, liv.board, liv.ink),
+    sign(scene, liv.side, 3.4, 0.36, new Vector3(hw + 0.03, 1.12, 0), -Math.PI / 2, liv.board, liv.ink),
   ];
   const sameMat = boards.every((b) => b.material === boards[0].material);
   const lettering = sameMat ? Mesh.MergeMeshes(boards, true, true) : null;
