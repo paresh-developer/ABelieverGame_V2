@@ -319,6 +319,8 @@ export class PersonModel {
   private stick = false;
   /** Extra outward shoulder roll for the worn body's garment (see ARM_OUT). */
   private armOut = 0;
+  /** This body's pranam-hands correction (NAMASTE_FIX). */
+  private namasteFix: NamasteFix = {};
   /** Hand-held props that the Blender body lacks (Dadi's stick), shown with it. */
   private props: Mesh[] = [];
 
@@ -638,6 +640,7 @@ export class PersonModel {
     this.apply(this.j, 1);
     if (spec.glb) {
       this.armOut = ARM_OUT[spec.glb] ?? 0;
+      this.namasteFix = NAMASTE_FIX[spec.glb] ?? {};
       this.wear(scene, spec.glb);
     }
   }
@@ -817,14 +820,35 @@ export class PersonModel {
     };
   }
 
-  /** Palms pressed flat together at the chest, fingers straight up. The forearms turn in (wt) so the
-   *  Blender bodies' palms face each other; tuned on Arjun close up (they used to overshoot and pass
-   *  through each other, meeting only at the fingertips). */
-  private static namaste(j: J) {
-    j.sLx = -0.35; j.sLy = 0.53; j.sLz = 0; j.eL = -1.95;
-    j.sRx = -0.35; j.sRy = -0.53; j.sRz = 0; j.eR = -1.95;
-    j.wtL = j.wtR = -0.45; j.wfL = j.wfR = 0.3; j.wdL = j.wdR = -0.75;
-    j.fsL = j.fsR = -0.75;
+  /** Pranam hands: palms pressed flat together in front of the heart, fingers and thumbs straight up. Solved on
+   *  Arjun by measuring the skin itself, with the hands held at heart height (wrists ~24 cm below the neck, fingertips
+   *  ~8 cm below it): the heels of the palms, the palms, thumbs and little fingers meet and nothing passes through
+   *  (the old pose touched only at the thumbs, the fingers ~7 cm apart; the fingers had a slight backward bend that
+   *  opened a V between the hands, so they are straight now, the user: "make the fingers straight"). `join` 0..1
+   *  brings the hands together: below 1 they are apart and a little open, so the pranam can close slowly. */
+  private static namaste(j: J, join = 1) {
+    const apart = 1 - join;
+    j.sLx = -0.128; j.sLy = 0.437 - 0.3 * apart; j.sLz = 0.307; j.eL = -1.838;
+    j.sRx = -0.128; j.sRy = -0.437 + 0.3 * apart; j.sRz = -0.307; j.eR = -1.838;
+    j.wtL = j.wtR = -0.596; j.wfL = j.wfR = 0.113; j.wdL = j.wdR = -0.886;
+    j.cL = j.cR = 0.085 + 0.15 * apart; j.tL = j.tR = 0.3 * apart;
+    j.fsL = j.fsR = -1.6 + 1.2 * apart; // pressed closed (below -1), loosely apart while the hands come up
+    return j;
+  }
+
+  /** `namaste` plus this body's correction (blended in with `join`). */
+  private namasteFor(j: J, join = 1) {
+    PersonModel.namaste(j, join);
+    const f = this.namasteFix;
+    const k = join;
+    j.sLx += (f.sx ?? 0) * k; j.sRx += (f.sx ?? 0) * k;
+    j.sLy += (f.sy ?? 0) * k; j.sRy -= (f.sy ?? 0) * k;
+    j.sLz += (f.sz ?? 0) * k; j.sRz -= (f.sz ?? 0) * k;
+    j.eL += (f.e ?? 0) * k; j.eR += (f.e ?? 0) * k;
+    j.wtL += (f.wt ?? 0) * k; j.wtR += (f.wt ?? 0) * k;
+    j.wfL += (f.wf ?? 0) * k; j.wfR += (f.wf ?? 0) * k;
+    j.wdL += (f.wd ?? 0) * k; j.wdR += (f.wd ?? 0) * k;
+    j.cL += (f.c ?? 0) * k; j.cR += (f.c ?? 0) * k;
     return j;
   }
   /** Conversational hands: the right hand opens and turns palm-up as a point is made, now and
@@ -850,10 +874,10 @@ export class PersonModel {
 
   /** Sashtang dandavat: namaste, kneel, bow, lie flat with arms stretched overhead, rise. */
   private dandavatAt(t: number): J {
-    const stand = PersonModel.namaste(this.standing());
+    const stand = this.namasteFor(this.standing());
     stand.sp = 0.15;
     stand.hd = 0.25;
-    const kneel = PersonModel.namaste(this.standing());
+    const kneel = this.namasteFor(this.standing());
     Object.assign(kneel, { hy: 0.49 * this.s, sp: 0.22, hd: 0.25, tLx: 0, tRx: 0, kL: 1.57, kR: 1.57 });
     const bow = PersonModel.overhead(this.standing());
     Object.assign(bow, { hy: 0.45 * this.s, hx: 0.6, tLx: -0.6, tRx: -0.6, kL: 1.57, kR: 1.57, sp: 0.85, hd: 0.1 });
@@ -1064,12 +1088,14 @@ export class PersonModel {
 
     switch (this.pose) {
       case "pranam":
-        PersonModel.namaste(j);
-        j.hd = 0.28;
+      {
+        // the hands rise apart, then the palms close slowly and press together (the user: "touch each other slowly")
+        const k = Math.min(1, Math.max(0, (this.poseT - 0.35) / 0.9));
+        this.namasteFor(j, k * k * (3 - 2 * k));
+        j.hd = 0.28 * Math.min(1, this.poseT / 1.1);
         j.sp += 0.08;
-        // palms pressed flat together, fingers pointing up
-        j.cL = j.cR = -0.1; j.tL = j.tR = 0.05; j.fsL = j.fsR = -0.75; // palms pressed, fingers together
         break;
+      }
       case "clap": {
         // taali with the aarti: palms meet in front of the chest about twice a second
         const meet = 1 - Math.abs(Math.sin(this.t * Math.PI * 2.1 + this.clapPhase));
@@ -1378,8 +1404,8 @@ export class PersonModel {
         };
       case "namaste": {
         const q = { ...j };
-        PersonModel.namaste(q);
-        return { ...q, hd: 0.25, sp: j.sp + 0.08, cL: -0.1, cR: -0.1, tL: 0.05, tR: 0.05, fsL: -0.75, fsR: -0.75 };
+        this.namasteFor(q);
+        return { ...q, hd: 0.25, sp: j.sp + 0.08 };
       }
       case "scratch": // scratches his head
         return { sRx: -1.2, sRz: 0.75, eR: -2.4, wfR: 0.25 * S(t * 14), cR: 0.45, tR: 0.3, hd: 0.15, hdy: j.hdy - 0.2 };
@@ -1938,6 +1964,32 @@ const ARM_OUT: Record<string, number> = {
   kamla: 0.13, dadi: 0.12, lady_saree1: 0.13, lady_saree2: 0.14, sadhu: 0.1,
   lady_salwar1: 0.09, lady_salwar2: 0.1, student_girl: 0.05, pandit: 0.06,
   biz_bundi: 0.08, shop_kurta: 0.07, gopal: 0.07,
+};
+
+/** Per-body correction to the pranam hands (added to `namaste`): every Blender body has its own shoulders, arm
+ *  length, hand size and arm-out, so the same angles left some bodies' palms 3–4 cm apart and others' fingers
+ *  crossing. Each was solved in the model studio by measuring the skin, so the heels of the palms, palms, thumbs
+ *  and fingers meet (within ~1–2 cm at the index tips) with the hands at heart height. */
+type NamasteFix = Partial<Record<"sx" | "sy" | "sz" | "e" | "wt" | "wf" | "wd" | "c", number>>;
+const NAMASTE_FIX: Record<string, NamasteFix> = {
+  arjun: { wd: -0.02 },
+  pandit: { sx: -0.1, sz: 0.07, e: -0.01, wt: 0.09, wf: 0.03, wd: 0.09, c: -0.02 },
+  kamla: { sx: -0.09, sy: 0.08, sz: -0.02, e: -0.02, wt: 0.01, wd: -0.06, c: -0.09 },
+  dadi: { sx: -0.09, sy: 0.12, sz: 0.01, e: -0.09, wt: 0.13, wf: 0.04, wd: -0.12, c: -0.01 },
+  ramesh: { sx: -0.01, sz: 0.01, wd: 0.03 },
+  mehta: { sx: -0.01, sz: 0.01, wt: 0.06, wf: -0.01, wd: -0.02, c: -0.02 },
+  gopal: { sx: -0.03, sz: 0.04, e: 0.01, wt: 0.02, wf: -0.15, wd: -0.13, c: -0.09 },
+  sadhu: { sx: -0.13, sy: 0.01, sz: 0.09, e: 0.03, wt: 0.1, wd: -0.1 },
+  lady_saree1: { sx: -0.12, sy: 0.01, sz: 0.04, e: 0.03, wt: -0.04, wf: -0.14, wd: -0.22, c: -0.06 },
+  lady_saree2: { sx: -0.12, sy: 0.07, sz: -0.02, e: 0.01, wf: 0.08, wd: 0.01, c: -0.08 },
+  lady_salwar1: { sx: -0.03, sy: 0.07, sz: 0.09, e: -0.03, wt: -0.08, wf: 0.01, wd: -0.06, c: -0.09 },
+  lady_salwar2: { sx: -0.1, sy: -0.04, sz: 0.1, e: 0.04, wt: -0.04, wf: -0.06, c: -0.07 },
+  student_girl: { sx: -0.04, sy: 0.03, sz: 0.05, e: -0.01, wt: -0.14, wf: -0.15, wd: -0.12, c: -0.06 },
+  young_man: { sy: 0.01, sz: -0.04, e: -0.01, wt: 0.05, wf: -0.03, wd: -0.15, c: 0.01 },
+  biz_tie: { sx: 0.03, sy: 0.01, e: -0.01, wt: 0.03, wf: -0.1, wd: -0.14, c: -0.02 },
+  biz_bundi: { sx: -0.07, sz: 0.06, e: 0.02, wt: 0.02, wf: -0.16, wd: -0.15, c: -0.07 },
+  shop_halfshirt: { sx: -0.07, sz: 0.05, e: -0.03, wt: 0.14, wf: -0.1, wd: -0.22, c: 0.03 },
+  shop_kurta: { sx: -0.04, sy: 0.06, sz: -0.03, wt: 0.04, wf: 0.04, wd: -0.05, c: -0.04 },
 };
 
 /** Random townsfolk for crowds: every face, body, skin tone and outfit differs. */

@@ -695,7 +695,8 @@ export class SkinnedBody {
       // spread closes as the hand curls (a fist has its fingers together)
       // (the MPFB rest hand is already splayed: below 0 closes the fingers in from it)
       const cc = Math.max(0, Math.min(1, c));
-      const sp = Math.max(-1, Math.min(1, (L ? h.fsL : h.fsR) ?? -0.45)) * (1 - cc) - cc;
+      // (below -1: pressed closed, as in pranam, where the slim fingers otherwise showed gaps)
+      const sp = Math.max(-1.6, Math.min(1, (L ? h.fsL : h.fsR) ?? -0.45)) * (1 - cc) - cc;
       // life: relaxed hands are never quite still (tiny, slow, out-of-step finger drift); none in
       // a fist or a held mudra, where the hand is set
       const life = Math.max(0, 1 - Math.abs(c - 0.3) * 2.2) * 0.045;
