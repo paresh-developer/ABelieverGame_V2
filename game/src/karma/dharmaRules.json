@@ -42,6 +42,10 @@
     { "id": "hit_animal",         "label": "Hit the gau mata while driving",                "punya": 0,  "paap": 12, "sh": -10, "cooldown": 3 },
     { "id": "hit_dog",            "label": "Hit a street dog while driving",                "punya": 0,  "paap": 10, "sh": -8,  "cooldown": 3 },
     { "id": "hit_person",         "label": "Hit a person while driving",                    "punya": 0,  "paap": 15, "sh": -12, "cooldown": 3 },
-    { "id": "seva_complete",      "label": "Brought flowers and ghee for the Sandhya Aarti","punya": 10, "paap": 0,  "sh": 5,   "once": true }
+    { "id": "seva_complete",      "label": "Brought flowers and ghee for the Sandhya Aarti","punya": 10, "paap": 0,  "sh": 5,   "once": true },
+    { "id": "havan_ahuti",        "label": "Offered an ahuti of ghee and samagri in the havan", "punya": 4, "paap": 0, "sh": 3, "once": true },
+    { "id": "katha_shravan",      "label": "Listened to the Shiv Mahapuran katha to the end", "punya": 5,  "paap": 0,  "sh": 4,   "once": true },
+    { "id": "ask_guidance",       "label": "Took a worry to Pandit-ji with humility",       "punya": 2,  "paap": 0,  "sh": 2,   "once": true },
+    { "id": "prasad_receive",     "label": "Received Mahadev's prasad with both palms",     "punya": 3,  "paap": 0,  "sh": 2,   "once": true }
   ]
 }

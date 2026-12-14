@@ -1720,8 +1720,9 @@ def make(cid):
         kurta(B, c["kurta"])
         trousers(B, c["pants"], name="Pyjama")
     elif outfit == "priest":
+        # bare-chested with janeu and mala, as a pujari performs the aarti (the skin-tight
+        # angavastram strips read as odd panels on the chest: angavastram() is kept for later)
         dhoti(B, (0.7, 0.64, 0.5), (0.6, 0.18, 0.01), length=-0.02)
-        angavastram(B)
     elif outfit == "sadhu":
         sadhu_robe(B, (0.42, 0.1, 0.008))
     elif outfit == "saree":

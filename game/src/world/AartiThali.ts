@@ -1,10 +1,31 @@
-import { Color3, Constants, DynamicTexture, Mesh, MeshBuilder, PointLight, Scene, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import { Color3, Constants, DynamicTexture, Mesh, MeshBuilder, PointLight, Quaternion, Scene, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+
+/** Where a closed hand holds something: the middle of the fist's hollow and the way through it
+ *  (toward the thumb side). See SkinnedBody.grip. */
+export interface Grip {
+  pos: Vector3;
+  axis: Vector3;
+}
 
 /**
  * The aarti thali Pandit-ji holds: a brass plate with a five-wick panch-aarti diya, kumkum,
  * rice and marigolds, and a brass ghanti for the other hand. The plate is kept level and
  * placed on the right palm every frame, so it moves exactly with the hand; its flames light the scene.
  */
+/** The point of the ghanti's handle (up from the bell's mouth end of the handle) held in the fist. */
+const GRIP_Y = 0.06;
+/** The plate: radius, its centre from the root (up, forward), and how far its rim sits in the hand. */
+const PLATE_R = 0.15;
+const PLATE_Y = 0.02;
+const PLATE_Z = 0.06;
+const RIM_IN = 0.025;
+
+/** Where a hand pinches a plate's rim, and the way the fingers point (level). See SkinnedBody.pinch. */
+export interface Rim {
+  pos: Vector3;
+  dir: Vector3;
+}
+
 export class AartiThali {
   readonly root: TransformNode;
   private flames: Mesh[] = [];
@@ -93,19 +114,32 @@ export class AartiThali {
     bell.parent = palmL;
     bell.position.set(0, -0.02, 0.02);
     this.bell = bell;
-    add(MeshBuilder.CreateCylinder("ghantiHandle", { diameter: 0.022, height: 0.11, tessellation: 8 }, scene), brass, 0, 0.04, 0, bell);
-    add(MeshBuilder.CreateSphere("ghantiTop", { diameter: 0.035, segments: 6 }, scene), brass, 0, 0.1, 0, bell);
+    // (the handle runs through the fist: GRIP_Y is the point held, in the middle of the fist)
+    add(MeshBuilder.CreateCylinder("ghantiHandle", { diameter: 0.022, height: 0.13, tessellation: 8 }, scene), brass, 0, 0.055, 0, bell);
+    add(MeshBuilder.CreateSphere("ghantiTop", { diameter: 0.035, segments: 6 }, scene), brass, 0, 0.125, 0, bell);
     add(MeshBuilder.CreateCylinder("ghantiBell", { diameterTop: 0.03, diameterBottom: 0.085, height: 0.08, tessellation: 16 }, scene), brass, 0, -0.045, 0, bell);
     add(MeshBuilder.CreateSphere("ghantiClapper", { diameter: 0.02, segments: 4 }, scene), m("#7a5a14"), 0, -0.085, 0, bell);
   }
 
-  /** Put the plate on the right palm, level, turned with the priest; flicker the flames. */
-  follow(palmR: TransformNode, yaw: number, dt: number) {
+  /** Put the plate on the right palm, level, turned with the priest; flicker the flames. With a
+   *  grip (bodies with finger bones), the ghanti's handle goes through the left fist. */
+  follow(palmR: TransformNode, yaw: number, dt: number, grip?: Grip | null, rim?: Rim | null) {
     this.t += dt;
-    palmR.computeWorldMatrix(true);
-    const p = palmR.getAbsolutePosition();
-    this.root.position.copyFrom(p);
-    this.root.rotation.set(0, yaw, 0);
+    let p: Vector3;
+    if (rim) {
+      // held by the rim: the plate reaches out past the fingers, its edge between thumb and fingers
+      const yawR = Math.atan2(rim.dir.x, rim.dir.z);
+      const c = rim.pos.add(rim.dir.scale(PLATE_R - RIM_IN));
+      // the plate's centre sits (0, PLATE_Y, PLATE_Z) from the root, turned with it
+      p = c.subtract(new Vector3(Math.sin(yawR) * PLATE_Z, PLATE_Y, Math.cos(yawR) * PLATE_Z));
+      this.root.position.copyFrom(p);
+      this.root.rotation.set(0, yawR, 0);
+    } else {
+      palmR.computeWorldMatrix(true);
+      p = palmR.getAbsolutePosition();
+      this.root.position.copyFrom(p);
+      this.root.rotation.set(0, yaw, 0);
+    }
     // flames lean back as the plate moves, and flicker
     this.flames.forEach((f, i) => {
       const k = 0.85 + Math.sin(this.t * 17 + i * 1.7) * 0.1 + Math.random() * 0.08;
@@ -115,7 +149,17 @@ export class AartiThali {
     this.light.position.set(p.x, p.y + 0.2, p.z);
     this.light.intensity = 1.3 + Math.sin(this.t * 13) * 0.12 + Math.random() * 0.08;
     // the bell swings as it is rung
-    this.bell.rotation.z = Math.sin(this.t * 11) * 0.35;
+    const swing = Math.sin(this.t * 11) * 0.35;
+    if (grip) {
+      // handle along the fist's axis, held at GRIP_Y, swinging a little about the forward axis
+      const b = this.bell;
+      b.parent = null;
+      const q = (b.rotationQuaternion ??= new Quaternion());
+      Quaternion.FromUnitVectorsToRef(Vector3.Up(), grip.axis, q);
+      q.multiplyInPlace(Quaternion.RotationAxis(Vector3.Forward(), swing * 0.4));
+      const up = grip.axis.scale(GRIP_Y);
+      b.position.copyFrom(grip.pos).subtractInPlace(up);
+    } else this.bell.rotation.z = swing;
   }
 
   dispose() {

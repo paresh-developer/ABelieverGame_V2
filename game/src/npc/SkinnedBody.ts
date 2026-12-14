@@ -156,6 +156,9 @@ function load(scene: Scene, id: string) {
  * moves with the legs, drapes over the lap when seated and hangs with the shins.
  * Works in the mesh's own (bind) space: leg landmarks are found from the body's own vertices.
  */
+/** Fewer thigh vertices than this on a side: the legs were removed under the cloth (see loosenSkirts). */
+const LEG_SKIN = 150;
+
 function loosenSkirts(meshes: Mesh[]) {
   type Data = { mesh: Mesh; pos: FloatArray; idx: FloatArray; wts: FloatArray; b: number[] };
   const all: Data[] = [];
@@ -183,10 +186,26 @@ function loosenSkirts(meshes: Mesh[]) {
       else if (bi === b[3] || bi === b[4]) knee = Math.max(knee, y);
     }
   }
-  if (nL < 20 || nR < 20 || !isFinite(knee)) return;
+  let hipTop = Math.min(topL, topR);
+  if (nL < LEG_SKIN || nR < LEG_SKIN || !isFinite(knee)) {
+    // little leg skin left (under a full-length saree the export removes the legs, which would
+    // otherwise come up through the lap seated): the landmarks from the leg bones instead
+    const sk = all[0]?.mesh.skeleton;
+    if (!sk) return;
+    const head = (n: string) => {
+      const bone = sk.bones[sk.getBoneIndexByName(n)];
+      return bone ? bone.getAbsoluteInverseBindMatrix().clone().invert().getTranslation() : null;
+    };
+    const [tl, tr, kl, kr] = ["thigh_l", "thigh_r", "calf_l", "calf_r"].map(head);
+    if (!tl || !tr || !kl || !kr) return;
+    cL.copyFrom(tl.add(kl).scale(0.5));
+    cR.copyFrom(tr.add(kr).scale(0.5));
+    nL = nR = 1;
+    hipTop = Math.min(tl.y, tr.y);
+    knee = Math.max(kl.y, kr.y) + 0.03;
+  }
   cL.scaleInPlace(1 / nL);
   cR.scaleInPlace(1 / nR);
-  const hipTop = Math.min(topL, topR);
   const span = hipTop - knee;
   if (!(span > 0.05)) return;
   const mid = cL.add(cR).scale(0.5);
@@ -576,10 +595,13 @@ export class SkinnedBody {
     const rootW = this.rig.root.getWorldMatrix();
     const fwd = Vector3.TransformNormal(new Vector3(0, 0, 1), rootW).normalize();
     const left = Vector3.TransformNormal(new Vector3(-1, 0, 0), rootW).normalize();
+    const up = Vector3.TransformNormal(new Vector3(0, 1, 0), rootW).normalize();
     const breeze = Math.sin(now * 1.3 + this.seed) * 0.5 + Math.sin(now * 2.9 + this.seed * 2) * 0.3;
     const target = [
-      Math.max(-0.22, Math.min(0.22, Vector3.Dot(acc, fwd) * 0.012 + Vector3.Dot(vel, fwd) * 0.016)) + wind * breeze * 0.05,
-      Math.max(-0.2, Math.min(0.2, -Vector3.Dot(acc, left) * 0.012)) + wind * breeze * 0.04,
+      // the bounce of each stride too: landing (pushed up) the strands flick down and back,
+      // in the air they lift (running; a walk barely stirs them)
+      Math.max(-0.25, Math.min(0.25, Vector3.Dot(acc, fwd) * 0.012 + Vector3.Dot(vel, fwd) * 0.016 + Vector3.Dot(acc, up) * 0.016)) + wind * breeze * 0.05,
+      Math.max(-0.2, Math.min(0.2, -Vector3.Dot(acc, left) * 0.022)) + wind * breeze * 0.04,
     ];
     for (let i = 0; i < 2; i++) {
       // a damped spring toward where the motion pushes it (stiff enough that it never flops)
@@ -587,6 +609,37 @@ export class SkinnedBody {
       H.a[i] += H.v[i] * dt;
     }
     this.pose(H.bone, H.a);
+  }
+
+  /** A closed hand's hold (side 0 left, 1 right): the middle of the fist's hollow, between the
+   *  knuckles, the middle joints and the fingertips' joints, and the way through it from the little
+   *  finger to the index. Null without finger bones. */
+  grip(side: number): { pos: Vector3; axis: Vector3 } | null {
+    const H = this.hands[side];
+    if (!H) return null;
+    const at = (f: number, k: number) => {
+      const n = H.fingers[f][k].node;
+      n.computeWorldMatrix(true);
+      return n.getAbsolutePosition();
+    };
+    const pos = Vector3.Zero();
+    for (const f of [0, 3]) for (const k of [0, 1, 2]) pos.addInPlace(at(f, k));
+    pos.scaleInPlace(1 / 6);
+    const axis = at(0, 0).subtract(at(3, 0)).normalize();
+    return { pos, axis };
+  }
+
+  /** Where a hand pinches the rim of a plate (side 0 left, 1 right): between the thumb's pad and
+   *  the index finger, and the way the fingers point, level. Null without finger bones. */
+  pinch(side: number): { pos: Vector3; dir: Vector3 } | null {
+    const H = this.hands[side];
+    if (!H) return null;
+    const at = (b: Bend) => (b.node.computeWorldMatrix(true), b.node.getAbsolutePosition());
+    const pos = at(H.thumb[2]).add(at(H.fingers[0][1])).scaleInPlace(0.5);
+    const dir = at(H.fingers[1][0]).subtract(at(H.wrist));
+    dir.y = 0;
+    dir.normalize();
+    return { pos, dir };
   }
 
   /** local = R(axis0, a0) x R(axis1, a1) x ... x rest (row vectors: applied in the bone's own frame). */

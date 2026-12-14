@@ -12,6 +12,7 @@ import {
   Vector3,
 } from "@babylonjs/core";
 import { Dhyana } from "../activity/Dhyana";
+import { TempleLife } from "../activity/TempleLife";
 import { AudioSynth } from "../audio/AudioSynth";
 import { Voice, voiceProfile } from "../audio/Voice";
 import { musicEnabled, nightEnabled, setNightEnabled, tr } from "../i18n/lang";
@@ -72,6 +73,7 @@ export class Game implements GameCtx {
   traffic!: Traffic;
   peds!: Pedestrians;
   dhyana!: Dhyana;
+  temple!: TempleLife;
   quality!: Quality;
   street!: StreetLife;
   laari!: Laari;
@@ -181,6 +183,7 @@ export class Game implements GameCtx {
 
     this.mission = new SandhyaAarti(this);
     this.mission.spawn();
+    this.temple = new TempleLife(this, this.mission, lowGfx);
     this.hookVoices();
     this.registerGhat();
     this.registerChabutro();
@@ -205,6 +208,7 @@ export class Game implements GameCtx {
         ...this.traffic.meshes(),
         ...this.peds.npcs().flatMap((n) => n.model.meshes()),
         ...this.mission.npcs().flatMap((n) => n.model.meshes()),
+        ...this.temple.npcs().flatMap((n) => n.model.meshes()),
         ...this.animals.meshes(),
       ] as Mesh[];
     this.quality = new Quality(this.engine, scene, this.cam.camera, this.atmosphere, this.atmosphere.sunDisc, dynamicCasters, () => [...this.district.shadowCasters] as Mesh[]);
@@ -340,7 +344,8 @@ export class Game implements GameCtx {
     this.player.teleport(new Vector3(d.player.x, d.player.y, d.player.z), d.player.yaw);
     this.cam.yaw = d.player.yaw;
     if (this.flags.blessed) this.player.pranaUnlocked = true;
-    const step = Math.min(d.missionStep, STEP.RETURN);
+    // a finished mission stays finished (free roam); one under way picks up before the aarti
+    const step = d.missionStep >= STEP.DONE ? STEP.DONE : Math.min(d.missionStep, STEP.RETURN);
     this.mission.begin(step);
     this.atmosphere.set(Math.min(1, this.time / AARTI_AT), this.nightMix);
     this.wasBlessed = this.karma.blessed;
@@ -376,25 +381,23 @@ export class Game implements GameCtx {
     }
   }
 
+  /**
+   * The mission is complete: a banner at the top and Pandit-ji's word, then the game goes on.
+   * Arjun stays free in Ratnapur (it used to end on the ledger screen with him stuck at the rail);
+   * the ledger is on Tab, and a new journey from the pause menu.
+   */
   finish() {
-    this.state = "end";
-    this.input.allowPointerLock = false;
-    this.input.releasePointer();
-    const s = this.karma.state;
-    const v = this.karma.verdict();
     const blessed = this.karma.blessed;
     const priestWordEn = blessed
       ? "Pandit-ji places his hand on your head: “Shiva walks with you, beta.”"
       : this.karma.low
         ? "Pandit-ji looks at you quietly: “Come back tomorrow, beta. The flame waits.”"
         : "Pandit-ji smiles: “Good. Keep walking towards the light.”";
-    this.hud.showLedger(s.ledger, s.punya, s.paap, s.sh, {
-      title: tr(v.title),
-      text: `${tr(v.text)}\n${tr(priestWordEn)}`,
-      blessed,
-      onAgain: () => this.restart(),
-    });
-    SaveSystem.clear();
+    this.hud.showBanner(tr("Mission complete: Sandhya Aarti Seva"), 5);
+    this.hud.toast(`${tr(this.karma.verdict().title)}
+${tr(priestWordEn)}`, blessed || !this.karma.low);
+    this.audio.chime(true);
+    this.save();
   }
 
   /** Wipe the save and reload; nothing may save again on the way out (a late autosave used to
@@ -501,7 +504,7 @@ export class Game implements GameCtx {
 
   /** Dialogue lines and nearby speech bubbles are spoken aloud, and the speaker's mouth moves. */
   private hookVoices() {
-    const models = () => [this.player.model, ...this.mission.npcs().map((n) => n.model), ...this.peds.npcs().map((n) => n.model)];
+    const models = () => [this.player.model, ...this.mission.npcs().map((n) => n.model), ...this.temple.npcs().map((n) => n.model), ...this.peds.npcs().map((n) => n.model)];
     this.hud.onLine = (speaker, text) => {
       for (const m of models()) m.talking = false;
       if (!speaker) {
@@ -1032,6 +1035,7 @@ export class Game implements GameCtx {
     this.peds.update(dt, this.focus(), mood);
     Npc.player = this.focus();
     this.mission.update(dt);
+    this.temple.update(dt);
     this.skyTick(dt);
     if (this.state !== "play") {
       input.endFrame();

@@ -303,7 +303,18 @@ wrap = [o for o in cloth if not any(d in o.name.lower() for d in DRAPE)]
 drape = [o for o in cloth if o not in wrap]
 dbvh = world_bvh(drape) if drape else None
 bvh = world_bvh(wrap) if wrap else None
-if bvh or dbvh:
+# a full-length skirt (saree, petticoat) hangs loose round the legs, too far off the skin for the
+# checks below: the thighs stayed, and sitting they came up through the lap. Every leg between the
+# waist and the hem is inside it: a ray out of the skin that meets the skirt within LEG_REACH means hidden.
+LONG_SKIRT = ("Saree_Skirt", "Petticoat")
+LEG_REACH = 0.35
+skirts = [o for o in wrap if o.name.startswith(LONG_SKIRT)]
+sbvh = world_bvh(skirts) if skirts else None
+if skirts:
+    zs = [(o.matrix_world @ v.co).z for o in skirts for v in o.data.vertices]
+    hem, waist = min(zs) + 0.03, max(zs) - 0.06
+    log("long skirt: legs hidden from", round(hem, 3), "to", round(waist, 3))
+if bvh or dbvh or sbvh:
     bm = bmesh.new()
     bm.from_mesh(body.data)
     bm.verts.ensure_lookup_table()
@@ -316,7 +327,8 @@ if bvh or dbvh:
         hit = bvh.ray_cast(p - n * 0.004, n, 0.07) if bvh else (None,)
         near = bvh.find_nearest(p, 0.012) if bvh else (None,)
         dnear = dbvh.find_nearest(p, 0.006) if dbvh else (None,)
-        if hit[0] is not None or near[0] is not None or dnear[0] is not None:
+        leg = sbvh.ray_cast(p - n * 0.004, n, LEG_REACH) if sbvh and hem < p.z < waist else (None,)
+        if hit[0] is not None or near[0] is not None or dnear[0] is not None or leg[0] is not None:
             covered.add(v.index)
     gone = [f for f in bm.faces if all(v.index in covered for v in f.verts)]
     bmesh.ops.delete(bm, geom=gone, context="FACES")

@@ -1,7 +1,7 @@
 import { SkinnedBody, type FacePose, type PersonRig } from "./SkinnedBody";
 import { Wind } from "../world/Wind";
 import { adminSettings } from "../admin/settings";
-import { AbstractMesh, Bone, BoundingInfo, Color3, Matrix, Mesh, MeshBuilder, Scene, Skeleton, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
+import { AbstractMesh, Bone, BoundingInfo, Color3, Matrix, Mesh, MeshBuilder, type Node, Quaternion, Scene, Skeleton, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
 
 /**
  * Procedural low-poly person: a jointed skeleton of TransformNodes (hips, spine, head, shoulders,
@@ -118,6 +118,9 @@ interface J {
   hz: number; // hip forward offset
   hx: number; // whole-body pitch about the hips (+ = forward)
   sp: number; // spine bow (+ = forward)
+  // the stride through the trunk: pelvis turn and tilt, and the chest turning and leaning back the
+  // other way above it (walking and running; 0 standing)
+  py: number; pr: number; tw: number; sz: number;
   hd: number; // head nod (+ = down)
   hdy: number; // head turn
   sLx: number; sLy: number; sLz: number; eL: number; eLz: number;
@@ -137,7 +140,7 @@ interface J {
   toeL: number; toeR: number; // toes bent up at the ball of the foot (push-off)
 }
 const KEYS = Object.keys({
-  hy: 0, hz: 0, hx: 0, sp: 0, hd: 0, hdy: 0,
+  hy: 0, hz: 0, hx: 0, sp: 0, py: 0, pr: 0, tw: 0, sz: 0, hd: 0, hdy: 0,
   sLx: 0, sLy: 0, sLz: 0, eL: 0, eLz: 0, sRx: 0, sRy: 0, sRz: 0, eR: 0, eRz: 0,
   tLx: 0, tLy: 0, kL: 0, kLz: 0, tRx: 0, tRy: 0, kR: 0, kRz: 0, skirt: 0, aL: 0, aR: 0,
   cL: 0, cR: 0, tL: 0, tR: 0, iL: 0, iR: 0, fsL: 0, fsR: 0, wfL: 0, wfR: 0, wdL: 0, wdR: 0, wtL: 0, wtR: 0, toeL: 0, toeR: 0,
@@ -306,6 +309,8 @@ export class PersonModel {
   private lastAntic: Antic | null = null;
   /** Carries something in the right hand (briefcase, walking stick): that hand grips. */
   private grip = false;
+  /** Walks with a stick (Dadi): sitting, both hands rest on top of it. */
+  private stick = false;
   /** Extra outward shoulder roll for the worn body's garment (see ARM_OUT). */
   private armOut = 0;
   /** Hand-held props that the Blender body lacks (Dadi's stick), shown with it. */
@@ -381,6 +386,7 @@ export class PersonModel {
     const ex0 = spec.extras ?? [];
     this.idleKind = ex0.includes("stick") ? "elder" : ex0.includes("janeu") ? "priest" : "plain";
     this.grip = ex0.includes("briefcase") || ex0.includes("stick");
+    this.stick = ex0.includes("stick");
     const torsoLen = 0.45 * s;
     const upperArm = 0.29 * s;
     const foreArm = 0.25 * s;
@@ -791,7 +797,7 @@ export class PersonModel {
   private standing(): J {
     const st = this.spec.stoop ?? 0;
     return {
-      hy: this.hipY, hz: 0, hx: 0, sp: st, hd: -st * 0.6, hdy: 0,
+      hy: this.hipY, hz: 0, hx: 0, sp: st, py: 0, pr: 0, tw: 0, sz: 0, hd: -st * 0.6, hdy: 0,
       sLx: 0.02, sLy: 0, sLz: -0.08, eL: -0.14, eLz: 0,
       sRx: 0.02, sRy: 0, sRz: 0.08, eR: -0.14, eRz: 0,
       tLx: 0, tLy: 0, kL: 0.02, kLz: 0, tRx: 0, tRy: 0, kR: 0.02, kRz: 0, aL: -0.02, aR: -0.02,
@@ -938,13 +944,20 @@ export class PersonModel {
     const ph = this.phase;
     const sw = Math.sin(ph) * swing;
     if (moving) {
-      j.tLx = sw - r * 0.12;
-      j.tRx = -sw - r * 0.12;
-      // walk: a light bend as the leg swings through; run: knees always bent, heels kick up behind
+      // thighs (+x = back). Run: more reach in front than behind (hip extension stays small).
+      const runTh = (p: number) => -0.2 + 0.55 * Math.sin(p);
+      j.tLx = sw * (1 - r) + r * runTh(ph);
+      j.tRx = -sw * (1 - r) + r * runTh(ph + Math.PI);
+      // walk: a light bend as the leg swings through
       const kickL = Math.max(0, Math.sin(ph + 1.4));
       const kickR = Math.max(0, Math.sin(ph + 1.4 + Math.PI));
-      j.kL = 0.05 + swing * 1.3 * kickL * (1 - r) + r * (0.42 + 1.55 * kickL);
-      j.kR = 0.05 + swing * 1.3 * kickR * (1 - r) + r * (0.42 + 1.55 * kickR);
+      // run: the stance leg (moving back under the body, phase -pi/2..pi/2) stays nearly straight,
+      // giving a little as it takes the weight; after toe-off the heel folds up behind, most as the
+      // thigh comes through, and the leg opens again to land (it used to fold the knee in stance and
+      // swing a straight leg forward: a crouching shuffle)
+      const runKnee = (p: number) => 0.28 + 0.22 * Math.max(0, Math.cos(p)) + 1.45 * Math.max(0, Math.sin(p - 1.3)) ** 1.5;
+      j.kL = (0.05 + swing * 1.3 * kickL) * (1 - r) + r * runKnee(ph);
+      j.kR = (0.05 + swing * 1.3 * kickR) * (1 - r) + r * runKnee(ph + Math.PI);
       // feet roll heel -> flat -> toe: heel strike with the toes up, push off from the toes,
       // toes lifted to clear the ground on the swing (pointed when running)
       const foot = (phase: number, th: number, kn: number) => {
@@ -961,8 +974,9 @@ export class PersonModel {
       const w = Math.sin(ph);
       const walkL = -sw * 0.75;
       const walkR = sw * 0.75;
-      const runL = -w * 0.42 + 0.12;
-      const runR = w * 0.42 + 0.12;
+      // a fuller arm drive from the shoulder, opposite to the legs
+      const runL = -w * 0.55 + 0.14;
+      const runR = w * 0.55 + 0.14;
       j.sLx = walkL * (1 - r) + runL * r;
       j.sRx = walkR * (1 - r) + runR * r;
       j.eL = (-0.2 - swing * 0.35 - Math.max(0, -sw) * 0.4) * (1 - r) + r * (-1.4 - Math.max(0, w) * 0.18);
@@ -987,6 +1001,20 @@ export class PersonModel {
       j.sp += Math.min(0.22, speed * 0.035) * (1 - r) + r * 0.16;
       j.hd -= r * 0.1; // eyes stay on the road while leaning in
       j.hdy = Math.sin(ph) * 0.04 * (1 - r * 0.6);
+      // the neck takes each landing: a small nod down as the foot strikes, back up in the air
+      j.hd += r * 0.045 * Math.cos(2 * ph) + (1 - r) * 0.012 * Math.cos(2 * ph);
+      // the back works with the stride: the pelvis turns with the leg that swings forward and drops
+      // on the side of the swinging leg; the chest turns the other way (with the opposite arm) and
+      // leans back over the hips; the head stays on the road. (It used to ride on a stiff back.)
+      const s1 = Math.sin(ph), c1 = Math.cos(ph);
+      const pyA = 0.07 + 0.04 * r; // pelvis turn
+      const chA = 0.06 + 0.07 * r; // the chest's own turn (from straight ahead)
+      const rollA = 0.035 + 0.02 * r;
+      j.py = -pyA * s1;
+      j.tw = (chA + pyA) * s1;
+      j.hdy -= chA * s1;
+      j.pr = -rollA * c1;
+      j.sz = rollA * 0.8 * c1;
     } else {
       // breathing: chest rises, shoulders lift a little
       const br = Math.sin(this.t * 1.7);
@@ -1044,13 +1072,15 @@ export class PersonModel {
         j.sRy = -0.28 + Math.sin(w) * 0.3 * size;
         j.eR = -0.75 - Math.cos(w) * 0.1 * size;
         j.sp += 0.04;
-        // left hand rings the ghanti, held up beside the face
-        j.sLx = -0.55; j.sLy = 0.25; j.eL = -1.25 + Math.sin(t * 11) * 0.1;
+        // left hand rings the ghanti, held up out to the side (clear of the circling thali)
+        j.sLx = -0.55; j.sLy = 0.05; j.eL = -1.25 + Math.sin(t * 11) * 0.1;
         j.hd = 0.06 + Math.cos(w) * 0.03 * size; // eyes follow the flame
-        // right hand under the thali, palm up; left hand closed round the ghanti's handle,
-        // the wrist doing the ringing
-        j.cR = 0.55; j.tR = 0.6; j.wtR = 1.35; j.wfR = -0.15;
-        j.cL = 0.85; j.tL = 0.75; j.wfL = Math.sin(t * 11) * 0.25;
+        // right hand holds the thali by its rim: palm down, thumb on top, fingers together under
+        // the plate (AartiThali puts the rim there). Left hand a full fist round the ghanti's
+        // handle, the thumb resting along it (a bigger thumb curl hooks it), the wrist ringing.
+        // Tuned close up on Pandit-ji in the model studio.
+        j.cR = 0.35; j.tR = 0; j.fsR = -0.8; j.wtR = 0.6; j.wfR = 0;
+        j.cL = 1; j.tL = 0.15; j.fsL = -1; j.wfL = Math.sin(t * 11) * 0.25;
         break;
       }
       case "shoes": {
@@ -1133,6 +1163,15 @@ export class PersonModel {
         // sitting back against the bench: an elder's stoop eases (Dadi was folded over her lap)
         j.sp = (this.spec.stoop ?? 0) * 0.4 + 0.06 + Math.sin(this.t * 1.5) * 0.008;
         j.hd = 0.04;
+        if (this.stick) {
+          // an elder with a stick: it stands between the feet (putStick) and both hands rest on
+          // its top, one over the other, knees together (tuned on Dadi in the model studio)
+          Object.assign(j, {
+            sLx: -0.85, sRx: -0.85, eL: -0.45, eR: -0.45, sLy: 0.38, sRy: -0.38, sLz: 0, sRz: 0,
+            cL: 0.55, cR: 0.6, tL: 0.4, tR: 0.4, fsL: -0.8, fsR: -0.8, wtL: 0.3, wtR: 0.3, wfL: 0.35, wfR: 0.35,
+            tLy: -0.02, tRy: 0.02,
+          });
+        }
         break;
       case "sit":
         // cross-legged (sukhasana), hands resting on the knees
@@ -1180,7 +1219,7 @@ export class PersonModel {
     if (this.holdHand < 0) { j.cL = H.c; j.tL = H.t; j.fsL = H.fs; j.wtL = H.wt; }
     if (this.holdHand > 0) { j.cR = H.c; j.tR = H.t; j.fsR = H.fs; j.wtR = H.wt; }
     // carried things are gripped: briefcase handle or walking stick in the right hand
-    if (this.grip && this.pose !== "pranam" && this.pose !== "dandavat" && this.pose !== "clap") {
+    if (this.grip && this.pose !== "pranam" && this.pose !== "dandavat" && this.pose !== "clap" && !this.stickDown) {
       j.cR = 0.9; j.tR = 0.8; j.iR = 0;
     }
     // development: joint values to try live from the console, e.g. game.player.model.tune = { wfR: 0.5 }
@@ -1599,8 +1638,8 @@ export class PersonModel {
     for (const key of KEYS) j[key] = j === target ? target[key] : j[key] + (target[key] - j[key]) * k;
     this.j = j;
     this.hips.position.set(0, j.hy, j.hz);
-    this.hips.rotation.set(j.hx, 0, 0);
-    this.spine.rotation.set(j.sp, 0, 0);
+    this.hips.rotation.set(j.hx, j.py, j.pr);
+    this.spine.rotation.set(j.sp, j.tw, j.sz);
     this.head.rotation.set(j.hd, j.hdy, 0);
     // a worn Blender body with a wide saree / robe / kameez: arms hang a touch outward so the hands
     // stay outside the cloth (not while binding: the skin is detached then)
@@ -1647,7 +1686,44 @@ export class PersonModel {
       }
       this.pose = p;
       this.poseT = 0;
+      this.putStick();
     }
+  }
+
+  /** The walking stick while its owner sits: where it was in the hand (null while in the hand). */
+  private stickDown: { parent: Node | null; pos: Vector3 } | null = null;
+
+  /**
+   * Sitting down, an elder doesn't keep the stick in the fist (it went diagonally through her lap):
+   * on a bench it stands between her feet under both hands, sitting on the ground it lies beside her. Standing
+   * up, it goes back in the hand.
+   */
+  private putStick() {
+    const st = this.props.find((m) => m.name.endsWith("_stick"));
+    if (!st) return;
+    const seat = this.pose === "bench" ? "bench" : this.pose === "sit" ? "ground" : null;
+    if (!seat) {
+      if (this.stickDown) {
+        st.parent = this.stickDown.parent;
+        st.position.copyFrom(this.stickDown.pos);
+        st.rotationQuaternion = null;
+        st.rotation.setAll(0);
+        this.stickDown = null;
+      }
+      return;
+    }
+    this.stickDown ??= { parent: st.parent, pos: st.position.clone() };
+    st.parent = this.root;
+    // ends of the stick in the person's own frame (+x their right, +z forward), metres
+    const [a, b] =
+      seat === "bench"
+        ? [new Vector3(0, 0.01, 0.55), new Vector3(0, 0.78, 0.43)] // between the feet, both hands on top
+        : [new Vector3(0.42, 0.02, 0.35), new Vector3(0.4, 0.02, -0.5)]; // lying alongside
+    const d = b.subtract(a);
+    const len = d.length();
+    st.position.copyFrom(a.add(b).scale(0.5));
+    st.rotationQuaternion ??= new Quaternion();
+    Quaternion.FromUnitVectorsToRef(Vector3.Up(), d.scale(1 / len), st.rotationQuaternion);
   }
 
   /** True while a full-body pose is playing that must not be interrupted by walking. */

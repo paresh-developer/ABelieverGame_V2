@@ -20,6 +20,7 @@ import {
 import { type Antic, type Expression, type Joints, type Pose, PersonModel } from "../npc/PersonModel";
 import type { FacePose } from "../npc/SkinnedBody";
 import { setCharacterTextures } from "../npc/SkinnedBody";
+import { AartiThali } from "../world/AartiThali";
 import { Wind } from "../world/Wind";
 import { MODELS, type StudioModel } from "./models";
 
@@ -166,6 +167,8 @@ export class Studio {
   private running = false;
   /** People switched away from before their body arrived: it is cleared when it does. */
   private stale: { m: PersonModel; t: number }[] = [];
+  /** The aarti thali and ghanti, in the hands while the aarti plays (as in the mission). */
+  private thali: AartiThali | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -262,6 +265,8 @@ export class Studio {
   }
 
   private unload() {
+    this.thali?.dispose();
+    this.thali = null;
     const m = this.model;
     if (!m) return;
     if (this.loading && !m.skin) this.stale.push({ m, t: performance.now() });
@@ -325,7 +330,10 @@ export class Studio {
     const a = ANIMS.find((x) => x.id === id) ?? ANIMS[0];
     this.anim = a;
     const m = this.model;
+    this.thali?.dispose();
+    this.thali = null;
     if (!m) return;
+    if (a.id === "aarti") this.thali = new AartiThali(this.scene, m.palmL);
     // back to a plain standing person first
     m.stopAnticNow();
     m.antics = false;
@@ -526,6 +534,10 @@ export class Studio {
     m.holdStill();
     if (this.loop && this.anim.ended?.(m) && dt > 0) this.restart();
     m.update(dt, this.speed);
+    if (this.thali) {
+      const f = m.root.getDirection(Vector3.Forward());
+      this.thali.follow(m.palmR, Math.atan2(f.x, f.z), dt, m.skin?.grip(0), m.skin?.pinch(1));
+    }
     if (this.follow) {
       const p = this.focusPoint();
       // close-ups track the part closely; the whole body only drifts after it

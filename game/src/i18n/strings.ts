@@ -235,4 +235,246 @@ export const STRINGS: Record<string, { hi: string; gu: string }> = {
     hi: "आज न बड़ा पुण्य, न बड़ा पाप। कल एक और मौका है।",
     gu: "આજે ન મોટું પુણ્ય, ન મોટું પાપ. કાલે બીજી તક છે.",
   },
+
+  // ---------------------------------------------------------------- temple life: havan, katha, Pandit-ji
+  "(move to stand up)": {
+    hi: "(उठने के लिए चलें)",
+    gu: "(ઊભા થવા માટે ચાલો)",
+  },
+  "You sit with the others and listen.": {
+    hi: "आप बाकी लोगों के साथ बैठकर कथा सुनते हैं।",
+    gu: "તમે બીજાઓ સાથે બેસીને કથા સાંભળો છો.",
+  },
+  "Svaha! Your ahuti of ghee and samagri goes into the fire.": {
+    hi: "स्वाहा! घी और सामग्री की आपकी आहुति अग्नि में जाती है।",
+    gu: "સ્વાહા! ઘી અને સામગ્રીની તમારી આહુતિ અગ્નિમાં જાય છે.",
+  },
+  "Mahadev's prasad: a bilva leaf, a marigold and a peda. Jai Bholenath!": {
+    hi: "महादेव का प्रसाद: एक बेलपत्र, एक गेंदा और एक पेड़ा। जय भोलेनाथ!",
+    gu: "મહાદેવનો પ્રસાદ: એક બીલીપત્ર, એક ગલગોટો અને એક પેંડો. જય ભોળાનાથ!",
+  },
+  "The Shiv Mahapuran katha is beginning in the mandir courtyard.": {
+    hi: "मंदिर के आँगन में शिव महापुराण कथा शुरू हो रही है।",
+    gu: "મંદિરના આંગણામાં શિવ મહાપુરાણ કથા શરૂ થઈ રહી છે.",
+  },
+  "The katha stays with you: Mahadev's story, in your own heart.": {
+    hi: "कथा आपके साथ रहती है: महादेव की कहानी, आपके अपने हृदय में।",
+    gu: "કથા તમારી સાથે રહે છે: મહાદેવની વાત, તમારા પોતાના હૃદયમાં.",
+  },
+  "The katha is over for now. It will begin again later.": {
+    hi: "अभी कथा पूरी हुई। थोड़ी देर बाद फिर शुरू होगी।",
+    gu: "હમણાં કથા પૂરી થઈ. થોડી વાર પછી ફરી શરૂ થશે.",
+  },
+  "Listen, bhakto. Long ago, Arjun went to the Himalaya to pray to Mahadev.": {
+    hi: "सुनो भक्तो। बहुत पहले अर्जुन महादेव की आराधना करने हिमालय गए।",
+    gu: "સાંભળો ભક્તો. ઘણા સમય પહેલાં અર્જુન મહાદેવની આરાધના કરવા હિમાલય ગયા.",
+  },
+  "Day and night he stood in tapasya, living on leaves, then on air alone.": {
+    hi: "दिन-रात वे तपस्या में खड़े रहे, पहले पत्तों पर, फिर केवल वायु पर।",
+    gu: "રાત-દિવસ તેઓ તપસ્યામાં ઊભા રહ્યા, પહેલાં પાંદડાં પર, પછી ફક્ત હવા પર.",
+  },
+  "One day a wild boar charged at him, and Arjun loosed an arrow.": {
+    hi: "एक दिन एक जंगली सूअर उन पर झपटा, और अर्जुन ने बाण छोड़ा।",
+    gu: "એક દિવસ એક જંગલી ભૂંડ તેમના પર ધસી આવ્યું, અને અર્જુને બાણ છોડ્યું.",
+  },
+  "At the same moment a forest hunter's arrow struck the boar too.": {
+    hi: "उसी पल एक वनवासी शिकारी का बाण भी सूअर को लगा।",
+    gu: "એ જ પળે એક વનવાસી શિકારીનું બાણ પણ ભૂંડને વાગ્યું.",
+  },
+  "'My kill,' said Arjun. 'Mine,' smiled the hunter. And they fought.": {
+    hi: "'मेरा शिकार,' अर्जुन बोले। 'मेरा,' शिकारी मुस्कुराया। और दोनों लड़ पड़े।",
+    gu: "'મારો શિકાર,' અર્જુન બોલ્યા. 'મારો,' શિકારી હસ્યો. અને બંને લડી પડ્યા.",
+  },
+  "Every arrow of Arjun's vanished. His bow was taken. Even his strength failed.": {
+    hi: "अर्जुन का हर बाण गायब हो गया। धनुष छिन गया। बल भी जवाब दे गया।",
+    gu: "અર્જુનનું દરેક બાણ અદૃશ્ય થયું. ધનુષ્ય છીનવાઈ ગયું. બળ પણ ખૂટી ગયું.",
+  },
+  "Then Arjun made a small Shivling of clay and offered it a garland.": {
+    hi: "तब अर्जुन ने मिट्टी का छोटा शिवलिंग बनाया और उस पर माला चढ़ाई।",
+    gu: "ત્યારે અર્જુને માટીનું નાનું શિવલિંગ બનાવ્યું અને તેને હાર ચઢાવ્યો.",
+  },
+  "And the garland appeared round the hunter's neck!": {
+    hi: "और वह माला शिकारी के गले में दिखाई दी!",
+    gu: "અને એ હાર શિકારીના ગળામાં દેખાયો!",
+  },
+  "The hunter was Mahadev himself, come to test Arjun's pride.": {
+    hi: "वह शिकारी स्वयं महादेव थे, अर्जुन के अभिमान की परीक्षा लेने आए थे।",
+    gu: "એ શિકારી સ્વયં મહાદેવ હતા, અર્જુનના અભિમાનની પરીક્ષા લેવા આવ્યા હતા.",
+  },
+  "Pride fell away, only devotion was left, and Shiva blessed him.": {
+    hi: "अभिमान गिर गया, केवल भक्ति बची, और शिव ने उन्हें आशीर्वाद दिया।",
+    gu: "અભિમાન ઓગળી ગયું, ફક્ત ભક્તિ બચી, અને શિવે તેમને આશીર્વાદ આપ્યા.",
+  },
+  "So, bhakto: strength is His gift. Bow your head, and He lifts it.": {
+    hi: "तो भक्तो: बल उन्हीं की देन है। सिर झुकाओ, वे उसे ऊँचा करेंगे।",
+    gu: "તો ભક્તો: બળ એમની જ ભેટ છે. માથું નમાવો, એ તેને ઊંચું કરશે.",
+  },
+  "Today's katha: the boy Markandeya, who was given only sixteen years.": {
+    hi: "आज की कथा: बालक मार्कण्डेय, जिन्हें केवल सोलह वर्ष मिले थे।",
+    gu: "આજની કથા: બાળક માર્કંડેય, જેમને ફક્ત સોળ વર્ષ મળ્યાં હતાં.",
+  },
+  "His parents wept, but the boy said: I will worship Mahadev.": {
+    hi: "माता-पिता रोए, पर बालक बोला: मैं महादेव की पूजा करूँगा।",
+    gu: "માતા-પિતા રડ્યાં, પણ બાળક બોલ્યો: હું મહાદેવની પૂજા કરીશ.",
+  },
+  "On his sixteenth birthday Yamaraj came with his noose.": {
+    hi: "सोलहवें जन्मदिन पर यमराज अपना पाश लेकर आए।",
+    gu: "સોળમા જન્મદિવસે યમરાજ પોતાનો પાશ લઈને આવ્યા.",
+  },
+  "Markandeya held the Shivling tight and would not let go.": {
+    hi: "मार्कण्डेय ने शिवलिंग को कसकर पकड़ लिया और नहीं छोड़ा।",
+    gu: "માર્કંડેયે શિવલિંગને કસીને પકડી રાખ્યું અને છોડ્યું નહીં.",
+  },
+  "The noose fell round the Shivling too, and Mahadev burst out of it!": {
+    hi: "पाश शिवलिंग पर भी जा पड़ा, और महादेव उसमें से प्रकट हो गए!",
+    gu: "પાશ શિવલિંગ પર પણ પડ્યો, અને મહાદેવ તેમાંથી પ્રગટ થયા!",
+  },
+  "Shiva stopped Death himself. 'This child is mine,' he said.": {
+    hi: "शिव ने स्वयं मृत्यु को रोक दिया। 'यह बालक मेरा है,' उन्होंने कहा।",
+    gu: "શિવે સ્વયં મૃત્યુને રોકી દીધું. 'આ બાળક મારો છે,' તેમણે કહ્યું.",
+  },
+  "And Markandeya stayed sixteen for ever, singing Shiva's name.": {
+    hi: "और मार्कण्डेय सदा के लिए सोलह के रहे, शिव का नाम गाते हुए।",
+    gu: "અને માર્કંડેય સદાય સોળ વર્ષના રહ્યા, શિવનું નામ ગાતા.",
+  },
+  "That is why we chant the Mahamrityunjaya mantra for the sick and the fearful.": {
+    hi: "इसीलिए हम रोगी और डरे हुए लोगों के लिए महामृत्युंजय मंत्र जपते हैं।",
+    gu: "એટલે જ આપણે બીમાર અને ડરેલા લોકો માટે મહામૃત્યુંજય મંત્ર જપીએ છીએ.",
+  },
+  "Hold on to Him, bhakto, and fear has no hold on you.": {
+    hi: "उन्हें पकड़े रहो भक्तो, तो डर तुम्हें नहीं पकड़ सकता।",
+    gu: "એમને પકડી રાખો ભક્તો, તો ડર તમને પકડી નહીં શકે.",
+  },
+  "Bolo Shiv Shankar Bhagwan ki… Jai!": {
+    hi: "बोलो शिव शंकर भगवान की… जय!",
+    gu: "બોલો શિવ શંકર ભગવાન કી… જય!",
+  },
+  "Om Agnaye Svaha!": {
+    hi: "ॐ अग्नये स्वाहा!",
+    gu: "ૐ અગ્નયે સ્વાહા!",
+  },
+  "Om Namah Shivaya Svaha!": {
+    hi: "ॐ नमः शिवाय स्वाहा!",
+    gu: "ૐ નમઃ શિવાય સ્વાહા!",
+  },
+  "Om Prajapataye Svaha!": {
+    hi: "ॐ प्रजापतये स्वाहा!",
+    gu: "ૐ પ્રજાપતયે સ્વાહા!",
+  },
+  "Om Tryambakam Yajamahe… Svaha!": {
+    hi: "ॐ त्र्यम्बकं यजामहे… स्वाहा!",
+    gu: "ૐ ત્ર્યંબકં યજામહે… સ્વાહા!",
+  },
+  "Pandit-ji, my son has gone to the city and does not call.": {
+    hi: "पंडित जी, मेरा बेटा शहर चला गया है और फ़ोन नहीं करता।",
+    gu: "પંડિતજી, મારો દીકરો શહેર ગયો છે અને ફોન નથી કરતો.",
+  },
+  "Call him yourself, behen. Love does not wait for its turn.": {
+    hi: "आप ही उसे फ़ोन कर लो, बहन। प्रेम अपनी बारी का इंतज़ार नहीं करता।",
+    gu: "તમે જ એને ફોન કરો, બહેન. પ્રેમ પોતાના વારાની રાહ નથી જોતો.",
+  },
+  "Pandit-ji, my shop has been slow for months.": {
+    hi: "पंडित जी, महीनों से मेरी दुकान मंदी चल रही है।",
+    gu: "પંડિતજી, મહિનાઓથી મારી દુકાન મંદી ચાલે છે.",
+  },
+  "Keep honest weights and a kind word. Customers come back to both.": {
+    hi: "तौल ईमानदार रखो और बोली मीठी। ग्राहक दोनों के लिए लौटते हैं।",
+    gu: "તોલ પ્રામાણિક રાખો અને વાણી મીઠી. ગ્રાહકો બંને માટે પાછા આવે છે.",
+  },
+  "My daughter's marriage keeps getting delayed.": {
+    hi: "मेरी बेटी का विवाह टलता ही जा रहा है।",
+    gu: "મારી દીકરીનાં લગ્ન ટળ્યા જ કરે છે.",
+  },
+  "Every knot opens in its time. Offer water to Mahadev on Mondays, and trust.": {
+    hi: "हर गाँठ अपने समय पर खुलती है। सोमवार को महादेव को जल चढ़ाओ, और भरोसा रखो।",
+    gu: "દરેક ગાંઠ પોતાના સમયે ખૂલે છે. સોમવારે મહાદેવને જળ ચઢાવો, અને ભરોસો રાખો.",
+  },
+  "I cannot sleep, Pandit-ji. Worry eats my nights.": {
+    hi: "पंडित जी, मुझे नींद नहीं आती। चिंता मेरी रातें खा जाती है।",
+    gu: "પંડિતજી, મને ઊંઘ નથી આવતી. ચિંતા મારી રાતો ખાઈ જાય છે.",
+  },
+  "Before sleep, hand your worries to Mahadev by name. He is awake; you need not be.": {
+    hi: "सोने से पहले अपनी चिंताएँ नाम लेकर महादेव को सौंप दो। वे जागते हैं; तुम्हें जागने की ज़रूरत नहीं।",
+    gu: "સૂતાં પહેલાં તમારી ચિંતાઓ નામ લઈને મહાદેવને સોંપી દો. એ જાગે છે; તમારે જાગવાની જરૂર નથી.",
+  },
+  "My brother and I quarrel over our father's land.": {
+    hi: "मेरा भाई और मैं पिता की ज़मीन को लेकर झगड़ते हैं।",
+    gu: "મારો ભાઈ અને હું પિતાની જમીન માટે ઝઘડીએ છીએ.",
+  },
+  "Land stays here; a brother goes with you. Give a little, and keep the brother.": {
+    hi: "ज़मीन यहीं रह जाती है; भाई साथ जाता है। थोड़ा दे दो, और भाई को रख लो।",
+    gu: "જમીન અહીં જ રહી જાય છે; ભાઈ સાથે આવે છે. થોડું આપી દો, અને ભાઈને સાચવી લો.",
+  },
+  "Jai Mahadev. Thank you, Pandit-ji.": {
+    hi: "जय महादेव। धन्यवाद, पंडित जी।",
+    gu: "જય મહાદેવ. આભાર, પંડિતજી.",
+  },
+  "Bolo beta, what weighs on your heart?": {
+    hi: "बोलो बेटा, तुम्हारे मन पर क्या बोझ है?",
+    gu: "બોલ દીકરા, તારા મન પર શું ભાર છે?",
+  },
+  "My exams frighten me.": {
+    hi: "मुझे अपनी परीक्षाओं से डर लगता है।",
+    gu: "મને મારી પરીક્ષાઓનો ડર લાગે છે.",
+  },
+  "Beta, study as your seva, and leave the result at Mahadev's feet.": {
+    hi: "बेटा, पढ़ाई को अपनी सेवा मानो, और फल महादेव के चरणों में छोड़ दो।",
+    gu: "દીકરા, ભણતરને તારી સેવા માન, અને ફળ મહાદેવના ચરણે છોડી દે.",
+  },
+  "The Gita says your right is to the work, never to its fruit. Work fully; worry is not work.": {
+    hi: "गीता कहती है, तुम्हारा अधिकार कर्म पर है, फल पर कभी नहीं। पूरा कर्म करो; चिंता कर्म नहीं है।",
+    gu: "ગીતા કહે છે, તારો અધિકાર કર્મ પર છે, ફળ પર ક્યારેય નહીં. પૂરું કર્મ કર; ચિંતા કર્મ નથી.",
+  },
+  "I get angry with my family.": {
+    hi: "मुझे अपने परिवार पर गुस्सा आ जाता है।",
+    gu: "મને મારા પરિવાર પર ગુસ્સો આવી જાય છે.",
+  },
+  "Anger is a fire that burns the one who holds it first.": {
+    hi: "क्रोध वह आग है जो सबसे पहले उसी को जलाती है जो उसे पकड़े रहता है।",
+    gu: "ક્રોધ એ આગ છે જે સૌથી પહેલાં તેને જ બાળે છે જે તેને પકડી રાખે છે.",
+  },
+  "When it rises, take three slow breaths and say Om Namah Shivaya. Then speak.": {
+    hi: "जब वह उठे, तीन धीमी साँसें लो और ॐ नमः शिवाय कहो। फिर बोलो।",
+    gu: "જ્યારે એ ઊઠે, ત્રણ ધીમા શ્વાસ લે અને ૐ નમઃ શિવાય બોલ. પછી બોલ.",
+  },
+  "I worry about money and a job.": {
+    hi: "मुझे पैसे और नौकरी की चिंता है।",
+    gu: "મને પૈસા અને નોકરીની ચિંતા છે.",
+  },
+  "Earn honestly, spend wisely, give a little. Lakshmi stays where there is honesty.": {
+    hi: "ईमानदारी से कमाओ, समझदारी से खर्च करो, थोड़ा दान करो। लक्ष्मी वहीं टिकती हैं जहाँ ईमानदारी है।",
+    gu: "પ્રામાણિકતાથી કમાઓ, સમજદારીથી ખર્ચો, થોડું દાન કરો. લક્ષ્મી ત્યાં જ ટકે છે જ્યાં પ્રામાણિકતા છે.",
+  },
+  "And do not measure your road against others'. Mahadev gives each one his own.": {
+    hi: "और अपनी राह को दूसरों की राह से मत नापो। महादेव हर किसी को उसकी अपनी राह देते हैं।",
+    gu: "અને તારો રસ્તો બીજાના રસ્તા સાથે ન માપ. મહાદેવ દરેકને પોતાનો રસ્તો આપે છે.",
+  },
+  "Someone I loved has passed away.": {
+    hi: "कोई जिसे मैं प्यार करता था, चला गया।",
+    gu: "જેને હું પ્રેમ કરતો હતો, એ ચાલ્યું ગયું.",
+  },
+  "The soul is never born and never dies, beta. Only the clothes change.": {
+    hi: "आत्मा न कभी जन्म लेती है, न कभी मरती है, बेटा। केवल वस्त्र बदलते हैं।",
+    gu: "આત્મા ન ક્યારેય જન્મે છે, ન ક્યારેય મરે છે, દીકરા. ફક્ત વસ્ત્રો બદલાય છે.",
+  },
+  "Remember them with love and do good in their name. That is the best shraddha.": {
+    hi: "उन्हें प्रेम से याद करो और उनके नाम से भलाई करो। यही सबसे अच्छा श्राद्ध है।",
+    gu: "તેમને પ્રેમથી યાદ કર અને તેમના નામે ભલાઈ કર. એ જ સૌથી સારું શ્રાદ્ધ છે.",
+  },
+  "Only your blessing and prasad, Pandit-ji.": {
+    hi: "बस आपका आशीर्वाद और प्रसाद, पंडित जी।",
+    gu: "બસ તમારા આશીર્વાદ અને પ્રસાદ, પંડિતજી.",
+  },
+  "Aayushman bhava, beta.": {
+    hi: "आयुष्मान भव, बेटा।",
+    gu: "આયુષ્માન ભવ, દીકરા.",
+  },
+  "Wait here, beta. I will bring Mahadev's prasad.": {
+    hi: "यहीं रुको बेटा। मैं महादेव का प्रसाद लाता हूँ।",
+    gu: "અહીં જ રહે દીકરા. હું મહાદેવનો પ્રસાદ લાવું છું.",
+  },
+  "Go and live what you heard first, beta. Then come again.": {
+    hi: "पहले जो सुना उसे जीकर देखो, बेटा। फिर आना।",
+    gu: "પહેલાં જે સાંભળ્યું એ જીવીને જો, દીકરા. પછી આવજે.",
+  },
 };

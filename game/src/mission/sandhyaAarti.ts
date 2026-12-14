@@ -156,6 +156,10 @@ export class SandhyaAarti {
         hud.setObjective("Sandhya Aarti", "");
         this.g.setMarkers([]);
         break;
+      case STEP.DONE:
+        hud.setObjective("Mission complete. Ratnapur is yours to explore (Tab: karma ledger)");
+        this.g.setMarkers([]);
+        break;
       default:
         hud.setObjective("");
         this.g.setMarkers([]);
@@ -251,7 +255,7 @@ export class SandhyaAarti {
       id: "dadi",
       pos: () => this.dadi.position,
       radius: 2.6,
-      label: () => (this.dadiState === "waiting" ? "[E] Help Dadi cross the road" : null),
+      label: () => (this.dadiAsks() ? "[E] Help Dadi cross the road" : null),
       act: async () => {
         // Dadi turns to look at Arjun before she speaks
         g.player.enabled = false;
@@ -499,6 +503,8 @@ export class SandhyaAarti {
 
   private startAarti() {
     const g = this.g;
+    // where everyone is, so they can go back afterwards
+    this.homes = [this.priest, this.chaiwala, this.flowerSeller, this.dairyman, this.walletMan, this.dadi].map((n) => ({ n, at: n.position.clone(), yaw: n.yaw }));
     this.step = STEP.AARTI;
     this.refreshObjective();
     g.player.enabled = false;
@@ -623,6 +629,11 @@ export class SandhyaAarti {
     this.shot = -1; // cut back to the aarti
   }
 
+  /**
+   * The aarti is over and so is the mission: nobody is held there. Arjun is free to walk on
+   * (Ratnapur is open to explore, the ledger is on Tab), Pandit-ji goes back to his place at the
+   * door and the townsfolk walk out of the mandir and home.
+   */
   private endAarti() {
     const g = this.g;
     this.step = STEP.DONE;
@@ -631,9 +642,46 @@ export class SandhyaAarti {
     g.cam.override = null;
     this.thali?.dispose();
     this.thali = null;
+    g.district.aartiFlame.isVisible = true;
     g.hud.letterbox(false);
     g.quality.setCinematic(false);
+    g.player.model.setPose("none");
+    g.player.enabled = true;
+    this.refreshObjective();
     g.finish();
+    this.goHome();
+  }
+
+  /** Where the priest and the gathered townsfolk were before the aarti. */
+  private homes: { n: Npc; at: Vector3; yaw: number }[] = [];
+
+  private goHome() {
+    const h = TEMPLE.platform.h;
+    this.homes.forEach(({ n, at, yaw }, i) => {
+      n.model.setPose("none");
+      const back = () => {
+        n.yaw = yaw;
+        if (n === this.dadi && this.g.flags.dadiDone) this.sitDadi();
+      };
+      // one by one, not in a column
+      void this.wait(0.6 + i * 0.9).then(() => {
+        if (n === this.priest) {
+          // out of the garbhagriha and back to his place by the door
+          this.walkChain(n, [new Vector3(-0.45, h + 0.05, 15.2), at], back);
+          return;
+        }
+        // across the mandapa, down the front steps, out through the gate and home
+        const x = n.position.x * 0.6;
+        this.walkChain(n, [new Vector3(x, h, 4.6), new Vector3(x, 0.05, 0.6), new Vector3(x * 0.5, 0.05, -14.5), at], back);
+      });
+    });
+    this.homes = [];
+  }
+
+  private walkChain(n: Npc, pts: Vector3[], done?: () => void) {
+    const [p, ...rest] = pts;
+    if (!p) return done?.();
+    n.walkTo(p, () => this.walkChain(n, rest, done));
   }
 
   /** Three slow shots, cut between: Pandit-ji's face in the flame light, the flame before Mahadev, darshan from the door. */
@@ -696,7 +744,7 @@ export class SandhyaAarti {
     if (this.step === STEP.AARTI) {
       this.aartiT += dt;
       // the thali sits in Pandit-ji's right hand (the pose moves the hand, the plate follows it)
-      this.thali?.follow(this.priest.model.palmR, this.priest.yaw, dt);
+      this.thali?.follow(this.priest.model.palmR, this.priest.yaw, dt, this.priest.model.skin?.grip(0), this.priest.model.skin?.pinch(1));
       if (!g.player.walkingPath) this.aartiCamera();
       // once the darshan shot is up, Arjun takes part: clap, ring the bell, parikrama, or leave
       if (this.aartiT > 10.8 && !this.aartiAsked) {
@@ -746,7 +794,7 @@ export class SandhyaAarti {
 
     // --- Dadi crossing
     if (this.dadiState === "waiting") {
-      if (dist2D(me, this.dadi.position) < 7) {
+      if (this.dadiAsks() && dist2D(me, this.dadi.position) < 7) {
         this.nagT -= dt;
         if (this.nagT <= 0) {
           void this.dadi.turnTo(g.focus());
@@ -834,6 +882,12 @@ export class SandhyaAarti {
     this.dadi.model.holdHand = 0;
     this.g.player.model.holdHand = 0;
     this.g.player.speedCap = Infinity;
+  }
+
+  /** Dadi asks for help only at her kerb, waiting to cross: not while she is at the aarti (she
+   *  used to ask in the mandir) or walking back from it. */
+  private dadiAsks() {
+    return this.dadiState === "waiting" && this.step !== STEP.AARTI && dist2D(this.dadi.position, POI.dadiStart) < 2.5;
   }
 
   private sitDadi() {
