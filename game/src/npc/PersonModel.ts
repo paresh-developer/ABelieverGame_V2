@@ -32,7 +32,7 @@ export const HOLD_HAND = adminSettings().grip;
 export const RUN_HAND = adminSettings().run;
 /** The running hand behind the body and on the downswing: softly curled (never stretched open), the
  *  wrist turned so the back of the hand shows from the side, as in a run-cycle hand breakdown. */
-const RUN_LOOSE = { c: 0.6, t: 0.6, fs: -0.98, wf: 0.15, wt: 0.3 };
+const RUN_LOOSE = { c: 0.4, t: 0.5, fs: -0.98, wf: 0.15, wt: 0.3 };
 
 /** A skin tone anywhere between the lightest and the deepest Indian tones (t 0..1). */
 export function skinTone(t: number, warm = 0): string {

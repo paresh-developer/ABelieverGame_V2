@@ -482,6 +482,11 @@ export class SkinnedBody {
         const dk = inPalm(P(`${f}_02_${sd}`).subtract(P(`${f}_01_${sd}`)));
         let a = Vector3.Cross(fanN, dk).normalize();
         if (Vector3.Dot(a, flexW) < 0) a.scaleInPlace(-1);
+        // flexW turns toward the palm for a quaternion, but pose() turns the opposite way (as the thumb
+        // below): without this flip every finger curl bent the fingers BACKWARD, over the back of the
+        // hand (measured against the thumb's side: at curl 1 the tips were 21-48 mm behind the knuckle
+        // plane instead of in the palm), the "ghost" hand of every fist and grip until 2026-12-14
+        a.scaleInPlace(-1);
         // then tilted a little (CONVERGE) so a curling finger also draws in toward the middle one, as
         // real fingers do: these fingers are thinner than the knuckle spacing, so a fist of parallel
         // fingers showed a dark gap between each pair
@@ -500,16 +505,17 @@ export class SkinnedBody {
         FINGERS.forEach(([f], k) => k !== 1 && (restFan[k] += fanOf(f)));
       }
       for (const segs of fingers) this.pose(segs[0], [0, 0]);
-      // thumb: curls across toward the palm's centre
+      // thumb: curls across the front of the palm, toward a point in front of the index and middle
+      // knuckles on the palm side (where a thumb lies over a fist). The palm side is where the resting
+      // fingers curl to. (It used to aim at the middle of the hand bones, which lies BEHIND the thumb,
+      // so its curl went toward the back of the hand; a later flip of its axis only hid that.)
       const t1 = T1, t2 = P(`thumb_02_${sd}`), t3 = P(`thumb_03_${sd}`);
-      const toward = H.add(M1).scale(0.5).subtract(t2);
-      let tAx = Vector3.Cross(t2.subtract(t1), t3.subtract(t2));
-      if (tAx.length() < 1e-6) tAx = Vector3.Cross(t3.subtract(t2), toward);
+      const palmSide = fanN.scale(Vector3.Dot(P(`middle_03_${sd}`).subtract(M1), fanN) >= 0 ? 1 : -1);
+      const toward = P(`index_01_${sd}`).add(M1).scale(0.5).add(palmSide.scale(0.035)).subtract(t2);
+      let tAx = Vector3.Cross(t3.subtract(t2), toward);
+      if (tAx.length() < 1e-6) tAx = Vector3.Cross(t2.subtract(t1), t3.subtract(t2));
       tAx.normalize();
-      if (Vector3.Dot(Vector3.Cross(tAx, t3.subtract(t2)), toward) < 0) tAx.scaleInPlace(-1);
-      // pose() turns the opposite way to a quaternion about the same axis (see the spread axis below),
-      // so the axis that brings the tip toward the palm for a quaternion takes it away here: flipped.
-      // (Without this every thumb curl swung the thumb up and out, never across the palm.)
+      // a quaternion about this axis turns the tip toward the target; pose() turns the opposite way
       tAx.scaleInPlace(-1);
       // the thumb's base also swings out, away from the index, as the hand opens (devW: + toward the thumb side)
       const thumb = [1, 2, 3].map((n) => bend(`thumb_0${n}_${sd}`, n === 1 ? [tAx, spreadW] : [tAx]));
@@ -702,12 +708,7 @@ export class SkinnedBody {
         const cf = (f === 0 ? (ix >= 0 ? c * (1 - ix) : c + (1 - c) * -ix * 0.9) : c) * cascade;
         const drift = life * Math.sin(this.clock * (1.1 + f * 0.23) + f * 1.7 + side * 2.3 + this.seed);
         const segs = H.fingers[f];
-        // the big knuckle takes more of the bend as the hand closes (past curl 0.5), so a fist folds at
-        // the knuckles instead of hooking at the middle joints round a hole (a claw). The MPFB fingers
-        // rest bent ~20° back at the knuckle, so without this a full curl left the knuckles only ~45°
-        // past straight while the middle joints bent 60-90° (measured on Arjun).
-        const kn = (cf + drift) * SEG[0] + Math.max(0, cf - 0.5) * 1.0;
-        this.pose(segs[0], [Math.min(1.95, kn), fanAt(f, sp) - H.restFan[f]]);
+        this.pose(segs[0], [(cf + drift) * SEG[0], fanAt(f, sp) - H.restFan[f]]);
         for (let k = 1; k < 3; k++) this.pose(segs[k], [(cf + drift) * SEG[k]]);
       }
       this.pose(H.thumb[0], [t * 0.35, Math.max(0, sp) * 0.45 * (1 - 0.6 * Math.max(0, t))]);
