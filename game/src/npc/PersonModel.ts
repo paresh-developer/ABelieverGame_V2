@@ -1606,7 +1606,20 @@ export class PersonModel {
       case 3:
         if (this.idleKind === "elder") blend({ sLx: 0.35, sLz: -0.1, eL: -1.3, sp: j.sp + 0.06 }); // hand on the aching back
         else if (this.idleKind === "priest") blend({ sLx: -1.25, sLy: 0.7, eL: -2.15, hd: -0.03 }); // straightens the angavastram
-        else blend({ sRx: -2.4, sRy: -0.3, eR: -2.0, hd: 0.1 }); // rubs the back of the neck
+        else {
+          // strokes his chin, thinking: the elbow bends first so the hand comes up close to the body
+          // (not out on a straight arm), and while it's held the fingers work the stubble a little.
+          // (This was a rub of the back of the neck, but without an upper-arm twist in the rig the hand
+          // could only reach over the top of the head or up beside it, like a salute or a wave.)
+          const r = Math.max(0, Math.min(1, ramp * 1.7));
+          const kE = r * r * (3 - 2 * r);
+          j.eR += (-2.45 + Math.sin(t * 2.6) * 0.06 * k - j.eR) * kE;
+          j.eRz += (-0.65 - j.eRz) * kE;
+          j.wfR += (0.35 - j.wfR) * kE;
+          j.wtR += (-1.25 - j.wtR) * kE;
+          j.cR += (0.45 - j.cR) * kE;
+          blend({ sRx: -1.0, sRy: -0.25, sRz: 0.4, hd: 0.06, hdy: j.hdy - 0.12 });
+        }
         break;
     }
   }
