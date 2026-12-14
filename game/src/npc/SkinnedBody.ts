@@ -468,7 +468,10 @@ export class SkinnedBody {
       };
       const restFan = FINGERS.map(([f]) => fanOf(f));
       const fingers = FINGERS.map(([f], k) => {
-        const a = fingerAxes[k].length() > 0 && Vector3.Dot(fingerAxes[k], flexW) > 0.3 ? fingerAxes[k] : flexW;
+        // a finger's own rest-curl axis only if it is close to the hand's (within ~18°): the MPFB
+        // index is nearly straight at rest, so its measured axis is 30° off and it curled sideways,
+        // away from the others, leaving a gap that made a fist look like an open claw
+        const a = fingerAxes[k].length() > 0 && Vector3.Dot(fingerAxes[k], flexW) > 0.95 ? fingerAxes[k] : flexW;
         // the knuckle also swings sideways in the palm's plane (spread); the other joints only bend
         return [1, 2, 3].map((n) => bend(`${f}_0${n}_${sd}`, n === 1 ? [a, spreadW] : [a]));
       });
@@ -658,7 +661,7 @@ export class SkinnedBody {
     for (let side = 0; side < this.hands.length; side++) {
       const H = this.hands[side];
       const L = side === 0;
-      const c = Math.max(-0.2, Math.min(1.05, L ? h.cL : h.cR));
+      const c = Math.max(-0.2, Math.min(1.5, L ? h.cL : h.cR));
       const t = Math.max(-0.1, Math.min(1, L ? h.tL : h.tR));
       const ix = L ? h.iL : h.iR;
       this.pose(H.wrist, [L ? h.wfL : h.wfR, L ? h.wdL : h.wdR, L ? h.wtL : h.wtR]);
