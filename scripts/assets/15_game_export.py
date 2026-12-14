@@ -703,11 +703,40 @@ def place(img, x0, y0, w, h):
     det[y0:y0 + h, x0:x0 + w] = px(c)
 
 
+def hair_tint(o, block):
+    """The Blender hair colour (13_characters tint(): desaturate, brighten, multiply a colour) applied
+    to the hair image's pixels. The detail texture used to take the raw image, so grey, blonde and
+    black hair all came out the asset's own dark brown in the game."""
+    for slot in o.material_slots:
+        m = slot.material
+        if not (m and m.node_tree):
+            continue
+        nodes = list(m.node_tree.nodes)
+        for g in [n.node_tree for n in nodes if n.type == "GROUP" and n.node_tree]:
+            nodes += list(g.nodes)
+        hsv = next((n for n in nodes if n.type == "HUE_SAT"), None)
+        mul = next((n for n in nodes if n.type == "MIX" and getattr(n, "blend_type", "") == "MULTIPLY" and n.data_type == "RGBA"), None)
+        if not (hsv and mul):
+            continue
+        sat = hsv.inputs["Saturation"].default_value
+        val = hsv.inputs["Value"].default_value
+        col = np.array(mul.inputs[7].default_value[:3], dtype=np.float32)
+        if sat > 0.99 and col.max() < 0.15:
+            return  # "black": the image's own near-black strands read better in game than a flat black
+        rgb = np.clip(block[..., :3], 0, 1) ** 2.2  # the shader works in linear light
+        lum = (rgb * np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)).sum(-1, keepdims=True)
+        rgb = (lum + (rgb - lum) * sat) * val * col
+        block[..., :3] = np.clip(rgb, 0, 1) ** (1 / 2.2)
+        log("hair tinted: saturation", round(sat, 2), "value", round(val, 2), "colour", [round(float(x), 2) for x in col])
+        return
+
+
 parts = []
 if hair:
     im = tex_of(hair[0])
     if im:
         place(im, 0, 0, DET // 2, DET)
+        hair_tint(hair[0], det[:, : DET // 2])
     parts.append((hair, (0.0, 0.0, 0.5, 1.0)))
 if eyes:
     im = tex_of(eyes[0])

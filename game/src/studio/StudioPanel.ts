@@ -214,6 +214,7 @@ export class StudioPanel {
     this.section("👤 Model", true, () => {
       for (const group of ["Story", "Townsfolk", "Stand-ins"] as const) {
         const list = MODELS.filter((m) => m.group === group);
+        if (!list.length) continue;
         this.cap(group === "Stand-ins" ? "Stand-ins (built in code, no Blender body yet)" : group === "Story" ? "Story characters" : "Townsfolk (Blender bodies)");
         this.row(list.map((m) => m.label), (i) => {
           s.load(list[i].id);

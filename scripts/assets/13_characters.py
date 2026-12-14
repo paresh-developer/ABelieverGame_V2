@@ -185,6 +185,60 @@ CAST = {
         hair="short04.mhclo", hair_col=("black",), brows="eyebrow003.mhclo", extra_targets=[], face_seed=401,
         facial_hair="short", outfit="shirt_jeans", shirt=(0.15, 0.4, 0.3), shoes="shoes05.mhclo",
     ),
+    # ---- the rest of Ratnapur's street life (built in code until 2026-12-15): the old man at the
+    # mandir gate, a daily-wage labourer, children home from school and foreign travellers
+    "poor_elder": dict(
+        title="Old man at the mandir gate (~75)", gender=1.0, age=0.88, muscle=0.25, weight=0.3, height=0.4,
+        race=dict(caucasian=0.35, asian=0.15, african=0.5), age_skin="old", dark=0.8, warm=0.0,
+        hair="short01.mhclo", hair_col=("grey", 1.6), brows="eyebrow005.mhclo", brow_grey=0.85, extra_targets=[],
+        face_seed=501, facial_hair="short", beard_grey=0.9, beard_col=(0.2, 0.19, 0.18), outfit="vest_dhoti", top="kurta", vest=(0.42, 0.38, 0.3),
+        dhoti=(0.5, 0.46, 0.38), dhoti_border=(0.3, 0.25, 0.18), dhoti_length=0.16, tilak=True,
+    ),
+    "labourer": dict(
+        title="Daily-wage labourer (~38)", gender=1.0, age=0.6, muscle=0.8, weight=0.38, height=0.45,
+        race=dict(caucasian=0.3, asian=0.15, african=0.55), age_skin="middleage", dark=0.86, warm=0.0,
+        hair="short02.mhclo", hair_col=("black",), brows="eyebrow001.mhclo", extra_targets=[], face_seed=502,
+        facial_hair="short", outfit="vest_dhoti", top="shirt", vest=(0.2, 0.26, 0.3), dhoti=(0.55, 0.5, 0.4),
+        dhoti_border=(0.45, 0.1, 0.05), dhoti_length=0.24,
+    ),
+    "school_boy": dict(
+        title="Schoolboy in uniform (~12)", gender=1.0, age=0.2, muscle=0.4, weight=0.42, height=0.45,
+        race=dict(caucasian=0.4, asian=0.2, african=0.4), age_skin="young", dark=0.62, warm=0.01, proportions=0.5,
+        hair="short02.mhclo", hair_col=("black",), brows="eyebrow001.mhclo", extra_targets=[], face_seed=601,
+        facial_hair="none", outfit="shirt_pants", shirt=(0.9, 0.91, 0.92), sleeve=0.45, pants=(0.02, 0.03, 0.085),
+        tie=(0.02, 0.03, 0.085), shoes="shoes01.mhclo", bag=(0.75, 0.12, 0.08),
+    ),
+    "school_girl": dict(
+        title="Schoolgirl in uniform (~12)", gender=0.0, age=0.2, muscle=0.35, weight=0.4, height=0.45,
+        race=dict(caucasian=0.4, asian=0.2, african=0.4), age_skin="young", dark=0.66, warm=0.01, proportions=0.5,
+        hair="ponytail01.mhclo", hair_col=("black",), brows="eyebrow011.mhclo", extra_targets=[], face_seed=602,
+        cupsize=0.0, firmness=0.5, facial_hair="none", outfit="shirt_pants", shirt=(0.9, 0.91, 0.92), sleeve=0.45,
+        pants=(0.02, 0.03, 0.085), tie=(0.02, 0.03, 0.085), bindi=True, shoes="shoes01.mhclo", bag=(0.12, 0.36, 0.55),
+    ),
+    # foreign travellers: their own faces and skin (no Indian face targets, MPFB's caucasian / asian skin)
+    "tourist_m": dict(
+        title="Traveller from Europe (~35)", gender=1.0, age=0.58, muscle=0.5, weight=0.5, height=0.42,
+        race=dict(caucasian=1.0, asian=0.0, african=0.0), foreign=True, skin_race="caucasian", age_skin="middleage",
+        dark=0.0, warm=0.0, hair="short04.mhclo", hair_col=("col", (0.32, 0.2, 0.1)), brows="eyebrow002.mhclo",
+        extra_targets=[], face_seed=701, facial_hair="short", beard_col=(0.25, 0.16, 0.08), outfit="tourist",
+        shirt=(0.36, 0.6, 0.78), sleeve=0.45, pants=(0.72, 0.62, 0.45), shorts=True, shoes="shoes05.mhclo",
+        backpack=(0.2, 0.3, 0.38), sunhat=(0.85, 0.79, 0.64),
+    ),
+    "tourist_f": dict(
+        title="Traveller from Europe (~30)", gender=0.0, age=0.54, muscle=0.4, weight=0.4, height=0.4,
+        race=dict(caucasian=1.0, asian=0.0, african=0.0), foreign=True, skin_race="caucasian", age_skin="young", proportions=0.5,
+        dark=0.0, warm=0.0, hair="ponytail01.mhclo", hair_col=("col", (0.75, 0.58, 0.3)), brows="eyebrow009.mhclo",
+        extra_targets=[], face_seed=702, cupsize=0.45, firmness=0.5, facial_hair="none", outfit="tourist",
+        shirt=(0.88, 0.42, 0.36), sleeve=0.45, pants=(0.55, 0.52, 0.42), shoes="shoes04.mhclo",
+        backpack=(0.28, 0.35, 0.2),
+    ),
+    "tourist_m2": dict(
+        title="Traveller from East Asia (~28)", gender=1.0, age=0.52, muscle=0.45, weight=0.4, height=0.5,
+        race=dict(caucasian=0.0, asian=1.0, african=0.0), foreign=True, skin_race="asian", age_skin="young",
+        dark=0.1, warm=0.0, hair="short02.mhclo", hair_col=("black",), brows="eyebrow003.mhclo",
+        extra_targets=[], face_seed=703, facial_hair="none", outfit="tourist", shirt=(0.92, 0.92, 0.9), sleeve=0.45,
+        pants=(0.3, 0.33, 0.25), shoes="shoes05.mhclo", backpack=(0.12, 0.12, 0.14), camera=True,
+    ),
 }
 
 
@@ -250,7 +304,7 @@ def random_face(seed, female):
 
 def build_human(cid, c):
     g = "male" if c["gender"] > 0.5 else "female"
-    face = FACE_INDIAN + c.get("extra_targets", [])
+    face = ([] if c.get("foreign") else FACE_INDIAN) + c.get("extra_targets", [])
     if "face_seed" in c:
         face = face + random_face(c["face_seed"], c["gender"] < 0.5)
     if c["gender"] < 0.5:
@@ -269,7 +323,7 @@ def build_human(cid, c):
         "teeth": "teeth_base.mhclo", "tongue": "tongue01.mhclo", "hair": c.get("hair", ""), "proxy": "",
         "targets": targets,
         "clothes": [c["shoes"]] if c.get("shoes") else [],
-        "skin_mhmat": f"{c['age_skin']}_asian_{g}.mhmat",
+        "skin_mhmat": f"{c['age_skin']}_{c.get('skin_race', 'asian')}_{g}.mhmat",
         "skin_material_type": "ENHANCED_SSS", "eyes_material_type": "MAKESKIN",
         "skin_material_settings": {}, "eyes_material_settings": {}, "expressions": [],
     }
@@ -795,11 +849,12 @@ def jeans(B):
     shell(B, "Jeans", keep, lambda p: 0.009 + 0.012 * max(0.0, (B.knee_z - p.z) / B.knee_z) + noise.noise(p * 20) * 0.003, m, solid=0.003)
 
 
-def trousers(B, col, name="Trousers"):
+def trousers(B, col, name="Trousers", shorts=False):
     m = fabric(name + "_Cloth", col, weave=700.0, rough=0.8, sheen=0.3)
+    hem = B.knee_z + 0.05 if shorts else B.ankle_z + 0.02  # shorts end just above the knee
 
     def keep(i, co, w):
-        return w.get("helper-tights", 0) > 0.5 and co.z < B.waist_z + 0.01 and co.z > B.ankle_z + 0.02
+        return w.get("helper-tights", 0) > 0.5 and co.z < B.waist_z + 0.01 and co.z > hem
 
     shell(B, name, keep, lambda p: 0.011 + 0.01 * max(0.0, (B.knee_z - p.z) / B.knee_z) + noise.noise(p * 20) * 0.003, m, solid=0.003)
 
@@ -892,13 +947,23 @@ def collar(B, m, neck_y, segs=36, gap_deg=22):
     gap = math.radians(gap_deg)
     angs = [gap + (2 * math.pi - 2 * gap) * k / (segs - 1) for k in range(segs)]
     verts = []
+    reach = {}  # how far out the neck itself is, per angle (measured up on the neck, above the shoulders)
+    for k, a in enumerate(angs):
+        d = Vector((math.sin(a), -math.cos(a), 0.0))
+        h = B.bvh.ray_cast(Vector((0.0, neck_y, B.neck_z + 0.012)), d, 0.3)
+        reach[k] = h[3] if h[0] is not None else 0.06
     for z, off, lean in rows:
-        for a in angs:
+        for k, a in enumerate(angs):
             # a = 0 at the front of the throat (-y)
             d = Vector((math.sin(a), -math.cos(a), 0.0))
             o = Vector((0.0, neck_y, z))
             hit = B.bvh.ray_cast(o, d, 0.3)
-            base = hit[0] if hit[0] is not None else o + d * 0.06
+            dist = hit[3] if hit[0] is not None else 0.06
+            # below the neck's base a ray out to the side runs on down the slope of the shoulder: the
+            # collar's points spread out to the arms as flaps (worst on narrow shoulders). Keep each
+            # row within a little of the neck itself.
+            dist = min(dist, reach[k] + 0.012)
+            base = o + d * dist
             # the points of the collar reach down further at the front
             front = max(0.0, math.cos(a)) ** 3
             dz = -0.02 * front if z < B.neck_z - 0.035 else 0.0
@@ -918,13 +983,17 @@ def vest(B, col):
         if w.get("body", 0) < 0.5:
             return False
         d = B.dominant(i)
-        if d not in TORSO or d.startswith("clavicle"):
+        if d not in TORSO:
             return False
-        deep_neck = co.z > B.neck_z - 0.11 and co.y < B.bone["neck_01"].y - 0.02 and abs(co.x) < 0.06
-        arm_hole = abs(co.x) > 0.13 and co.z > B.shoulder_z - 0.13
-        return B.waist_z - 0.1 < co.z < B.neck_z - 0.02 and not deep_neck and not arm_hole
+        # a baniyan: straps over the shoulders between a scooped neck and deep arm holes
+        ux = abs(B.bone["upperarm_l"].x)
+        front = co.y < B.bone["neck_01"].y
+        neck = abs(co.x) < 0.36 * ux and co.z > B.neck_z - (0.1 if front else 0.035)
+        arm_hole = abs(co.x) > 0.62 * ux and co.z > B.shoulder_z - 0.14
+        return B.waist_z - 0.1 < co.z < B.neck_z - 0.005 and not neck and not arm_hole
 
-    shell(B, "Vest", keep, 0.006, m, solid=0.002, smooth=8, gap=0.007)
+    # 12 mm off the skin like a shirt: at 6 mm the posed, smoothed body came through it above the chest
+    shell(B, "Vest", keep, 0.012, m, solid=0.002, smooth=8, gap=0.012)
 
 
 def gamcha(B, col):
@@ -1689,6 +1758,205 @@ def sheet(paths, out, title_h=0):
 
 
 # --------------------------------------------------------------------------- main
+# --------------------------------------------------------------------------- carried things
+def on_bone(o, bone):
+    """Ride rigidly on a bone (the export weights it to that bone)."""
+    rig = bpy.data.objects[[r.name for r in bpy.data.objects if r.type == "ARMATURE"][0]]
+    mw = o.matrix_world.copy()
+    o.parent = rig
+    o.parent_type = "BONE"
+    o.parent_bone = bone
+    o.matrix_world = mw
+
+
+def rounded_box(name, centre, size, mat, bevel=0.02, rot=None):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=centre)
+    o = bpy.context.active_object
+    o.name = name
+    o.scale = size
+    if rot:
+        o.rotation_euler = rot
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    bv = o.modifiers.new("Bevel", "BEVEL")
+    bv.width = bevel
+    bv.segments = 2
+    ctx_apply(o, bv)
+    o.data.materials.append(mat)
+    for p in o.data.polygons:
+        p.use_smooth = True
+    return o
+
+
+def ctx_apply(o, mod):
+    bpy.context.view_layer.objects.active = o
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+
+
+_SURF = {}
+
+
+def surfaces():
+    """BVHs of the body and the clothes that lie on it (what carried things rest on)."""
+    if "list" not in _SURF:
+        dg = bpy.context.evaluated_depsgraph_get()
+        out = []
+        for o in bpy.data.objects:
+            if o.type != "MESH" or o.parent_type == "BONE":
+                continue
+            if not (o.name.endswith(".body") or o.name.startswith(("Shirt", "Vest", "Kameez", "Kurta", "Kurti", "Gamcha", "Dupatta", "Collar"))):
+                continue
+            out.append((o.matrix_world.copy(), BVHTree.FromObject(o.evaluated_get(dg), dg)))
+        _SURF["list"] = out
+    return _SURF["list"]
+
+
+def outermost(org, d):
+    """The first surface a ray from outside meets (body or clothes), or None."""
+    best = None
+    for mw, bvh in surfaces():
+        inv = mw.inverted()
+        hit = bvh.ray_cast(inv @ org, (inv.to_3x3() @ d).normalized())
+        if hit[0] is not None:
+            p = mw @ hit[0]
+            if best is None or (p - org).length < (best - org).length:
+                best = p
+    return best
+
+
+def surface_y(B, x, z, back=True):
+    """Where the body (or its clothes) is at height z: the back (+y) or the front (-y)."""
+    p = outermost(Vector((x, 1.0 if back else -1.0, z)), Vector((0, -1.0 if back else 1.0, 0)))
+    return p.y if p else None
+
+
+def ribbon(name, pts, width, thick, mat):
+    """A flat strap through the points, its width across x."""
+    verts, faces = [], []
+    for p in pts:
+        verts += [(p.x - width / 2, p.y, p.z), (p.x + width / 2, p.y, p.z)]
+    for k in range(len(pts) - 1):
+        i = 2 * k
+        faces.append((i, i + 1, i + 3, i + 2))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    o = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(o)
+    so = o.modifiers.new("Solid", "SOLIDIFY")
+    so.thickness = thick
+    so.offset = 1.0
+    ctx_apply(o, so)
+    o.data.materials.append(mat)
+    for p in o.data.polygons:
+        p.use_smooth = True
+    return o
+
+
+def strap_path(B, x, z_front, z_back, mid_y):
+    """Down the front from z_front up over the shoulder and down the back to z_back, on the cloth."""
+    import math
+    zs = B.shoulder_z - 0.1
+    pts = []
+    for k in range(8):  # the front, from below up to the shoulder's height
+        z = z_front + (zs - z_front) * k / 8
+        p = outermost(Vector((x, -1.0, z)), Vector((0, 1.0, 0)))
+        if p:
+            pts.append(p + Vector((0, -0.004, 0)))
+    c = Vector((x, mid_y, zs))
+    for k in range(17):  # over the shoulder: front (-y) through the top (+z) to the back (+y)
+        t = math.radians(-90 + 180 * k / 16)
+        d = Vector((0, math.sin(t), math.cos(t)))
+        p = outermost(c + d * 0.5, -d)
+        if p and p.z < B.neck_z - 0.01:  # never up on the head (an ear beside the ray)
+            pts.append(p + d * 0.004)
+    for k in range(1, 6):  # the back, down into the bag
+        z = zs - (zs - z_back) * k / 5
+        p = outermost(Vector((x, 1.0, z)), Vector((0, -1.0, 0)))
+        if p:
+            pts.append(p + Vector((0, 0.004, 0)))
+    return pts
+
+
+def join(parts, name):
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in parts:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = parts[0]
+    bpy.ops.object.join()
+    o = bpy.context.active_object
+    o.name = name
+    return o
+
+
+def backpack(B, col, school=False):
+    """A backpack (or a school bag) on the back, its straps over the shoulders and under the arms."""
+    _SURF.clear()
+    m = fabric("Bag_Canvas", col, weave=600.0, rough=0.85, sheen=0.2)
+    strap = principled("Bag_Strap", tuple(v * 0.55 for v in col), rough=0.8)
+    w, h, d = (0.26, 0.3, 0.11) if school else (0.3, 0.44, 0.17)
+    top = B.shoulder_z - 0.05
+    zc = top - h / 2
+    yb = surface_y(B, 0.0, zc, back=True)
+    parts = [rounded_box("BagBody", (0, yb + d / 2 + 0.006, zc), (w, d, h), m, bevel=0.035)]
+    parts.append(rounded_box("BagPocket", (0, yb + d + 0.018, zc - h * 0.2), (w * 0.75, 0.05, h * 0.38), m, bevel=0.018))
+    mid_y = (surface_y(B, 0.0, B.shoulder_z - 0.1, back=True) + surface_y(B, 0.0, B.shoulder_z - 0.1, back=False)) / 2
+    for sx in (-1, 1):
+        pts = strap_path(B, sx * 0.6 * abs(B.bone["upperarm_l"].x), B.shoulder_z - 0.24, top - 0.06, mid_y)
+        parts.append(ribbon(f"Strap{sx}", pts, 0.038, 0.005, strap))
+    on_bone(join(parts, "SchoolBag" if school else "Backpack"), "spine_03")
+
+
+def sunhat(B, col):
+    """A traveller's soft cotton bucket hat: a crown over the hair, a brim sloping down all round."""
+    import math
+    m = fabric("Hat_Cotton", col, weave=700.0, rough=0.9, sheen=0.2)
+    eye = (B.eye_l + B.eye_r) / 2
+    cy = eye.y + 0.08
+    z0 = B.brow_top + 0.045
+    top = B.height + 0.03
+    N = 32
+    rings = [  # (radius x, radius y, z) from the brim's edge in, up the crown, to the top
+        (0.172, 0.187, z0 - 0.025), (0.14, 0.155, z0 - 0.009), (0.112, 0.126, z0 + 0.004),
+        (0.108, 0.122, (z0 + top) / 2), (0.1, 0.112, top - 0.012), (0.075, 0.084, top), (0.0, 0.0, top + 0.004),
+    ]
+    verts, faces = [], []
+    for rx, ry, z in rings:
+        for k in range(N):
+            a = 2 * math.pi * k / N
+            verts.append((rx * math.cos(a), cy + ry * math.sin(a), z))
+    for r in range(len(rings) - 1):
+        for k in range(N):
+            i, j = r * N + k, r * N + (k + 1) % N
+            faces.append((i, j, j + N, i + N))
+    me = bpy.data.meshes.new("SunHat")
+    me.from_pydata(verts, [], faces)
+    hat = bpy.data.objects.new("SunHat", me)
+    bpy.context.collection.objects.link(hat)
+    so = hat.modifiers.new("Solid", "SOLIDIFY")
+    so.thickness = 0.005
+    so.offset = 1.0
+    ctx_apply(hat, so)
+    hat.data.materials.append(m)
+    for p in hat.data.polygons:
+        p.use_smooth = True
+    on_bone(hat, "head")
+
+
+def camera_strap(B):
+    """A camera on the chest."""
+    m = principled("Camera_Body", (0.03, 0.03, 0.03), rough=0.4)
+    z = B.shoulder_z - 0.2
+    yf = surface_y(B, 0.02, z, back=False)
+    cam = rounded_box("Camera", (0.02, yf - 0.035, z), (0.12, 0.06, 0.08), m, bevel=0.01)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.026, depth=0.05, location=(0.02, yf - 0.085, z), rotation=(1.5708, 0, 0))
+    lens = bpy.context.active_object
+    lens.data.materials.append(m)
+    _SURF.clear()
+    mid_y = (surface_y(B, 0.0, B.shoulder_z - 0.1, back=True) + surface_y(B, 0.0, B.shoulder_z - 0.1, back=False)) / 2
+    strap = principled("Camera_Strap", (0.05, 0.05, 0.05), rough=0.8)
+    parts = [cam, lens] + [ribbon(f"CamStrap{sx}", strap_path(B, sx * 0.058, z + 0.03, B.shoulder_z - 0.06, mid_y), 0.016, 0.003, strap) for sx in (-1, 1)]
+    on_bone(join(parts, "Camera"), "spine_03")
+
+
 def make(cid):
     c = CAST[cid]
     clear_scene()
@@ -1702,6 +1970,8 @@ def make(cid):
         hobj = part_obj(c["hair"].replace(".mhclo", ""))
         if c["hair_col"][0] == "black":
             tint(hobj, (0.07, 0.055, 0.05))
+        elif c["hair_col"][0] == "col":
+            tint(hobj, c["hair_col"][1])
         else:
             g = c["hair_col"][1]
             tint(hobj, (0.75, 0.72, 0.68), grey=1.0, value=1.0 + g * 2.2)
@@ -1710,7 +1980,7 @@ def make(cid):
     if c["outfit"] not in ("priest", "sadhu"):  # bare chests stay as they are
         B.drape_chest()
     outfit = c["outfit"]
-    beard_col = (0.04, 0.035, 0.03) if c.get("beard_grey", 0) < 0.3 else (0.5, 0.48, 0.45)
+    beard_col = c.get("beard_col") or ((0.04, 0.035, 0.03) if c.get("beard_grey", 0) < 0.3 else (0.5, 0.48, 0.45))
     facial_hair(B, c.get("facial_hair", "none"), beard_col)
     if outfit == "casual":
         # a college boy: casual shirt, sleeves rolled up below the elbow, over jeans
@@ -1747,7 +2017,8 @@ def make(cid):
         kurta(B, c["kameez"], hem=0.12, sleeve=0.75, name="Kameez", border=c.get("kameez_border"), flare_out=0.06)
         trousers(B, c["salwar"], name="Salwar")
         dupatta(B, c["dupatta"])
-        bangles(B)
+        if c.get("bangles", True):
+            bangles(B)
     elif outfit == "kurti_jeans":
         kurta(B, c["kameez"], hem=-0.12, sleeve=0.6, name="Kurti", flare_out=0.045)
         jeans(B)
@@ -1759,6 +2030,22 @@ def make(cid):
         vest(B, c["vest"])
         trousers(B, c["pants"])
         gamcha(B, c["gamcha"])
+    elif outfit == "vest_dhoti":
+        # what a poor or working man wears over his dhoti: an old half-sleeve kurta or shirt (the
+        # body-vertex vest came out as a ragged strapless tube on these thin bodies), or a vest
+        top = c.get("top", "vest")
+        if top == "kurta":
+            kurta(B, c["vest"], hem=-0.12, sleeve=0.45)
+        elif top == "shirt":
+            shirt(B, c["vest"], sleeve=0.45)
+        else:
+            vest(B, c["vest"])
+        dhoti(B, c["dhoti"], c["dhoti_border"], length=c.get("dhoti_length", 0.0))
+        if c.get("gamcha"):
+            gamcha(B, c["gamcha"])
+    elif outfit == "tourist":
+        shirt(B, c["shirt"], sleeve=c.get("sleeve", 0.45))
+        trousers(B, c["pants"], shorts=c.get("shorts", False))
     elif outfit == "kurta_pyjama":
         kurta(B, c["kurta"])
         trousers(B, c["pants"], name="Pyjama")
@@ -1796,6 +2083,14 @@ def make(cid):
         janeu(B)
     if c.get("glasses"):
         glasses(B)
+    if c.get("bag"):
+        backpack(B, c["bag"], school=True)
+    if c.get("backpack"):
+        backpack(B, c["backpack"])
+    if c.get("sunhat"):
+        sunhat(B, c["sunhat"])
+    if c.get("camera"):
+        camera_strap(B)
 
     relaxed_pose(rig)
     setup_render()

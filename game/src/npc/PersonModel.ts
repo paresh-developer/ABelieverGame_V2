@@ -1998,6 +1998,14 @@ const NAMASTE_FIX: Record<string, NamasteFix> = {
   biz_bundi: { sx: -0.07, sz: 0.06, e: 0.02, wt: 0.02, wf: -0.16, wd: -0.15, c: -0.07, oz: 0.008 },
   shop_halfshirt: { sx: -0.07, sz: 0.05, e: -0.03, wt: 0.14, wf: -0.1, wd: -0.22, c: 0.03, oz: 0.012 },
   shop_kurta: { sx: -0.04, sy: 0.06, sz: -0.03, wt: 0.04, wf: 0.04, wd: -0.05, c: -0.04, oz: 0.008 },
+  // the street folk's Blender bodies (2026-12-15): palms within about a centimetre, like Arjun's
+  poor_elder: { sy: 0.03 },
+  labourer: {},
+  school_boy: { sy: 0.02 },
+  school_girl: { sy: -0.08 },
+  tourist_m: { sy: 0.04 },
+  tourist_f: { sy: -0.02 },
+  tourist_m2: { sy: -0.01 },
 };
 
 /** Random townsfolk for crowds: every face, body, skin tone and outfit differs. */

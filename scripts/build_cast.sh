@@ -6,7 +6,7 @@
 cd "$(dirname "$0")/.." || exit 1
 B="/c/Users/pares/AppData/Local/Microsoft/WindowsApps/blender-launcher.exe"
 IDS="$*"
-[ -z "$IDS" ] && IDS="arjun pandit sadhu dadi mehta ramesh kamla gopal lady_saree1 lady_saree2 lady_salwar1 lady_salwar2 student_girl biz_tie biz_bundi shop_halfshirt shop_kurta young_man"
+[ -z "$IDS" ] && IDS="arjun pandit sadhu dadi mehta ramesh kamla gopal lady_saree1 lady_saree2 lady_salwar1 lady_salwar2 student_girl biz_tie biz_bundi shop_halfshirt shop_kurta young_man poor_elder labourer school_boy school_girl tourist_m tourist_f tourist_m2"
 for c in $IDS; do
   if [ -z "$EXPORT_ONLY" ]; then
     timeout 1500 "$B" --background --python scripts/run.py -- scripts/assets/13_characters.py "$c" >/dev/null 2>&1

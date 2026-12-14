@@ -26,6 +26,7 @@ export function schoolKid(R: R, i: number): PersonSpec {
   const age = R();
   const base: PersonSpec = {
     name: `Kid${i}`,
+    glb: girl ? "school_girl" : "school_boy", // Blender bodies in uniform, with their school bags
     skin: indianSkin(R),
     top: "#f4f6f6",
     face: { ...face(R), eye: vary(R, 0.08) * 1.08 },
@@ -75,6 +76,7 @@ export function labourer(R: R, i: number): PersonSpec {
   const dhoti = R() > 0.45;
   return {
     name: `Labourer${i}`,
+    glb: "labourer",
     skin: skinTone(0.55 + R() * 0.45, R() - 0.5),
     top: pick(R, ["#a9a18f", "#8d8370", "#b8a88a", "#7f8c8d", "#9c8f78"]),
     face: face(R),
@@ -95,6 +97,7 @@ export function labourer(R: R, i: number): PersonSpec {
 export function poorElder(R: R, i: number): PersonSpec {
   return {
     name: `Poor${i}`,
+    glb: "poor_elder",
     skin: skinTone(0.65 + R() * 0.3, R() - 0.5),
     top: "#9c9282",
     face: face(R),
@@ -114,7 +117,7 @@ export function poorElder(R: R, i: number): PersonSpec {
 
 /** Foreign travellers: sun hats, backpacks, cameras, shorts or cargo trousers. */
 export function tourist(R: R, i: number): PersonSpec {
-  const fem = R() > 0.5;
+  const fem = R() > 0.5 || i % 3 === 0; // every third at least: the town's seed drew only men
   // from all over: northern Europe, the Mediterranean, East Asia, Africa
   const skin = pick(R, ["#f1d3bf", "#ecc6a8", "#e8c4a0", "#d9a77f", "#e9c9a0", "#6b4a35"]);
   const hairColour = skin === "#6b4a35" ? "#141210" : skin === "#e9c9a0" ? "#141210" : pick(R, ["#d9b46a", "#a8743a", "#6b4423", "#c46a2f", "#2b1d14"]);
@@ -125,6 +128,8 @@ export function tourist(R: R, i: number): PersonSpec {
   if (R() > 0.6) ex.push("glasses");
   return {
     name: `Tourist${i}`,
+    // Blender bodies: a European man (sun hat) and woman, a young man from East Asia (camera)
+    glb: fem ? "tourist_f" : i % 2 ? "tourist_m2" : "tourist_m",
     skin,
     top: pick(R, ["#f5b041", "#5dade2", "#ec7063", "#f4f6f6", "#58d68d", "#af7ac5"]),
     face: { ...face(R), nose: vary(R, 0.1) * 1.08, noseTip: vary(R, 0.12) * 0.95 },

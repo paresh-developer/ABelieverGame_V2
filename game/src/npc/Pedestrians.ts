@@ -137,7 +137,9 @@ export class Pedestrians {
     if (!low) group(innerWalk, 120, kids(2), "kid", 1.1);
     group(outerWalk, 150, [{ ...businessman(F, n++), glb: "biz_tie" }], "business", 1.55);
     if (!low) group(innerWalk, 30, [{ ...businessman(F, n++), glb: "biz_bundi" }], "business", 1.5);
-    group(innerWalk, 70, [tourist(F, n++), tourist(F, n++), tourist(F, n++)], "tourist", 0.95, 0.2);
+    // phones load two traveller bodies, not three
+    const trav = (spec: PersonSpec) => (low && spec.glb === "tourist_m2" ? { ...spec, glb: "tourist_m" } : spec);
+    group(innerWalk, 70, [tourist(F, n++), tourist(F, n++), tourist(F, n++)].map(trav), "tourist", 0.95, 0.2);
     if (!low) group(outerWalk, 260, [tourist(F, n++), tourist(F, n++)], "tourist", 1.0, 0.8);
     for (let k = 0; k < (low ? 1 : 2); k++) {
       const x = (k ? 1 : -1) * (MARKET.halfW + WALK_W / 2) + (F() - 0.5) * 0.6;
@@ -272,7 +274,7 @@ export class Pedestrians {
       const spots: [number, number, PersonSpec][] = [
         [-0.65, 0.1, towns()],
         [0.0, -0.35, towns()],
-        [0.65, 0.15, { ...schoolKid(G, n++), glb: undefined }],
+        [0.65, 0.15, schoolKid(G, n++)],
       ];
       if (most) spots.push([0.2, 0.55, towns()]);
       const fam: Walker[] = [];
