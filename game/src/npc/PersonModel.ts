@@ -30,8 +30,9 @@ export const REST_HAND = adminSettings().hands; // the admin page (admin.html) c
 export const HOLD_HAND = adminSettings().grip;
 /** The hand on a run (a loose fist), blended in as a walk turns into a run; the admin studio tunes it. */
 export const RUN_HAND = adminSettings().run;
-/** The running hand behind the body and on the downswing: open, gently curled, palm turned back. */
-const RUN_LOOSE = { c: 0.4, t: 0.3, fs: -0.98, wf: 0.15, wt: -0.35 };
+/** The running hand behind the body and on the downswing: softly curled (never stretched open), the
+ *  wrist turned so the back of the hand shows from the side, as in a run-cycle hand breakdown. */
+const RUN_LOOSE = { c: 0.6, t: 0.6, fs: -0.98, wf: 0.15, wt: 0.3 };
 
 /** A skin tone anywhere between the lightest and the deepest Indian tones (t 0..1). */
 export function skinTone(t: number, warm = 0): string {
@@ -1016,6 +1017,9 @@ export class PersonModel {
       j.wfR = (0.1 + walkR * 0.12) * (1 - r) + r * hR.wf;
       j.wtL = REST_HAND.wt + r * (hL.wt - REST_HAND.wt); // palms toward the thighs (as standing)
       j.wtR = REST_HAND.wt + r * (hR.wt - REST_HAND.wt);
+      // the wrist straightens sideways on a run: the standing hand's sideways bend (lets it hang along
+      // the thigh) bent a running hand up and forward off the bent arm, a palm-up cup behind the body
+      j.wdL = j.wdR = REST_HAND.wd * (1 - r);
       // toes bend at the ball of the foot as the heel lifts to push off (stance, leg behind)
       const toe = (phase: number) => (Math.cos(phase) > 0 && Math.sin(phase) > 0 ? Math.min(0.75, (0.7 + r * 0.4) * Math.sin(phase) ** 2) : 0);
       j.toeL = toe(ph);
