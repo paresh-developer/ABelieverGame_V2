@@ -108,7 +108,10 @@ export const ANTIC_LEN: Record<Antic, number> = {
 };
 /** Antics that come by themselves when he stands still; meditation and squats only on request
  *  (the meditation brings its tanpura drone, and both read as odd when nobody asked). */
-const ANTICS = (Object.keys(ANTIC_LEN) as Antic[]).filter((a) => a !== "meditate" && a !== "squat");
+// (garba is left out for now: its steps and claps need more work)
+/** How long each idle gesture lasts: weight shift, hands clasped, looking round, hand to the neck. */
+const IDLE_LEN = [5, 7, 5, 6.5];
+const ANTICS: Antic[] = (Object.keys(ANTIC_LEN) as Antic[]).filter((a) => a !== "meditate" && a !== "squat" && a !== "garba");
 
 export type Pose = "none" | "pranam" | "clap" | "dandavat" | "bless" | "aarti" | "sit" | "talk" | "wave" | "give" | "fallen" | "shoes" | "bench" | "push" | "call";
 
@@ -1565,12 +1568,15 @@ export class PersonModel {
     this.idleT += dt;
     if (this.idleT > this.idleNext) {
       this.idleT = 0;
-      this.idleNext = 5 + Math.random() * 5;
       this.idleGesture = Math.floor(Math.random() * 4);
+      this.idleNext = IDLE_LEN[this.idleGesture] + 2 + Math.random() * 5;
     }
-    const dur = 3.6;
+    // a gesture rises slowly (about 1.8 s), is held, and comes back as slowly: unhurried, like
+    // someone with time on their hands (it used to go up and down in 3.6 s, which looked jerky)
+    const dur = IDLE_LEN[this.idleGesture] ?? 5;
     const u = this.idleGesture >= 0 ? Math.min(1, this.idleT / dur) : 1;
-    const k = this.idleGesture >= 0 ? Math.sin(Math.PI * u) ** 2 : 0; // ease in and out
+    const ramp = Math.min(1, this.idleT / 1.8, (dur - this.idleT) / 1.8);
+    const k = this.idleGesture >= 0 && this.idleT < dur ? Math.max(0, ramp) ** 2 * (3 - 2 * Math.max(0, ramp)) : 0;
     const t = this.t;
     if (this.idleKind === "elder") {
       j.sp += 0.07; // stooped, leaning on the stick

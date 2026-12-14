@@ -7,6 +7,7 @@ import { BUS, BUS_STAND, INNER, LoopSampler, MARKET, OUTER, POI, WALK_W, loopPat
 import { HILL } from "../world/Terrain";
 import { Npc } from "./Npc";
 import { randomTownsperson } from "./PersonModel";
+import { StreetSense } from "./StreetSense";
 
 const GREETINGS = ["Jai Shri Krishna!", "Ram Ram!", "Kem cho, Arjun?", "Jai Mataji!", "Har Har Mahadev!"];
 
@@ -56,6 +57,8 @@ export class Pedestrians {
   private groups: { members: Walker[]; centre: Vector3; t: number; lines: string[]; next: number }[] = [];
   private busSeen = 0;
   private scene: Scene;
+  /** Common sense on the footpath: parked cars, traffic, people in the way, someone fallen. */
+  private sense = new StreetSense();
 
   /**
    * India is crowded: on the ring's footpaths, the bazaar, round the chai stall, at the bus stand.
@@ -389,6 +392,7 @@ export class Pedestrians {
     this.startChats(dt);
     this.groupTalk(dt, player);
     this.busStand();
+    this.sense.begin(dt, player);
     const cull = this.low ? 55 : 80;
     // where the camera looks: people behind it are posed only now and then
     const cam = this.scene.activeCamera;
@@ -451,11 +455,16 @@ export class Pedestrians {
       }
       if (dp > 8) w.greeted = false;
 
+      if (this.sense.update(w, dt, player, dp < 30)) {
+        npc.update(dt);
+        continue;
+      }
+
       let target: Vector3;
       // the point being walked to runs ahead only while the walker keeps up with it
       const keepUp = npc.pauseT > 0 ? 0 : 1;
       if (w.route instanceof LoopSampler) {
-        if (dist2D(npc.position, w.route.sample(w.d).pos) < 1.6) w.d += npc.walkSpeed * dt * keepUp;
+        if (dist2D(npc.position, w.route.sample(w.d).pos) < 1.6) w.d += w.dir * npc.walkSpeed * dt * keepUp;
         const smp = w.route.sample(w.d);
         target = smp.pos.clone();
         target.y = 0.1;
@@ -483,6 +492,7 @@ export class Pedestrians {
       npc.walkTo(target);
       npc.update(dt);
     }
+    this.sense.end();
   }
 
   /** Now and then two passers-by who know each other stop for a word. */
@@ -490,11 +500,11 @@ export class Pedestrians {
     for (const w of this.walkers) if (!w.chat && w.chatCd > 0) w.chatCd -= dt;
     for (let i = 0; i < this.walkers.length; i++) {
       const a = this.walkers[i];
-      if (a.chat || a.chatCd > 0 || a.npc.fallenTimer > 0 || a.npc.model.pose !== "none" || a.seated || a === this.talking) continue;
+      if (a.chat || a.chatCd > 0 || a.npc.fallenTimer > 0 || a.npc.model.pose !== "none" || a.seated || a === this.talking || this.sense.busy(a)) continue;
       if (a.role !== "towns" && a.role !== "elder") continue;
       for (let k = i + 1; k < this.walkers.length; k++) {
         const b = this.walkers[k];
-        if (b.chat || b.chatCd > 0 || b.npc.fallenTimer > 0 || b.npc.model.pose !== "none" || b.seated || b === this.talking) continue;
+        if (b.chat || b.chatCd > 0 || b.npc.fallenTimer > 0 || b.npc.model.pose !== "none" || b.seated || b === this.talking || this.sense.busy(b)) continue;
         if (b.role !== "towns" && b.role !== "elder") continue;
         if (dist2D(a.npc.position, b.npc.position) > 1.9) continue;
         const lines = CHATS[Math.floor(Math.random() * CHATS.length)];

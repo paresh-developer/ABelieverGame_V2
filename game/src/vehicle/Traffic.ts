@@ -16,8 +16,10 @@ interface TrafficCar {
   kind: "car" | "auto" | "bus";
   driver: Driver | null;
   yaw: number;
-  /** An auto with the FM radio on, loud. */
+  /** An auto with the FM radio on, loud (or a car with its stereo playing). */
   radio: boolean;
+  /** Its station: which playlist it plays. */
+  station: number;
   /** The S.T. bus: where it stops (distance along its lane, counting laps) and how long it has left there. */
   stop?: { next: number; dwell: number };
 }
@@ -78,12 +80,15 @@ export class Traffic {
       while (at < d0 + 20) at += outer.length;
       bus.stop = { next: at, dwell: 0 };
     }
-    // the radio is on, loud, in a couple of the autos (which ones changes every visit)
+    // the radio is on, loud, in about half the autos, and a stereo plays in some cars (which ones
+    // changes every visit); each has its own station, its own playlist of songs
     const autos = this.cars.filter((c) => c.kind === "auto").sort(() => Math.random() - 0.5);
     for (const c of autos.slice(0, Math.max(1, Math.round(autos.length / 2)))) {
       c.radio = true;
       c.driver?.setMusic(true);
     }
+    for (const c of this.cars) if (c.kind === "car" && Math.random() < 0.3) c.radio = true;
+    this.cars.forEach((c, i) => (c.station = i + Math.floor(Math.random() * 1000) * 64));
     this.update(0);
   }
 
@@ -98,7 +103,7 @@ export class Traffic {
     body.shape = shape;
     body.disablePreStep = false;
     const driver = model.seat ? new Driver(scene, model, kind, n) : null;
-    const c: TrafficCar = { model, collider, body, lane, d, speed: 0, maxSpeed, kind, driver, yaw: 0, radio: false };
+    const c: TrafficCar = { model, collider, body, lane, d, speed: 0, maxSpeed, kind, driver, yaw: 0, radio: false, station: 0 };
     this.cars.push(c);
     return c;
   }

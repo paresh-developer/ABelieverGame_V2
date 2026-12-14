@@ -17,6 +17,7 @@ import { AudioSynth } from "../audio/AudioSynth";
 import { Voice, voiceProfile } from "../audio/Voice";
 import { musicEnabled, nightEnabled, setNightEnabled, tr } from "../i18n/lang";
 import { Npc } from "../npc/Npc";
+import { StreetSense } from "../npc/StreetSense";
 import { Input } from "../input/Input";
 import { Interactions } from "../interaction/Interactable";
 import { KarmaSystem, type DharmaConfig } from "../karma/KarmaSystem";
@@ -180,6 +181,11 @@ export class Game implements GameCtx {
       if (d < 40) this.audio.horn(0.18 * (1 - d / 40), 0.3, 0.9 + Math.random() * 0.2);
     };
     this.peds = new Pedestrians(scene, lowGfx);
+    // what people on foot keep clear of: Arjun's car (parked or driven) and the traffic
+    StreetSense.vehicles = () => [
+      { pos: this.car.position, yaw: this.car.yaw, halfL: 1.9, halfW: 0.88, speed: Math.abs(this.car.speed) },
+      ...this.traffic.cars.map((c) => ({ pos: c.collider.position, yaw: c.yaw, halfL: c.model.length / 2, halfW: c.model.width / 2, speed: Math.abs(c.speed) })),
+    ];
 
     this.mission = new SandhyaAarti(this);
     this.mission.spawn();
@@ -478,7 +484,9 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     const near = this.traffic.nearestRadio(this.focus());
     this.scoreTick(near ? Math.max(0, 1 - near.d / 35) ** 2 : 0);
     if (!near) return radio.set(0, 0);
-    const level = Math.max(0, 1 - near.d / 35) ** 2;
+    radio.tune(near.car.station, near.car.kind === "auto" ? "auto" : "car");
+    // an auto's radio blares; a car stereo behind glass carries less far
+    const level = Math.max(0, 1 - near.d / (near.car.kind === "auto" ? 35 : 22)) ** 2;
     const cam = this.scene.activeCamera;
     let pan = 0;
     if (cam && level > 0) {

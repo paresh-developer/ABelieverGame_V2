@@ -140,6 +140,13 @@ kid_hello = re.search(r'w\.role === "kid" \? \[(.*?)\]', ped)
 for t in re.findall(LIT, kid_hello.group(1)):
     says(["boy", "girl"], unq(t), "kid greeting")
 
+# common sense on the footpath: parked cars, traffic, people in the way, someone fallen
+sense = read("npc/StreetSense.ts")
+for t in re.findall(LIT, re.search(r'const SENSE_LINES\s*=\s*\{(.*?)\n\};', sense, re.S).group(1)):
+    says(ADULTS, unq(t), "footpath")
+for t in re.findall(LIT, re.search(r'const KID_LINES\s*=\s*\{(.*?)\};', sense, re.S).group(1)):
+    says(["boy", "girl"], unq(t), "footpath kid")
+
 # the sabzi-wala's calls
 for t in re.findall(LIT, re.search(r'const CALLS\s*=\s*\[(.*?)\];', read("world/Laari.ts"), re.S).group(1)):
     says(["sabzi"], unq(t), "sabzi call")

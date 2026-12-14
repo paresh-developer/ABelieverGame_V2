@@ -24,7 +24,7 @@ export const BUILT_IN: AdminSettings = {
   hands: { c: -0.05, fs: -0.98, wt: -0.47, t: 0.3, i: 0, wf: 0.08, wd: -0.45 },
   grip: { c: 0.62, t: 0.55, fs: -0.98, wt: -0.4 },
   // run: a relaxed fist, the thumb lying along the index finger (a bigger thumb curl hooks it up)
-  run: { c: 0.8, t: 0.12, fs: -0.98, wf: 0.15, wt: -0.32 },
+  run: { c: 0.95, t: 0.45, fs: -0.98, wf: 0.15, wt: -0.32 },
   skin: { tone: 0, warm: 0 },
   music: 1,
   musicOff: [],

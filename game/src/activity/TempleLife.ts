@@ -585,7 +585,7 @@ export class TempleLife {
       this.vachak.npc.model.setPose("sit");
       this.vachak.npc.say("Bolo Shiv Shankar Bhagwan ki… Jai!", 3);
       setTimeout(() => {
-        for (const l of this.listeners) l.npc.model.setPose("clap");
+        for (const l of this.listeners) l.npc.model.setPose("pranam");
         this.listeners[0]?.npc.say("Har Har Mahadev!", 2);
         setTimeout(() => this.listeners.forEach((l) => l.npc.model.setPose("sit")), 2500);
       }, 1800);
