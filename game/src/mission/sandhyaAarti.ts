@@ -101,16 +101,30 @@ export class SandhyaAarti {
     });
   }
 
-  /** Full sashtang dandavat pranam towards a person or place; a priest blesses while Arjun lies prostrate. */
-  private async pranam(target: Vector3, blesser?: Npc) {
+  /**
+   * Full sashtang dandavat pranam towards a person or place; a priest blesses while Arjun lies prostrate. He first
+   * looks for level, empty ground the length of his body (walking a step or two back or aside if that's where it
+   * is), so he never lies against anyone or pushes them. With no room he folds his hands in a standing pranam and
+   * promises the dandavat for when he can (the user: "if that much space is not there… normal pranam only").
+   */
+  private async pranam(target: Vector3, blesser?: Npc, to = "") {
     if (this.pranamBusy) return false;
     this.pranamBusy = true;
     const g = this.g;
+    const others = g.bodiesAround().filter((p) => Vector3.DistanceSquared(p, g.player.feet()) > 0.04);
+    const spot = g.player.prostrateSpot(target, others);
+    if (spot && Vector3.DistanceSquared(spot, g.player.feet()) > 0.01) await g.player.walkPath([spot]);
     if (blesser) {
       blesser.face(g.focus());
-      setTimeout(() => blesser.model.setPose("bless"), 1500);
+      setTimeout(() => blesser.model.setPose("bless"), spot ? 1500 : 900);
     }
-    await g.player.pranamTo(target);
+    if (spot) {
+      await g.player.pranamTo(target);
+    } else {
+      const bow = g.player.standingPranamTo(target, 3.2);
+      await this.say([["Arjun", `${to ? to + ", " : ""}there isn't room here to lie down. I will do dandavat pranam at your feet when I get the chance.`]]);
+      await bow;
+    }
     if (blesser) blesser.model.setPose("none");
     this.pranamBusy = false;
     return true;
@@ -205,7 +219,7 @@ export class SandhyaAarti {
       maxDy: 0.8,
       label: () => (this.pranamBusy || this.step === STEP.AARTI ? null : "[E] Darshan: full pranam to Mahadev"),
       act: async () => {
-        if (!(await this.pranam(new Vector3(0, TEMPLE.platform.h, 20)))) return;
+        if (!(await this.pranam(new Vector3(0, TEMPLE.platform.h, 20), undefined, "Mahadev"))) return;
         g.deed("darshan_shiva");
         g.hud.toast(tr("Om Namah Shivaya"), true);
         this.ringBell();
@@ -434,7 +448,7 @@ export class SandhyaAarti {
     const g = this.g;
     this.priest.face(g.focus());
     if (this.step === STEP.MEET) {
-      if (!(await this.pranam(this.priest.position, this.priest))) return;
+      if (!(await this.pranam(this.priest.position, this.priest, "Pandit-ji"))) return;
       g.deed("pranam_priest");
       await this.say([
         ["Pandit-ji", "Aayushman bhava, Arjun beta. You came at the right time."],
@@ -451,7 +465,7 @@ export class SandhyaAarti {
       return;
     }
     if (this.step === STEP.SHOP) {
-      if (!(await this.pranam(this.priest.position, this.priest))) return;
+      if (!(await this.pranam(this.priest.position, this.priest, "Pandit-ji"))) return;
       g.deed("pranam_priest");
       if (!this.blessIfWorthy(this.priest)) this.priest.say(g.karma.low ? "Hmm… your mind seems restless, beta." : "Jao beta, the sun won't wait.", 2.5);
       return;
@@ -494,7 +508,7 @@ export class SandhyaAarti {
       }
       return;
     }
-    if (!(await this.pranam(this.sadhu.position))) return;
+    if (!(await this.pranam(this.sadhu.position, undefined, "Baba"))) return;
     g.deed("pranam_sadhu");
     if (!this.blessIfWorthy(this.sadhu)) this.sadhu.say(g.karma.blessed ? "Har Har Mahadev." : "Sit with your deeds, beta. They speak.", 2.5);
   }

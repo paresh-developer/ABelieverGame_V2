@@ -29,6 +29,8 @@ export interface GameCtx {
   deed(ruleId: string): void;
   /** Feet position of Arjun (or the car when driving). */
   focus(): Vector3;
+  /** Where every other body is now (people, animals, the car). */
+  bodiesAround(): Vector3[];
   driving(): boolean;
   setMarkers(points: Vector3[]): void;
   save(): void;

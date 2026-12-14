@@ -272,6 +272,76 @@ export class PlayerController {
     return !!this.auto;
   }
 
+  /**
+   * Room for a full sashtang dandavat towards `target`: the body lying flat covers ~1.3 m behind the feet (legs)
+   * to ~1.05 m in front (hands in the bow), ~0.5 m across (measured in the model studio). That strip must be
+   * level ground (no step or drop), free of walls, stalls and vehicles, and nobody (`others`: people, animals,
+   * including the one he bows to) may be inside it, so he never lies against or pushes anyone. Tries where he
+   * stands, then a few spots a little back or to the side; returns the spot to lie down from, or null.
+   */
+  prostrateSpot(target: Vector3, others: Vector3[]): Vector3 | null {
+    const here = this.feet();
+    const dir = target.subtract(here);
+    dir.y = 0;
+    if (dir.lengthSquared() < 1e-4) dir.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    dir.normalize();
+    const side = new Vector3(dir.z, 0, -dir.x);
+    for (const back of [0, 0.6, 1.2, 1.8]) {
+      for (const lat of [0, 0.8, -0.8]) {
+        const spot = here.subtract(dir.scale(back)).add(side.scale(lat));
+        const d = target.subtract(spot);
+        d.y = 0;
+        if (d.lengthSquared() < 1e-4) continue;
+        d.normalize();
+        if (this.roomAt(spot, d, others)) return spot;
+      }
+    }
+    return null;
+  }
+
+  private roomAt(feet: Vector3, dir: Vector3, others: Vector3[]): boolean {
+    const BACK = 1.35, FRONT = 1.1, HALF = 0.3; // the lying body, with a little margin
+    const CLEAR = 0.35; // how close another body may come
+    const side = new Vector3(dir.z, 0, -dir.x);
+    for (const o of others) {
+      const rel = o.subtract(feet);
+      const along = Vector3.Dot(rel, dir), across = Math.abs(Vector3.Dot(rel, side));
+      if (Math.abs(rel.y) < 1.5 && along > -BACK - CLEAR && along < FRONT + CLEAR && across < HALF + CLEAR) return false;
+    }
+    const engine = this.scene.getPhysicsEngine() as PhysicsEngineV2;
+    const solid = GROUP.STATIC | GROUP.PROP | GROUP.CAR | GROUP.TRAFFIC;
+    // level ground under the whole body: no step up, no step down, no gap
+    for (let a = -BACK; a <= FRONT + 1e-3; a += 0.4) {
+      for (const l of [-HALF, 0, HALF]) {
+        const p = feet.add(dir.scale(a)).add(side.scale(l));
+        engine.raycastToRef(p.add(new Vector3(0, 0.9, 0)), p.add(new Vector3(0, -0.4, 0)), this.ray, { collideWith: solid, ignoreBody: this.body });
+        if (!this.ray.hasHit || Math.abs(this.ray.hitPointWorld.y - feet.y) > 0.1) return false;
+      }
+    }
+    // nothing in the way at lying and kneeling height (walls, stalls, pots, vehicles, people's bodies)
+    for (const h of [0.15, 0.55]) {
+      for (const l of [-HALF, 0, HALF]) {
+        const a0 = feet.add(side.scale(l)).add(new Vector3(0, h, 0));
+        engine.raycastToRef(a0.subtract(dir.scale(BACK)), a0.add(dir.scale(FRONT)), this.ray, { collideWith: solid | GROUP.NPC, ignoreBody: this.body });
+        if (this.ray.hasHit) return false;
+      }
+    }
+    return true;
+  }
+
+  /** A standing pranam (palms together, head bowed) towards a point, held a few seconds. */
+  async standingPranamTo(target: Vector3, seconds = 2.6): Promise<void> {
+    this.yaw = Math.atan2(target.x - this.capsule.position.x, target.z - this.capsule.position.z);
+    this.body.setLinearVelocity(Vector3.Zero());
+    this.syncModel();
+    const was = this.enabled;
+    this.enabled = false;
+    this.model.setPose("pranam");
+    await new Promise((r) => setTimeout(r, seconds * 1000));
+    this.model.setPose("none");
+    this.enabled = was;
+  }
+
   /** Turn towards a point and perform the full sashtang dandavat pranam. */
   pranamTo(target: Vector3): Promise<void> {
     this.yaw = Math.atan2(target.x - this.capsule.position.x, target.z - this.capsule.position.z);

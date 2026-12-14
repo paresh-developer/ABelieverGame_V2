@@ -866,9 +866,16 @@ export class PersonModel {
     j.cL = REST_HAND.c + 0.06 * Math.sin(t * 1.3);
   }
 
-  private static overhead(j: J) {
-    j.sLx = -Math.PI; j.sLy = 0; j.sLz = 0.3; j.eL = 0;
-    j.sRx = -Math.PI; j.sRy = 0; j.sRz = -0.3; j.eR = 0;
+  /** Arms stretched out beyond the head with the palms pressed together (the bow and the lying part of the
+   *  dandavat; they used to cross at the wrists). Solved on Arjun lying down by measuring the skin: palms and
+   *  fingers meet, heels ~1 cm. The arms are not pushed out for wide clothes here (that would part the hands). */
+  private overheadJoined(j: J) {
+    const ao = this.skin ? this.armOut : 0;
+    const z = 0.3 + ao + (this.namasteFix.oz ?? 0);
+    j.sLx = -3.024; j.sLy = 0.074; j.sLz = z; j.eL = -0.058;
+    j.sRx = -3.024; j.sRy = -0.074; j.sRz = -z; j.eR = -0.058;
+    j.wtL = j.wtR = 2.248; j.wfL = j.wfR = -0.197; j.wdL = j.wdR = -0.2;
+    j.cL = j.cR = 0.052; j.tL = j.tR = 0.188; j.fsL = j.fsR = -1.6;
     return j;
   }
 
@@ -879,9 +886,9 @@ export class PersonModel {
     stand.hd = 0.25;
     const kneel = this.namasteFor(this.standing());
     Object.assign(kneel, { hy: 0.49 * this.s, sp: 0.22, hd: 0.25, tLx: 0, tRx: 0, kL: 1.57, kR: 1.57 });
-    const bow = PersonModel.overhead(this.standing());
+    const bow = this.overheadJoined(this.standing());
     Object.assign(bow, { hy: 0.45 * this.s, hx: 0.6, tLx: -0.6, tRx: -0.6, kL: 1.57, kR: 1.57, sp: 0.85, hd: 0.1 });
-    const flat = PersonModel.overhead(this.standing());
+    const flat = this.overheadJoined(this.standing());
     Object.assign(flat, { hy: 0.12, hz: -0.35, hx: Math.PI / 2, sp: 0, hd: 0.05, tLx: 0.02, tRx: 0.02, kL: 0.05, kR: 0.05, tLy: 0.05, tRy: -0.05 });
     const keys: [number, J][] = [
       [0, stand],
@@ -1969,27 +1976,28 @@ const ARM_OUT: Record<string, number> = {
 /** Per-body correction to the pranam hands (added to `namaste`): every Blender body has its own shoulders, arm
  *  length, hand size and arm-out, so the same angles left some bodies' palms 3–4 cm apart and others' fingers
  *  crossing. Each was solved in the model studio by measuring the skin, so the heels of the palms, palms, thumbs
- *  and fingers meet (within ~1–2 cm at the index tips) with the hands at heart height. */
-type NamasteFix = Partial<Record<"sx" | "sy" | "sz" | "e" | "wt" | "wf" | "wd" | "c", number>>;
+ *  and fingers meet (within ~1–2 cm at the index tips) with the hands at heart height. `oz`: the same for the
+ *  arms stretched out beyond the head in the dandavat (how far they come in, so the palms just press). */
+type NamasteFix = Partial<Record<"sx" | "sy" | "sz" | "e" | "wt" | "wf" | "wd" | "c" | "oz", number>>;
 const NAMASTE_FIX: Record<string, NamasteFix> = {
   arjun: { wd: -0.02 },
-  pandit: { sx: -0.1, sz: 0.07, e: -0.01, wt: 0.09, wf: 0.03, wd: 0.09, c: -0.02 },
-  kamla: { sx: -0.09, sy: 0.08, sz: -0.02, e: -0.02, wt: 0.01, wd: -0.06, c: -0.09 },
-  dadi: { sx: -0.09, sy: 0.12, sz: 0.01, e: -0.09, wt: 0.13, wf: 0.04, wd: -0.12, c: -0.01 },
-  ramesh: { sx: -0.01, sz: 0.01, wd: 0.03 },
-  mehta: { sx: -0.01, sz: 0.01, wt: 0.06, wf: -0.01, wd: -0.02, c: -0.02 },
+  pandit: { sx: -0.1, sz: 0.07, e: -0.01, wt: 0.09, wf: 0.03, wd: 0.09, c: -0.02, oz: 0.016 },
+  kamla: { sx: -0.09, sy: 0.08, sz: -0.02, e: -0.02, wt: 0.01, wd: -0.06, c: -0.09, oz: -0.004 },
+  dadi: { sx: -0.09, sy: 0.12, sz: 0.01, e: -0.09, wt: 0.13, wf: 0.04, wd: -0.12, c: -0.01, oz: 0.004 },
+  ramesh: { sx: -0.01, sz: 0.01, wd: 0.03, oz: 0.004 },
+  mehta: { sx: -0.01, sz: 0.01, wt: 0.06, wf: -0.01, wd: -0.02, c: -0.02, oz: 0.004 },
   gopal: { sx: -0.03, sz: 0.04, e: 0.01, wt: 0.02, wf: -0.15, wd: -0.13, c: -0.09 },
-  sadhu: { sx: -0.13, sy: 0.01, sz: 0.09, e: 0.03, wt: 0.1, wd: -0.1 },
-  lady_saree1: { sx: -0.12, sy: 0.01, sz: 0.04, e: 0.03, wt: -0.04, wf: -0.14, wd: -0.22, c: -0.06 },
+  sadhu: { sx: -0.13, sy: 0.01, sz: 0.09, e: 0.03, wt: 0.1, wd: -0.1, oz: 0.02 },
+  lady_saree1: { sx: -0.12, sy: 0.01, sz: 0.04, e: 0.03, wt: -0.04, wf: -0.14, wd: -0.22, c: -0.06, oz: -0.008 },
   lady_saree2: { sx: -0.12, sy: 0.07, sz: -0.02, e: 0.01, wf: 0.08, wd: 0.01, c: -0.08 },
-  lady_salwar1: { sx: -0.03, sy: 0.07, sz: 0.09, e: -0.03, wt: -0.08, wf: 0.01, wd: -0.06, c: -0.09 },
-  lady_salwar2: { sx: -0.1, sy: -0.04, sz: 0.1, e: 0.04, wt: -0.04, wf: -0.06, c: -0.07 },
-  student_girl: { sx: -0.04, sy: 0.03, sz: 0.05, e: -0.01, wt: -0.14, wf: -0.15, wd: -0.12, c: -0.06 },
-  young_man: { sy: 0.01, sz: -0.04, e: -0.01, wt: 0.05, wf: -0.03, wd: -0.15, c: 0.01 },
+  lady_salwar1: { sx: -0.03, sy: 0.07, sz: 0.09, e: -0.03, wt: -0.08, wf: 0.01, wd: -0.06, c: -0.09, oz: -0.012 },
+  lady_salwar2: { sx: -0.1, sy: -0.04, sz: 0.1, e: 0.04, wt: -0.04, wf: -0.06, c: -0.07, oz: -0.004 },
+  student_girl: { sx: -0.04, sy: 0.03, sz: 0.05, e: -0.01, wt: -0.14, wf: -0.15, wd: -0.12, c: -0.06, oz: -0.016 },
+  young_man: { sy: 0.01, sz: -0.04, e: -0.01, wt: 0.05, wf: -0.03, wd: -0.15, c: 0.01, oz: -0.008 },
   biz_tie: { sx: 0.03, sy: 0.01, e: -0.01, wt: 0.03, wf: -0.1, wd: -0.14, c: -0.02 },
-  biz_bundi: { sx: -0.07, sz: 0.06, e: 0.02, wt: 0.02, wf: -0.16, wd: -0.15, c: -0.07 },
-  shop_halfshirt: { sx: -0.07, sz: 0.05, e: -0.03, wt: 0.14, wf: -0.1, wd: -0.22, c: 0.03 },
-  shop_kurta: { sx: -0.04, sy: 0.06, sz: -0.03, wt: 0.04, wf: 0.04, wd: -0.05, c: -0.04 },
+  biz_bundi: { sx: -0.07, sz: 0.06, e: 0.02, wt: 0.02, wf: -0.16, wd: -0.15, c: -0.07, oz: 0.008 },
+  shop_halfshirt: { sx: -0.07, sz: 0.05, e: -0.03, wt: 0.14, wf: -0.1, wd: -0.22, c: 0.03, oz: 0.012 },
+  shop_kurta: { sx: -0.04, sy: 0.06, sz: -0.03, wt: 0.04, wf: 0.04, wd: -0.05, c: -0.04, oz: 0.008 },
 };
 
 /** Random townsfolk for crowds: every face, body, skin tone and outfit differs. */

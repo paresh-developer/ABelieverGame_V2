@@ -79,6 +79,8 @@ export class Game implements GameCtx {
   street!: StreetLife;
   laari!: Laari;
   animals!: Animals;
+  /** Where every other body is now (people, animals, the car): room checks such as the dandavat's. */
+  bodiesAround: () => Vector3[] = () => [];
   private litterCarried = 0;
   touch: TouchControls | null = null;
   mission!: SandhyaAarti;
@@ -197,6 +199,13 @@ export class Game implements GameCtx {
     this.registerSwachhta();
     this.registerTalk();
     this.registerBenches();
+    this.bodiesAround = () => [
+      ...this.peds.npcs().map((n) => n.position),
+      ...this.mission.npcs().map((n) => n.position),
+      ...this.temple.npcs().map((n) => n.position),
+      ...this.animals.obstacles(),
+      this.car.position,
+    ];
     this.traffic.obstacles = () => {
       const o: Vector3[] = [this.car.position];
       if (!this.player.inVehicle) o.push(this.player.feet());
