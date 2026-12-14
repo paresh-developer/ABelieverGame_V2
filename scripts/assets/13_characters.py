@@ -56,7 +56,7 @@ FACE_INDIAN = [
 CAST = {
     "arjun": dict(
         title="Arjun (player, 22)", gender=1.0, age=0.47, muscle=0.56, weight=0.45, height=0.52,
-        race=dict(caucasian=0.45, asian=0.2, african=0.35), age_skin="young", dark=0.8, warm=0.02,
+        race=dict(caucasian=0.45, asian=0.2, african=0.35), age_skin="young", dark=0.5, warm=0.0,  # fair Indian (the user, 2026-12-15)
         hair="short02.mhclo", hair_col=("black",), brows="eyebrow001.mhclo",
         extra_targets=[("chin-jaw-drop-incr", 0.1)],
         facial_hair="short", outfit="casual", shirt=(0.32, 0.07, 0.04), pants=(0.06, 0.06, 0.07), kalava=True, shoes="shoes02.mhclo",
@@ -101,7 +101,9 @@ CAST = {
     "kamla": dict(
         title="Kamla-ben (flower seller, ~45)", gender=0.0, age=0.64, muscle=0.35, weight=0.5, height=0.32,
         race=dict(caucasian=0.35, asian=0.15, african=0.5), age_skin="middleage", dark=0.82, warm=0.0,
-        hair="ponytail01.mhclo", hair_col=("black",), brows="eyebrow010.mhclo",
+        # her pallu covers her head (ghoonghat): close black hair parted in the middle shows under it (a ponytail
+        # under the cloth pushed it into a lumpy shell standing off the head, or poked through it)
+        hair="", hair_cap=True, cap_col=(0.05, 0.04, 0.035), brows="eyebrow010.mhclo",
         extra_targets=[], cupsize=0.5, firmness=0.4,
         # neutral proportions: the female-young proportion target's path is too long for Windows
         # under the Store build of Blender (MAX_PATH), so it must not be loaded
@@ -1094,10 +1096,51 @@ def saree(B, col, ghoonghat=True, border=(0.75, 0.52, 0.12)):
     def folds(p):
         below = max(0.0, (B.brow_top - p.z) / 0.25)
         # vertical folds hanging from the crown, deeper as the cloth falls
-        fold = math.sin(math.atan2(p.x, p.y - neck_y) * 9.0 + noise.noise(p * 8) * 2.0) * 0.006 * (0.3 + below)
-        return 0.03 + 0.035 * below + fold + noise.noise(p * 18) * 0.004
+        fold = math.sin(math.atan2(p.x, p.y - neck_y) * 9.0 + noise.noise(p * 8) * 2.0) * 0.004 * (0.3 + below)
+        return 0.016 + 0.016 * below + fold + noise.noise(p * 18) * 0.003
 
-    shell(B, "Saree_Ghoonghat", keep_head, folds, m, solid=0.003, subsurf=2, smooth=6, gap=0.024)
+    # it rests on the head: just clear of the scalp (and of a grey hair cap), then pushed out only where hair
+    # is (the user: a gap between the head and the pallu; it used to stand 3-6.5 cm off the scalp everywhere)
+    g = shell(B, "Saree_Ghoonghat", keep_head, folds, m, solid=0.003, subsurf=2, smooth=6, gap=0.015)
+    rest_on_hair(B, g)
+
+
+def rest_on_hair(B, cloth, clear=0.005):
+    """Push a head cloth out from the centre of the head until it lies just outside any hair (cards or
+    solid: the farthest hair surface along each ray counts), so it rests on the hair, never inside it."""
+    from mathutils.bvhtree import BVHTree
+    hairs = [o for o in bpy.data.objects if o.type == "MESH" and o is not cloth and o.name != "HairCap"
+             and ("hair" in o.name.lower() or "ponytail" in o.name.lower() or "bob" in o.name.lower())]
+    if not hairs:
+        return
+    dg = bpy.context.evaluated_depsgraph_get()
+    trees = [(BVHTree.FromObject(h, dg), h.matrix_world, h.matrix_world.inverted()) for h in hairs]
+    centre = Vector((0.0, B.bone["head"].y, B.brow_top - 0.06))
+    mw, mwi = cloth.matrix_world, cloth.matrix_world.inverted()
+    moved = 0
+    for v in cloth.data.vertices:
+        wp = mw @ v.co
+        d = wp - centre
+        dist = d.length
+        if dist < 1e-6:
+            continue
+        d /= dist
+        far = 0.0
+        for tree, hw, hwi in trees:
+            o = hwi @ centre
+            dl = (hwi.to_3x3() @ d).normalized()
+            start = o
+            for _ in range(8):  # walk out through every layer of hair
+                loc, _n, _i, t = tree.ray_cast(start, dl, 0.5)
+                if loc is None:
+                    break
+                far = max(far, ((hw @ loc) - centre).length)
+                start = loc + dl * 0.0005
+        if far + clear > dist:
+            v.co = mwi @ (centre + d * (far + clear))
+            moved += 1
+    cloth.data.update()
+    print(f"rest_on_hair: {cloth.name}: {moved} of {len(cloth.data.vertices)} vertices moved out over the hair")
 
 
 def dupatta(B, col):
