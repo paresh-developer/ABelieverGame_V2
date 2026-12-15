@@ -1,4 +1,5 @@
-import { SkinnedBody, type FacePose, type PersonRig } from "./SkinnedBody";
+import { SkinnedBody, isLowTextures, type FacePose, type PersonRig } from "./SkinnedBody";
+import { BodyContact } from "./BodyContact";
 import { Wind } from "../world/Wind";
 import { adminSettings } from "../admin/settings";
 import { AbstractMesh, Bone, BoundingInfo, Color3, Matrix, Mesh, MeshBuilder, type Node, Quaternion, Scene, Skeleton, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
@@ -135,6 +136,7 @@ interface J {
   tRx: number; tRy: number; kR: number; kRz: number;
   skirt: number; // skirt vertical scale (squashed when sitting)
   aL: number; aR: number; // ankle pitch (heel-toe roll; + = toes down)
+  aLz: number; aRz: number; // ankle roll about the foot's length (the foot on its outer edge, sitting cross-legged)
   // hands (worn Blender bodies): finger curl (0 relaxed-open .. 1 fist, < 0 straight), thumb curl,
   // index finger straightened out of the curl (pointing), wrist flex (+ toward the palm),
   // wrist deviation (+ toward the thumb), forearm twist (+ palm turns up / forward)
@@ -148,15 +150,55 @@ interface J {
 const KEYS = Object.keys({
   hy: 0, hz: 0, hx: 0, sp: 0, py: 0, pr: 0, tw: 0, sz: 0, hd: 0, hdy: 0,
   sLx: 0, sLy: 0, sLz: 0, eL: 0, eLz: 0, sRx: 0, sRy: 0, sRz: 0, eR: 0, eRz: 0,
-  tLx: 0, tLy: 0, kL: 0, kLz: 0, tRx: 0, tRy: 0, kR: 0, kRz: 0, skirt: 0, aL: 0, aR: 0,
+  tLx: 0, tLy: 0, kL: 0, kLz: 0, tRx: 0, tRy: 0, kR: 0, kRz: 0, skirt: 0, aL: 0, aR: 0, aLz: 0, aRz: 0,
   cL: 0, cR: 0, tL: 0, tR: 0, iL: 0, iR: 0, fsL: 0, fsR: 0, wfL: 0, wfR: 0, wdL: 0, wdR: 0, wtL: 0, wtR: 0, toeL: 0, toeR: 0,
 } satisfies J) as (keyof J)[];
 /** Joint angles of one frame (the model studio reads and overrides them). */
 export type Joints = J;
 export const JOINT_KEYS: readonly (keyof J)[] = KEYS;
 
+/**
+ * How far a real body bends (the user: "it can't go beyond the real world human body"): every pose, blend, studio
+ * slider and solver result is held inside these before it reaches the skin. Human ranges of motion, widened only
+ * where a pose the user approved needs more because the rig stands in for a joint it lacks (the ankle roll and the
+ * sideways knee fold of sukhasana do the hip's turning-out; the forearm twist carries the upper arm's turn too).
+ * The ranges every animation uses were recorded in the model studio first (Dec 2026); none is cut by these.
+ * Signs: elbows bend -, knees +, hips forward -, spine and head forward +, ankle toes-down +; the left shoulder
+ * swings out to the side with -, the right with +.
+ */
+const LIMITS: Partial<Record<keyof J, [number, number]>> = {
+  sp: [-0.5, 1.05], tw: [-0.7, 0.7], sz: [-0.55, 0.55], py: [-0.6, 0.6], pr: [-0.5, 0.5],
+  hd: [-0.75, 0.85], hdy: [-1.3, 1.3],
+  // shoulder: up overhead ~180°, back ~60°, across the body ~50°
+  sLx: [-3.1, 1.0], sRx: [-3.1, 1.0], sLy: [-1.4, 1.4], sRy: [-1.4, 1.4], sLz: [-3.1, 0.9], sRz: [-0.9, 3.1],
+  // elbow: a hinge, ~150° and a touch past straight
+  eL: [-2.6, 0.08], eR: [-2.6, 0.08],
+  // hip ~130° forward (knee bent), ~30° back; knee ~155°, a touch past straight
+  tLx: [-2.3, 0.55], tRx: [-2.3, 0.55], tLy: [-0.8, 0.8], tRy: [-0.8, 0.8],
+  kL: [-0.25, 2.7], kR: [-0.25, 2.7], kLz: [-0.05, 2.3], kRz: [-2.3, 0.05],
+  aL: [-0.75, 1.65], aR: [-0.75, 1.65], aLz: [-1.35, 0.45], aRz: [-0.45, 1.35],
+  // wrist: no folding flat either way; forearm turn with the upper arm's help
+  wfL: [-1.45, 1.45], wfR: [-1.45, 1.45], wdL: [-1.1, 1.1], wdR: [-1.1, 1.1], wtL: [-2.3, 2.3], wtR: [-2.3, 2.3],
+  toeL: [-0.3, 1.0], toeR: [-0.3, 1.0],
+};
+const LIMIT_KEYS = Object.keys(LIMITS) as (keyof J)[];
+
+/** Hold the joints in their human ranges (the elbow can only bend sideways once it is bent: it is a hinge). */
+function limitJoints(j: J) {
+  for (const k of LIMIT_KEYS) {
+    const [lo, hi] = LIMITS[k]!;
+    const v = j[k];
+    if (v < lo) j[k] = lo;
+    else if (v > hi) j[k] = hi;
+  }
+  const side = (e: number) => 0.15 + 0.45 * Math.min(1, Math.max(0, -e) / 1.2);
+  const zl = side(j.eL), zr = side(j.eR);
+  j.eLz = Math.max(-zl, Math.min(zl, j.eLz));
+  j.eRz = Math.max(-zr, Math.min(zr, j.eRz));
+}
+
 /** Sashtang dandavat pranam timeline, in seconds. */
-const DANDAVAT_LEN = 6.2;
+const DANDAVAT_LEN = 8.1;
 
 let sharedMat: StandardMaterial | null = null;
 function personMat(scene: Scene) {
@@ -305,6 +347,11 @@ export class PersonModel {
   private clapPhase = Math.random() * 0.6;
   /** The Blender body, once loaded (the blocky stand-in body is hidden then). */
   skin: SkinnedBody | null = null;
+  /** the body's parts as solids: arms rest against the torso, head and thighs instead of passing into them */
+  readonly contact: BodyContact;
+  /** frames until the parts are measured from the worn body (it needs a frame drawn first) */
+  private measureIn = -1;
+  private dtNow = 0;
   /** Idle antics (the player): after standing still a while he hums, squats desi-style,
    *  sits in meditation, warms up... Any movement ends it at once. */
   antics = false;
@@ -364,6 +411,10 @@ export class PersonModel {
   private j: J;
   private phase = 0;
   private poseT = 0;
+  /** A gesture made while sitting cross-legged (the katha's vachak talking, an ahuti at the havan, a pranam
+   *  from the durrie): it moves the arms and head only, the legs stay crossed (they used to stand up). */
+  private seatGest: "talk" | "give" | "pranam" | null = null;
+  private seatGestT = 0;
   private t = Math.random() * 10;
   private hipY: number;
   /** Head turn (radians, relative to the body) the person wants to look at; set by Npc each frame. */
@@ -427,6 +478,11 @@ export class PersonModel {
     this.knR = node("knR", this.thR, 0, -thigh, 0);
     this.anL = node("anL", this.knL, 0, -shin, 0);
     this.anR = node("anR", this.knR, 0, -shin, 0);
+    this.contact = new BodyContact(
+      { hips: this.hips, spine: this.spine, head: this.head, shL: this.shL, elL: this.elL, palmL: this.palmL,
+        shR: this.shR, elR: this.elR, palmR: this.palmR, thL: this.thL, knL: this.knL, thR: this.thR, knR: this.knR },
+      BodyContact.defaults(s, fem, B, torsoLen),
+    );
 
     const P = new PartBuilder(scene);
     const skin = spec.skin;
@@ -672,6 +728,7 @@ export class PersonModel {
       }
       for (const p of this.props) p.setEnabled(true);
       this.skin.update(this.shoesOn, this.j);
+      this.measureIn = 3;
     } catch (e) {
       console.warn(`Blender body "${id}" unavailable, keeping the stand-in`, e);
     }
@@ -809,7 +866,7 @@ export class PersonModel {
       hy: this.hipY, hz: 0, hx: 0, sp: st, py: 0, pr: 0, tw: 0, sz: 0, hd: -st * 0.6, hdy: 0,
       sLx: 0.02, sLy: 0, sLz: -0.08, eL: -0.14, eLz: 0,
       sRx: 0.02, sRy: 0, sRz: 0.08, eR: -0.14, eRz: 0,
-      tLx: 0, tLy: 0, kL: 0.02, kLz: 0, tRx: 0, tRy: 0, kR: 0.02, kRz: 0, aL: -0.02, aR: -0.02,
+      tLx: 0, tLy: 0, kL: 0.02, kLz: 0, tRx: 0, tRy: 0, kR: 0.02, kRz: 0, aL: -0.02, aR: -0.02, aLz: 0, aRz: 0,
       skirt: 1,
       // relaxed hands hanging beside the thighs, as in a standing reference photo: fingers long and
       // side by side (spread -0.98: together; c -0.05: all but straight), the hand turned (wt -0.47)
@@ -819,6 +876,20 @@ export class PersonModel {
       wtL: REST_HAND.wt, wtR: REST_HAND.wt, toeL: 0, toeR: 0,
     };
   }
+
+  /** Cross-legged sukhasana, as at a puja, havan or katha (the user's reference sheets): knees low and apart, the
+   *  shins crossed with each foot tucked under the other knee, lying on its outer edge with the sole turned up (the
+   *  feet used to stand on their heels in front of the lap, toes up), the back tall, the hands resting on the knees
+   *  palm up in chin mudra. Found on Mehta-bhai by measuring: the seat on the floor (it hovered 6 cm up; the user:
+   *  "the back required little more to touch with floor"), nothing below it, ankles under the far knee, the
+   *  wrists on the knees. (The left shin rides a little above the right, so they don't pass through each other.) */
+  private static readonly SUKHASANA: Partial<J> = {
+    hy: 0.09, tLx: -1.7, tRx: -1.7, tLy: -0.4, tRy: 0.4, kL: -0.05, kR: -0.2, kLz: 2.15, kRz: -2.15,
+    aL: 1.2, aR: 1.2, aLz: -1.3, aRz: 1.3, skirt: 0.22,
+    sLx: -0.35, sLz: -0.15, eL: -0.75, sRx: -0.35, sRz: 0.15, eR: -0.75,
+    cL: 0.25, cR: 0.25, tL: 0.6, tR: 0.6, iL: -0.6, iR: -0.6, fsL: -0.4, fsR: -0.4,
+    wtL: -1.0, wtR: -1.0, wfL: 0, wfR: 0,
+  };
 
   /** Pranam hands: palms pressed flat together in front of the heart, fingers and thumbs straight up. Solved on
    *  Arjun by measuring the skin itself, with the hands held at heart height (wrists ~24 cm below the neck, fingertips
@@ -870,36 +941,127 @@ export class PersonModel {
    *  dandavat; they used to cross at the wrists). Solved on Arjun lying down by measuring the skin: palms and
    *  fingers meet, heels ~1 cm. The arms are not pushed out for wide clothes here (that would part the hands). */
   private overheadJoined(j: J) {
+    const o = PersonModel.DV.joined;
     const ao = this.skin ? this.armOut : 0;
-    const z = 0.3 + ao + (this.namasteFix.oz ?? 0);
-    j.sLx = -3.024; j.sLy = 0.074; j.sLz = z; j.eL = -0.058;
-    j.sRx = -3.024; j.sRy = -0.074; j.sRz = -z; j.eR = -0.058;
-    j.wtL = j.wtR = 2.248; j.wfL = j.wfR = -0.197; j.wdL = j.wdR = -0.2;
-    j.cL = j.cR = 0.052; j.tL = j.tR = 0.188; j.fsL = j.fsR = -1.6;
+    const z = o.sz + ao + (this.namasteFix.oz ?? 0);
+    j.sLx = o.sx; j.sLy = o.sy; j.sLz = z; j.eL = o.e;
+    j.sRx = o.sx; j.sRy = -o.sy; j.sRz = -z; j.eR = o.e;
+    j.wtL = j.wtR = o.wt; j.wfL = j.wfR = o.wf; j.wdL = j.wdR = o.wd;
+    j.cL = j.cR = o.c; j.tL = j.tR = o.t; j.fsL = j.fsR = -1.6;
     return j;
   }
 
-  /** Sashtang dandavat: namaste, kneel, bow, lie flat with arms stretched overhead, rise. */
+  /** The dandavat's key poses. Mutable so the model studio can tune them live (studio.model.constructor.DV). */
+  static DV = {
+    /** the joined hands stretched out ahead, lying: re-solved on Arjun so they rest just above the ground (the old
+     *  values put the fingers 2.6 cm into the floor), palms and fingers pressed */
+    joined: { sx: -2.878, sy: 0.033, sz: 0.3, e: -0.058, wt: 2.168, wf: -0.197, wd: -0.086, c: 0.052, t: 0.656 },
+    /** kneeling upright in namaste, the tops of the feet flat on the ground behind (they pointed down into it) */
+    kneel: { hy: 0.478, sp: 0.22, hd: 0.25, tLx: 0, tRx: 0, kL: 1.57, kR: 1.57, aL: 1.05, aR: 1.05 } as Partial<J>,
+    /** kneeling on all fours: the hands flat on the floor in front, palms down, fingers forward, shoulder-width
+     *  apart (the old wrist values turned the palms up: the wrist bends back with + wf here, measured on Arjun) */
+    down: {
+      hy: 0.48, hx: 1.042, tLx: -1.06, tRx: -1.06, kL: 1.57, kR: 1.57, sp: 0.65, hd: -0.25, aL: 1.11, aR: 1.11,
+      sLx: -2.239, sRx: -2.239, sLy: -0.15, sRy: 0.15, sLz: 0.04, sRz: -0.04, eL: -0.1, eR: -0.1, eLz: 0.195, eRz: -0.195,
+      wtL: -0.087, wtR: -0.087, wfL: 1.3, wfR: 1.3, wdL: -0.076, wdR: -0.076, cL: 0.05, cR: 0.05, tL: 0.2, tR: 0.2, fsL: -0.3, fsR: -0.3,
+    } as Partial<J>,
+    /** lowered onto the chest, the arms straight out ahead with the palms still flat on the floor (the hands slide
+     *  forward ~18 cm from where they were planted while the knees slide back; the shoulders stay over one spot) */
+    lowered: {
+      sLx: -2.9, sRx: -2.9, sLy: -0.708, sRy: 0.708, sLz: 0.272, sRz: -0.272, eL: -0.072, eR: -0.072, eLz: 0, eRz: 0,
+      wtL: -1, wtR: -1, wfL: 1.253, wfR: 1.253, wdL: 0.185, wdR: 0.185, cL: 0.05, cR: 0.05, tL: 0.2, tR: 0.2, fsL: -0.3, fsR: -0.3,
+    } as Partial<J>,
+    /** lying flat: forehead, chest, knees and the tops of the feet on the ground (hz: the shoulders end over the
+     *  spot they were at on all fours: the body went 30 cm backwards past its own hands before) */
+    flat: { hy: 0.152, hz: -0.05, hx: 1.483, sp: 0.03, hd: 0.4, tLx: 0.014, tRx: 0.014, kL: -0.09, kR: -0.09, tLy: 0.05, tRy: -0.05, aL: 1.3, aR: 1.3 } as Partial<J>,
+    /** midway from standing to kneeling, and from the hands down to lying: what changes from the plain blend of the
+     *  two (a straight blend dropped the hips through the knees' arc and the shins went through the floor). The
+     *  slide keys were solved on Arjun so the chest and hips go steadily down, the palms stay flat on the floor
+     *  and the shins and toes stay on it (they kicked up 47 cm before) */
+    half: { hy: 0.9, tLx: -0.577, tRx: -0.577, kL: 1.127, kR: 1.127, aL: 0.161, aR: 0.161 } as Partial<J>,
+    touch: { hy: 0.809, tLx: -0.288, tRx: -0.288, kL: 1.349, kR: 1.349, aL: 0.595, aR: 0.595 } as Partial<J>,
+    slideA: {
+      hy: 0.427, hx: 0.999, tLx: -0.559, tRx: -0.559, kL: 1.155, kR: 1.155, aL: 1.029, aR: 1.029, sp: 0.693,
+      sLx: -2.394, sRx: -2.394, sLy: -0.267, sRy: 0.267, sLz: 0.141, sRz: -0.141, eL: -0.143, eR: -0.143,
+      wtL: 0.005, wtR: 0.005, wfL: 1.245, wfR: 1.245, wdL: 0.1, wdR: 0.1,
+    } as Partial<J>,
+    slide: {
+      hy: 0.41, hx: 1.324, tLx: -0.603, tRx: -0.603, kL: 0.723, kR: 0.723, aL: 1.596, aR: 1.596, sp: 0.378,
+      sLx: -2.544, sRx: -2.544, sLy: -0.427, sRy: 0.427, sLz: 0.22, sRz: -0.22, eL: -0.157, eR: -0.157,
+      wtL: -0.213, wtR: -0.213, wfL: 1.252, wfR: 1.252, wdL: 0.24, wdR: 0.24,
+    } as Partial<J>,
+    slideB: {
+      hy: 0.253, hx: 1.252, tLx: -0.122, tRx: -0.122, kL: 0.405, kR: 0.405, aL: 1.101, aR: 1.101, sp: 0.313,
+      sLx: -2.646, sRx: -2.646, sLy: -0.353, sRy: 0.353, sLz: 0.179, sRz: -0.179, eL: -0.116, eR: -0.116,
+      wtL: -0.099, wtR: -0.099, wfL: 1.035, wfR: 1.035, wdL: 0.328, wdR: 0.328,
+    } as Partial<J>,
+    extend: {} as Partial<J>,
+    /** how far apart (shoulder sideways swing) the stretched-out hands are before they join */
+    apart: 0.2,
+    /** the arms raised a little more while apart (they hang lower than when the palms are pressed together) */
+    reachLift: -0.04,
+  };
+
+  /** Sashtang dandavat, as it is done: namaste standing, kneel in namaste, both hands down flat on the floor ahead, the
+   *  knees slide back and the chest lowers while the hands slide a little further out, then the palms join; and back up the same way. The
+   *  joined hands used to go straight from the chest to beyond the head and passed through each other on the way
+   *  (the forearms turn ~160° between the two namastes): now they are apart while they turn (the user: "from frame
+   *  no. 2 to end need correction"). */
   private dandavatAt(t: number): J {
+    const D = PersonModel.DV;
     const stand = this.namasteFor(this.standing());
     stand.sp = 0.15;
     stand.hd = 0.25;
-    const kneel = this.namasteFor(this.standing());
-    Object.assign(kneel, { hy: 0.49 * this.s, sp: 0.22, hd: 0.25, tLx: 0, tRx: 0, kL: 1.57, kR: 1.57 });
-    const bow = this.overheadJoined(this.standing());
-    Object.assign(bow, { hy: 0.45 * this.s, hx: 0.6, tLx: -0.6, tRx: -0.6, kL: 1.57, kR: 1.57, sp: 0.85, hd: 0.1 });
-    const flat = this.overheadJoined(this.standing());
-    Object.assign(flat, { hy: 0.12, hz: -0.35, hx: Math.PI / 2, sp: 0, hd: 0.05, tLx: 0.02, tRx: 0.02, kL: 0.05, kR: 0.05, tLy: 0.05, tRy: -0.05 });
+    const kneel = Object.assign(this.namasteFor(this.standing()), D.kneel);
+    kneel.hy = (D.kneel.hy ?? 0.49) * this.s;
+    const down = Object.assign(this.standing(), D.down);
+    down.hy = (D.down.hy ?? 0.4) * this.s;
+    const lowered = Object.assign(this.standing(), D.flat, D.lowered);
+    const flat = this.overheadJoined(Object.assign(this.standing(), D.flat));
+    const reach = this.overheadJoined(Object.assign(this.standing(), D.flat));
+    reach.sLy -= D.apart;
+    reach.sRy += D.apart;
+    reach.sLx += D.reachLift;
+    reach.sRx += D.reachLift;
+    const mid = (a: J, b: J, over: Partial<J>) => {
+      const o = { ...a };
+      for (const key of KEYS) o[key] = (a[key] + b[key]) / 2;
+      Object.assign(o, over);
+      if (over.hy !== undefined) o.hy = over.hy * this.s; // hip heights were found on Arjun (s = 1)
+      return o;
+    };
+    const half = mid(stand, kneel, D.half);
+    const touch = mid(half, kneel, D.touch);
+    const slide = mid(down, lowered, D.slide);
+    const slideA = mid(down, slide, D.slideA);
+    const slideB = mid(slide, lowered, D.slideB);
+    const extend = mid(lowered, reach, D.extend);
     const keys: [number, J][] = [
       [0, stand],
       [0.6, stand],
+      [0.95, half],
+      [1.13, touch],
       [1.3, kneel],
-      [2.0, bow],
-      [2.7, flat],
-      [4.0, flat],
-      [4.6, bow],
-      [5.2, kneel],
-      [5.9, stand],
+      [2.0, down],
+      [2.18, slideA],
+      [2.35, slide],
+      [2.53, slideB],
+      [2.7, lowered],
+      [2.95, extend],
+      [3.2, reach],
+      [3.6, flat],
+      [4.8, flat],
+      [5.2, reach],
+      [5.45, extend],
+      [5.7, lowered],
+      [5.87, slideB],
+      [6.05, slide],
+      [6.22, slideA],
+      [6.4, down],
+      [7.1, kneel],
+      [7.27, touch],
+      [7.45, half],
+      [7.8, stand],
       [DANDAVAT_LEN, stand],
     ];
     let i = 0;
@@ -910,7 +1072,7 @@ export class PersonModel {
     const k = u * u * (3 - 2 * u);
     const out = { ...a };
     for (const key of KEYS) out[key] = a[key] + (b[key] - a[key]) * k;
-    if (t > 2.7 && t < 4.0) out.sp = Math.sin((t - 2.7) * 3) * 0.01; // breathing while prostrate
+    if (t > 3.6 && t < 4.8) out.sp += Math.sin((t - 3.6) * 3) * 0.01; // breathing while prostrate
     return out;
   }
 
@@ -954,6 +1116,13 @@ export class PersonModel {
   /** Procedural animation. speed in m/s. */
   update(dt: number, speed: number) {
     if (this.forceSpeed !== null) speed = this.forceSpeed;
+    this.dtNow = dt;
+    // the parts' sizes from the worn body, once it has been drawn (its skeleton then matches the joints as they are
+    // now, before this frame moves them)
+    if (this.skin && this.measureIn > 0 && --this.measureIn === 0) {
+      for (const m of this.skin.meshes) m.skeleton?.prepare(true);
+      this.contact.measure(this.skin.meshes, this.contact.sizes);
+    }
     this.t += dt;
     this.faceStep(dt);
     this.poseT += dt;
@@ -1237,14 +1406,7 @@ export class PersonModel {
         }
         break;
       case "sit":
-        // cross-legged (sukhasana), hands resting on the knees
-        Object.assign(j, {
-          hy: 0.16, tLx: -1.4, tRx: -1.4, tLy: -0.65, tRy: 0.65, kL: 0.2, kR: 0.2, kLz: 2.0, kRz: -2.0,
-          sLx: -0.45, sLz: -0.28, eL: -0.35, sRx: -0.45, sRz: 0.28, eR: -0.35, skirt: 0.22,
-          // hands resting on the knees in chin mudra: index curled to meet the thumb, the other
-          // fingers loose, wrists dropped so the hands lie on the knees
-          cL: 0.25, cR: 0.25, tL: 0.6, tR: 0.6, iL: -0.6, iR: -0.6, fsL: -0.4, fsR: -0.4, wfL: 0.6, wfR: 0.6,
-        });
+        Object.assign(j, PersonModel.SUKHASANA);
         j.sp = 0.04 + Math.sin(this.t * 0.9) * 0.01;
         j.hd = 0.08;
         if (this.breath >= 0) {
@@ -1255,7 +1417,8 @@ export class PersonModel {
           j.hy += this.breath * 0.008;
           j.hd = 0.14 - this.breath * 0.04;
         }
-        if (this.sitIdle && this.breath < 0) this.seatedIdle(j, dt);
+        if (this.sitIdle && this.breath < 0 && !this.seatGest) this.seatedIdle(j, dt);
+        if (this.seatGest) this.seatedGesture(j, dt);
         break;
       case "fallen":
         Object.assign(j, { hy: 0.13, hz: -0.5, hx: Math.PI / 2, sp: 0, hd: -0.3, sLz: -1.3, sRz: 1.3, sLx: -0.4, sRx: -0.4, eL: -0.6, eR: -0.6, tLy: -0.15, tRy: 0.15, kL: 0.4, kR: 0.1, cL: 0.15, cR: 0.15, wtL: -1.2, wtR: -1.2, wfL: -0.4, wfR: -0.4 });
@@ -1533,12 +1696,8 @@ export class PersonModel {
       case "meditate": {
         // sits down cross-legged, closes the eyes and breathes slow and deep
         const br = Math.sin(t * 0.9);
-        return {
-          hy: 0.16, tLx: -1.4, tRx: -1.4, tLy: -0.65, tRy: 0.65, kL: 0.2, kR: 0.2, kLz: 2.0, kRz: -2.0, aL: 0, aR: 0,
-          sLx: -0.45, sLz: -0.28 - br * 0.04, eL: -0.35, sRx: -0.45, sRz: 0.28 + br * 0.04, eR: -0.35, skirt: 0.22,
-          cL: 0.25, cR: 0.25, tL: 0.6, tR: 0.6, iL: -0.6, iR: -0.6, fsL: -0.4, fsR: -0.4, wfL: 0.6, wfR: 0.6,
-          sp: 0.01 - br * 0.035, hd: 0.14 - br * 0.04,
-        };
+        const S = PersonModel.SUKHASANA;
+        return { ...S, sLz: S.sLz! - br * 0.04, sRz: S.sRz! + br * 0.04, sp: 0.01 - br * 0.035, hd: 0.14 - br * 0.04 };
       }
       case "armCircles": {
         const w = t * 4.2;
@@ -1715,6 +1874,7 @@ export class PersonModel {
   private apply(target: J, k: number) {
     const j = this.j ?? target;
     for (const key of KEYS) j[key] = j === target ? target[key] : j[key] + (target[key] - j[key]) * k;
+    limitJoints(j);
     this.j = j;
     this.hips.position.set(0, j.hy, j.hz);
     this.hips.rotation.set(j.hx, j.py, j.pr);
@@ -1731,8 +1891,8 @@ export class PersonModel {
     this.thR.rotation.set(j.tRx, j.tRy, 0);
     this.knL.rotation.set(j.kL, 0, j.kLz);
     this.knR.rotation.set(j.kR, 0, j.kRz);
-    this.anL.rotation.x = j.aL;
-    this.anR.rotation.x = j.aR;
+    this.anL.rotation.set(j.aL, 0, j.aLz);
+    this.anR.rotation.set(j.aR, 0, j.aRz);
     this.skirtNode.scaling.set(1 + (1 - j.skirt) * 0.9, j.skirt, 1 + (1 - j.skirt) * 0.9);
     // cloth carried by the legs (less of it once seated: then the skirt is squashed instead)
     const f = Math.max(0, (j.skirt - 0.3) / 0.7);
@@ -1753,10 +1913,72 @@ export class PersonModel {
       this.skF.rotation.x = clampA(ahead * 0.7) * f;
       this.skB.rotation.x = clampA(behind * 0.55 + kneeBack * 0.16) * f;
     }
+    // the arms rest against the body instead of passing into it (close by only: beyond ~14 m, 9 m on phones,
+    // nobody sees an elbow in a kurta)
+    if (BodyContact.enabled && this.nearCamera(isLowTextures() ? 81 : 196)) this.contact.solve(this.dtNow);
     this.skin?.update(this.shoesOn, this.j, this.face, Wind.gust);
+    // where the hands really are, wrists bent, for next frame's contacts
+    if (this.skin) {
+      for (let i = 0; i < 2; i++) {
+        const el = i ? this.elR : this.elL;
+        const c = this.skin.palmCentre(i, this.palmTmp);
+        if (!c) continue;
+        el.computeWorldMatrix(true).invertToRef(this.invTmp);
+        Vector3.TransformCoordinatesToRef(c, this.invTmp, (this.contact.hand[i] ??= new Vector3()));
+      }
+    }
+  }
+  private palmTmp = new Vector3();
+  private invTmp = new Matrix();
+
+  private nearCamera(d2: number) {
+    const cam = this.root.getScene().activeCamera;
+    return !cam || Vector3.DistanceSquared(cam.globalPosition, this.root.getAbsolutePosition()) < d2;
+  }
+
+  /** Arms and head of a gesture made sitting down, over the crossed legs. A pranam or an offering ends by itself
+   *  (the hands go back to the knees); talking lasts until the pose is set to "sit" again. */
+  private seatedGesture(j: J, dt: number) {
+    const T = (this.seatGestT += dt);
+    const kind = this.seatGest!;
+    // the hands leave chin mudra
+    j.iL = j.iR = REST_HAND.i;
+    if (kind === "pranam") {
+      const k = Math.min(1, Math.max(0, (T - 0.35) / 0.9));
+      this.namasteFor(j, k * k * (3 - 2 * k));
+      j.hd = 0.28 * Math.min(1, T / 1.1);
+      j.sp += 0.08;
+      if (T > 3) this.seatGest = null;
+    } else if (kind === "give") {
+      // the ahuti, as in the user's havan reference: the right arm reaches out over the kund at chest height, the
+      // fingers gathered round the samagri, and open to let it fall at "Svaha"; the left hand rests at the chest
+      const open = Math.min(1, Math.max(0, (T - 0.9) / 0.25));
+      Object.assign(j, {
+        sRx: -1.5, sRy: -0.12, sRz: 0.05, eR: -0.35, wtR: 0.6, wfR: 0.2 - 0.25 * open, wdR: 0,
+        cR: 0.35 - 0.3 * open, tR: 0.45 - 0.3 * open, fsR: -0.7 + 0.6 * open,
+      });
+      Object.assign(j, { sLx: -0.15, sLy: 0.45, sLz: 0.3, eL: -1.65, wtL: -0.6, wfL: 0.1, wdL: -0.6, cL: 0.1, tL: 0.1, fsL: -1.2 });
+      j.sp += 0.2;
+      j.hd = 0.22;
+      if (T > 1.8) this.seatGest = null;
+    } else {
+      const t = this.t;
+      j.sRx = -0.55 + Math.sin(t * 2.7) * 0.12; j.sRz = 0.15;
+      j.eR = -1.15 + Math.sin(t * 3.4) * 0.3;
+      j.wfL = j.wfR = 0;
+      j.hd = 0.04 + Math.sin(t * 2.6) * 0.06;
+      PersonModel.talkHands(j, t);
+    }
   }
 
   setPose(p: Pose) {
+    // seated, a talk, offering or pranam is made with the arms only: the person stays sitting
+    if (this.pose === "sit" && (p === "talk" || p === "give" || p === "pranam")) {
+      if (this.seatGest !== p) this.seatGestT = 0;
+      this.seatGest = p;
+      return;
+    }
+    this.seatGest = null;
     if (p !== this.pose) {
       if (this.pose === "dandavat" && p !== "dandavat" && this.poseDone) {
         const done = this.poseDone;

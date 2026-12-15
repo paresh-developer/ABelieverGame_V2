@@ -1359,7 +1359,9 @@ def angavastram(B):
 
 
 # --------------------------------------------------------------------------- face / head details
-def facial_hair(B, style, color):
+def facial_hair(B, style, color, over=0.0):
+    """`over`: how far a long beard must stand off the chest to lie on the clothes there (the sadhu's robe: it hung
+    under the robe, and only its tip showed through, a white patch on his chest)."""
     if style == "none":
         return
     mz, mf, cz = B.mouth_z, B.mouth_front, B.chin_z
@@ -1402,7 +1404,8 @@ def facial_hair(B, style, color):
             d = 0.016 * (1 - t) + 0.005
             hit = B.bvh.ray_cast(Vector((0, -1.0, z)), Vector((0, 1, 0)), 2.0)
             chest_y = hit[0].y if hit[0] is not None else y0
-            yc = min(B.mouth_front + 0.01, chest_y - d - 0.008)
+            on_chest = max(0.0, min(1.0, (B.neck_z - 0.005 - z) / 0.04))
+            yc = min(B.mouth_front + 0.01, chest_y - d - 0.008 - over * on_chest)
             for s in range(segs):
                 a = 2 * math.pi * s / segs
                 wav = noise.noise(Vector((math.cos(a) * 4, math.sin(a) * 4, t * 3))) * 0.008
@@ -2007,7 +2010,7 @@ def make(cid):
         B.drape_chest()
     outfit = c["outfit"]
     beard_col = c.get("beard_col") or ((0.04, 0.035, 0.03) if c.get("beard_grey", 0) < 0.3 else (0.5, 0.48, 0.45))
-    facial_hair(B, c.get("facial_hair", "none"), beard_col)
+    facial_hair(B, c.get("facial_hair", "none"), beard_col, over=0.03 if outfit == "sadhu" else 0.0)
     if outfit == "casual":
         # a college boy: casual shirt, sleeves rolled up below the elbow, over jeans
         shirt(B, c["shirt"], sleeve=c.get("sleeve", 0.62))

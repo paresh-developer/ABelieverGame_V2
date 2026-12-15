@@ -332,7 +332,7 @@ export class TempleLife {
   private async offerAhuti() {
     const g = this.g;
     this.offering = true;
-    g.player.sitAt(HAVAN.x + 1.15, HAVAN.z, -Math.PI / 2, MAT_Y - 0.05);
+    g.player.sitAt(HAVAN.x + 1.15, HAVAN.z, -Math.PI / 2, MAT_Y);
     g.player.model.setPose("sit");
     await this.sleep(1.4);
     if (!g.player.seated) return void (this.offering = false);

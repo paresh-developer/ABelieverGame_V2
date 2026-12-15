@@ -136,6 +136,8 @@ let lowTextures = false;
 export function setCharacterTextures(low: boolean) {
   lowTextures = low;
 }
+/** Whether the light (phone) bodies are in use. */
+export const isLowTextures = () => lowTextures;
 const file = (id: string) => (lowTextures ? `${id}_lo` : id);
 
 const containers = new Map<string, Promise<AssetContainer>>();
@@ -776,6 +778,16 @@ export class SkinnedBody {
       }
     }
     for (const m of this.shoes) m.setEnabled(shoesOn);
+  }
+
+  /** The middle of the palm (0 left, 1 right) as the skin is posed now, wrist bend included; null without hands. */
+  palmCentre(side: number, out: Vector3): Vector3 | null {
+    const h = this.hands[side];
+    const mid = h?.fingers[1]?.[0];
+    if (!h || !mid) return null;
+    h.wrist.node.computeWorldMatrix(true);
+    mid.node.computeWorldMatrix(true);
+    return Vector3.LerpToRef(h.wrist.node.getAbsolutePosition(), mid.node.getAbsolutePosition(), 0.55, out);
   }
 
   dispose() {

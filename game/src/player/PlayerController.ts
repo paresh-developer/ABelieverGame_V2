@@ -273,8 +273,8 @@ export class PlayerController {
   }
 
   /**
-   * Room for a full sashtang dandavat towards `target`: the body lying flat covers ~1.3 m behind the feet (legs)
-   * to ~1.05 m in front (hands in the bow), ~0.5 m across (measured in the model studio). That strip must be
+   * Room for a full sashtang dandavat towards `target`: the body lying flat covers ~1.1 m behind the feet (legs)
+   * to ~1.07 m in front (hands in the bow), ~0.5 m across (measured in the model studio). That strip must be
    * level ground (no step or drop), free of walls, stalls and vehicles, and nobody (`others`: people, animals,
    * including the one he bows to) may be inside it, so he never lies against or pushes anyone. Tries where he
    * stands, then a few spots a little back or to the side; returns the spot to lie down from, or null.
@@ -300,7 +300,7 @@ export class PlayerController {
   }
 
   private roomAt(feet: Vector3, dir: Vector3, others: Vector3[]): boolean {
-    const BACK = 1.35, FRONT = 1.1, HALF = 0.3; // the lying body, with a little margin
+    const BACK = 1.35, FRONT = 1.2, HALF = 0.3; // the lying body, with a little margin
     const CLEAR = 0.35; // how close another body may come
     const side = new Vector3(dir.z, 0, -dir.x);
     for (const o of others) {

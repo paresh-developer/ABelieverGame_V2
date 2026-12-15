@@ -306,7 +306,9 @@ bvh = world_bvh(wrap) if wrap else None
 # a full-length skirt (saree, petticoat) hangs loose round the legs, too far off the skin for the
 # checks below: the thighs stayed, and sitting they came up through the lap. Every leg between the
 # waist and the hem is inside it: a ray out of the skin that meets the skirt within LEG_REACH means hidden.
-LONG_SKIRT = ("Saree_Skirt", "Petticoat")
+# A dhoti and the sadhu's robe are the same loose tube: sitting cross-legged the shins came out through
+# the lap as brown patches (Pandit-ji at the havan, the sadhu under the peepal).
+LONG_SKIRT = ("Saree_Skirt", "Petticoat", "Dhoti", "Robe_Lower")
 LEG_REACH = 0.35
 skirts = [o for o in wrap if o.name.startswith(LONG_SKIRT)]
 sbvh = world_bvh(skirts) if skirts else None
@@ -314,6 +316,57 @@ if skirts:
     zs = [(o.matrix_world @ v.co).z for o in skirts for v in o.data.vertices]
     hem, waist = min(zs) + 0.03, max(zs) - 0.06
     log("long skirt: legs hidden from", round(hem, 3), "to", round(waist, 3))
+# only leg skin goes by the skirt: the hands and forearms hang at the sides inside the same height band, and
+# their rays met the skirt too (holes through the forearms and inner elbows, the sadhu and the saree ladies)
+# (only the rig's own bones count: MakeHuman's mask groups - "body", "head", "helper-tights" - carry full weight
+# everywhere and outweighed them, so most of the legs and arms went unrecognised)
+bone_groups = {g.index for g in body.vertex_groups if g.name in rig.data.bones}
+
+
+def strongest_bone(v):
+    ws = [(g.weight, g.group) for g in v.groups if g.weight > 0 and g.group in bone_groups]
+    return max(ws)[1] if ws else None
+
+
+LEG_BONES = ("thigh", "calf", "upperleg", "lowerleg", "shin", "foot", "ball", "pelvis")
+leg_groups = {g.index for g in body.vertex_groups if g.index in bone_groups and any(k in g.name.lower() for k in LEG_BONES)}
+leg_verts = {v.index for v in body.data.vertices if strongest_bone(v) in leg_groups}
+# arm skin hangs beside the torso cloth (robe, saree, kurta body): its inner side met that cloth and was cut away
+# (holes through the forearms and inner elbows). A sleeve wraps the arm, so a ray back in through the arm meets
+# cloth on the far side too; cloth that is only beside the arm leaves that side open. Arms need both.
+ARM_BONES = ("upperarm", "lowerarm", "hand", "thumb", "index", "middle", "ring", "pinky")
+arm_groups = {g.index for g in body.vertex_groups if g.index in bone_groups and any(k in g.name.lower() for k in ARM_BONES)}
+arm_verts = {}  # vertex index -> its bone's head and tail, world space
+gname = {g.index: g.name for g in body.vertex_groups}
+for v in body.data.vertices:
+    gi = strongest_bone(v)
+    if gi in arm_groups:
+        bone = rig.data.bones.get(gname[gi])
+        if bone:
+            arm_verts[v.index] = (rig.matrix_world @ bone.head_local, rig.matrix_world @ bone.tail_local)
+
+
+def wrapped(q, head, tail):
+    """Cloth all round the arm at q: rays out from the bone in six directions all meet it close by. A sleeve
+    does; cloth that is only beside the arm (the torso, the pleats in front and the saree behind) doesn't."""
+    ax = tail - head
+    if ax.length < 1e-6:
+        return False
+    ax.normalize()
+    t = max(0.0, min((tail - head).length, (q - head).dot(ax)))
+    c = head + ax * t
+    reach = (q - c).length + 0.05
+    u = ax.orthogonal().normalized()
+    w = ax.cross(u).normalized()
+    for k in range(6):
+        a = k * math.pi / 3
+        d = u * math.cos(a) + w * math.sin(a)
+        if bvh.ray_cast(c, d, reach)[0] is None:
+            return False
+    return True
+log("arm skin vertices", len(arm_verts), "(hidden only inside a sleeve)")
+if skirts:
+    log("long skirt: leg skin vertices", len(leg_verts), "of", len(body.data.vertices), "groups", sorted(g.name for g in body.vertex_groups if g.index in leg_groups))
 if bvh or dbvh or sbvh:
     bm = bmesh.new()
     bm.from_mesh(body.data)
@@ -327,7 +380,14 @@ if bvh or dbvh or sbvh:
         hit = bvh.ray_cast(p - n * 0.004, n, 0.07) if bvh else (None,)
         near = bvh.find_nearest(p, 0.012) if bvh else (None,)
         dnear = dbvh.find_nearest(p, 0.006) if dbvh else (None,)
-        leg = sbvh.ray_cast(p - n * 0.004, n, LEG_REACH) if sbvh and hem < p.z < waist else (None,)
+        leg = sbvh.ray_cast(p - n * 0.004, n, LEG_REACH) if sbvh and hem < p.z < waist and v.index in leg_verts else (None,)
+        if v.index in arm_verts and (hit[0] is not None or near[0] is not None):
+            # inside a sleeve, and still 5 cm further down the arm: skin near a sleeve's end slides out
+            # from under it when the elbow bends (holes at the inner elbow, seen seated)
+            head, tail = arm_verts[v.index]
+            down = (tail - head).normalized()
+            if not (wrapped(p, head, tail) and wrapped(p + down * 0.05, head, tail)):
+                hit = near = (None,)
         if hit[0] is not None or near[0] is not None or dnear[0] is not None or leg[0] is not None:
             covered.add(v.index)
     gone = [f for f in bm.faces if all(v.index in covered for v in f.verts)]
