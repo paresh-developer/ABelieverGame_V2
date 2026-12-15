@@ -859,13 +859,37 @@ def trousers(B, col, name="Trousers", shorts=False):
     shell(B, name, keep, lambda p: 0.011 + 0.01 * max(0.0, (B.knee_z - p.z) / B.knee_z) + noise.noise(p * 20) * 0.003, m, solid=0.003)
 
 
+def neck_reach(B, n=24):
+    """How far out the neck is from its axis (m), sampled round it just above the shoulders; the
+    collar sits at this plus a little. Returns f(co): the neck's radius in co's direction."""
+    ny = B.bone["neck_01"].y
+    rs = []
+    for k in range(n):
+        a = 2 * math.pi * k / n
+        h = B.bvh.ray_cast(Vector((0.0, ny, B.neck_z + 0.012)), Vector((math.sin(a), -math.cos(a), 0.0)), 0.3)
+        rs.append(h[3] if h[0] is not None else 0.06)
+
+    def at(co):
+        a = math.atan2(co.x, -(co.y - ny)) % (2 * math.pi)
+        return rs[int(round(a / (2 * math.pi) * n)) % n]
+    return at
+
+
 def shirt(B, col, sleeve=0.93, tie=None):
     m = fabric("Shirt_Cotton", col, weave=900.0, rough=0.7, sheen=0.35)
+    reach = neck_reach(B)
+    ny = B.bone["neck_01"].y
 
     def keep(i, co, w):
         if w.get("body", 0) < 0.5:
             return False
         d = B.dominant(i)
+        if d == "neck_01":
+            # the ridge of each shoulder up to the neck is weighted mostly to the neck: without it the
+            # neckline opened out over the shoulders (the old wide collar hid the holes). Cover it up
+            # to just under the collar; the neck itself stays bare.
+            out = math.hypot(co.x, co.y - ny)
+            return co.z < B.neck_z + 0.01 and out > reach(co) + 0.012 and not (co.y < ny - 0.03 and abs(co.x) < 0.035)
         if d in TORSO:
             return co.z > B.waist_z - 0.1 and co.z < B.neck_z + 0.01 and not (co.z > B.neck_z - 0.035 and co.y < B.bone["neck_01"].y - 0.03 and abs(co.x) < 0.035)
         if d in ARMS_UP | ARMS_LO:
@@ -1866,7 +1890,9 @@ def strap_path(B, x, z_front, z_back, mid_y):
         t = math.radians(-90 + 180 * k / 16)
         d = Vector((0, math.sin(t), math.cos(t)))
         p = outermost(c + d * 0.5, -d)
-        if p and p.z < B.neck_z - 0.01:  # never up on the head (an ear beside the ray)
+        # never up on the head (an ear beside the ray, well above the neck's base). Not lower: the
+        # shirt over the shoulder ridge reaches just above the neck's base, and the strap went under it
+        if p and p.z < B.neck_z + 0.03:
             pts.append(p + d * 0.004)
     for k in range(1, 6):  # the back, down into the bag
         z = zs - (zs - z_back) * k / 5
