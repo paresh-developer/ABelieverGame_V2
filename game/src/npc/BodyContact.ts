@@ -51,7 +51,7 @@ export interface BodySizes {
 }
 
 /** sunk deeper than this before the arm is pushed out */
-const TOL = 0.012;
+const TOL = 0.004;
 /** how fast a push lets go once nothing presses (per second) */
 const RELEASE = 7;
 
@@ -109,7 +109,8 @@ export class BodyContact {
   /**
    * Measure the parts from the skinned mesh (its skeleton prepared for the joints as they stand now): each vertex
    * goes by the bone that moves it most. Results stay within human bounds of the defaults (a wide skirt is not a
-   * thigh). Low percentiles: the inner side of the surface.
+   * thigh). The torso and forearm are taken at the outside of the clothes (high percentiles: an arm rests on the
+   * shirt and doesn't sink into it, as in the user's corrected frames); the thighs lower, as a skirt is not a thigh.
    */
   measure(meshes: AbstractMesh[], d: BodySizes) {
     const r = this.rig;
@@ -156,7 +157,7 @@ export class BodyContact {
     const within = (v: number, def: number, lo: number, hi: number) => Math.max(def * lo, Math.min(def * hi, v));
     // (a band with nothing measured takes its neighbour's)
     const bands = (a: number[][], def: number[]) => {
-      const v = a.map((x) => (x.length < 3 ? NaN : pct(x, 0.4, 0)));
+      const v = a.map((x) => (x.length < 3 ? NaN : pct(x, 0.8, 0)));
       for (let i = 0; i < v.length; i++) if (isNaN(v[i])) v[i] = v.find((x) => !isNaN(x)) ?? def[i];
       return v.map((x, i) => within(x, def[i], 0.6, 1.8));
     };
@@ -168,7 +169,7 @@ export class BodyContact {
       thigh0: within(pct(thigh0, 0.35, d.thigh0), d.thigh0, 0.75, 1.5),
       thigh1: within(pct(thigh1, 0.35, d.thigh1), d.thigh1, 0.75, 1.5),
       upper: within(pct(upper, 0.35, d.upper), d.upper, 0.75, 1.4),
-      fore: within(pct(fore, 0.35, d.fore), d.fore, 0.75, 1.4),
+      fore: within(pct(fore, 0.6, d.fore), d.fore, 0.75, 1.4),
       hr: within(pct(head, 0.4, d.hr), d.hr, 0.85, 1.25),
     };
     return this.sizes;
