@@ -220,6 +220,23 @@ function loosenSkirts(meshes: Mesh[]) {
   const axis = cL.subtract(cR);
   const half = axis.length() / 2;
   axis.normalize();
+  // forward, from the foot to the ball of the foot (bind space): the front of a skirt drapes over the lap
+  const fwd = new Vector3();
+  const sk0 = all[0]?.mesh.skeleton;
+  if (sk0) {
+    const at = (n: string) => {
+      const bone = sk0.bones[sk0.getBoneIndexByName(n)];
+      return bone ? bone.getAbsoluteInverseBindMatrix().clone().invert().getTranslation() : null;
+    };
+    const f = at("foot_l"), b = at("ball_l");
+    if (f && b) {
+      b.subtractToRef(f, fwd);
+      fwd.subtractInPlace(axis.scale(Vector3.Dot(fwd, axis)));
+      fwd.y = 0;
+      if (fwd.length() > 1e-6) fwd.normalize();
+      else fwd.setAll(0);
+    }
+  }
   for (const { mesh, pos, idx, wts, b } of all) {
     const [pelvis, thL, thR, caL, caR] = b;
     let changed = 0;
@@ -230,8 +247,14 @@ function loosenSkirts(meshes: Mesh[]) {
       if (h <= 0) continue;
       const side = ((pos[i * 3] - mid.x) * axis.x + (y - mid.y) * axis.y + (pos[i * 3 + 2] - mid.z) * axis.z) / (half * 1.6);
       const sL = 0.5 + 0.5 * Math.max(-1, Math.min(1, side)); // 1 = all left, 0 = all right
-      const u = Math.min(1, h);
-      const follow = 0.82 * u * u * (3 - 2 * u); // smoothstep: none at the waist, most by the knee
+      // the front follows the thighs sooner: seated, it was held to the hips and hung straight down from
+      // the waist like a box, tearing open from the lap across the middle (seen on the dhoti and the sarees)
+      const fr = Math.max(0, Math.min(1, ((pos[i * 3] - mid.x) * fwd.x + (pos[i * 3 + 2] - mid.z) * fwd.z) / half));
+      // (less on the middle line: following both thighs at once, it pinched into a hole between the knees)
+      const frontK = Math.min(1, 0.35 + Math.abs(2 * sL - 1));
+      const u = Math.min(1, h / (1 - 0.6 * fr * frontK));
+      const follow = 0.82 * u * u * (3 - 2 * u); // smoothstep: none at the waist, most by the knee (more lifted
+      // the front hem into a tent between the knees)
       const shin = Math.max(0, Math.min(1, (h - 1) / 0.7)) * 0.55; // the part of it carried by a shin
       // only the nearer shin carries cloth; both thighs share the rest by side
       const left = sL >= 0.5;
