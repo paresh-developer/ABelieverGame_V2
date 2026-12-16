@@ -107,10 +107,12 @@ export class Npc {
     return new Promise((res) => (this.turnDone = res));
   }
 
-  knockDown() {
-    this.fallenTimer = 4;
-    this.model.setPose("fallen");
+  /** Knocked down (by a car: `push` its velocity, m/s): a ragdoll fall where physics allows, up again after a while. */
+  knockDown(push?: Vector3) {
+    this.fallenTimer = 5;
     this.target = null;
+    this.model.onFallen ??= (shift) => this.place(this.position.add(shift));
+    this.model.fall(push ?? Vector3.Zero());
   }
 
   /** Floating speech bubble above the head. */

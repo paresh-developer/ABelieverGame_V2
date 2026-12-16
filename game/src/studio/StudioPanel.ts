@@ -1,4 +1,4 @@
-import { HOLD_HAND, JOINT_KEYS, type Joints, REST_HAND, RUN_HAND } from "../npc/PersonModel";
+import { EXPRESSION_NAMES, type Expression, HOLD_HAND, JOINT_KEYS, type Joints, REST_HAND, RUN_HAND } from "../npc/PersonModel";
 import type { FacePose } from "../npc/SkinnedBody";
 import { adminSettings, BUILT_IN, saveAdminSettings } from "../admin/settings";
 import { ANIMS, LIGHTS, Studio, VIEWS } from "./Studio";
@@ -51,7 +51,9 @@ const RUN: [keyof typeof RUN_HAND, string, number, number][] = [
 ];
 const FACE: [string, string, number, number][] = [
   ["smile", "Smile (frown → smile)", -1, 1], ["brow", "Brows (down → raised)", -1, 1],
-  ["browIn", "Brow middle (worried → cross)", -1, 1], ["lids", "Eyes (wide → shut)", -0.3, 1], ["jaw", "Mouth (shut → open)", 0, 1],
+  ["browIn", "Brow middle (worried → cross)", -1, 1], ["lids", "Eyes (wide → shut)", -0.5, 1], ["jaw", "Mouth (shut → open)", 0, 1],
+  ["browSide", "One brow up (right ↔ left)", -1, 1], ["smileSide", "Smirk (right ↔ left)", -1, 1], ["cheek", "Cheeks up (squint)", 0, 1],
+  ["lipUp", "Upper lip up (teeth)", 0, 1], ["oh", "Round mouth (oh)", 0, 1],
 ];
 
 /**
@@ -282,9 +284,12 @@ export class StudioPanel {
 
     this.section("🙂 Face", false, () => {
       this.root.appendChild(this.el("div", "opacity:.75;font-size:12px", "Buttons play a passing expression. Sliders hold a face; blinking carries on."));
-      this.row(["Happy", "Sad", "Surprised", "Angry", "Pain"], (i) => {
-        s.express((["happy", "sad", "surprised", "angry", "pain"] as const)[i]);
-      }, () => -1);
+      const LABEL: Record<Expression, string> = {
+        happy: "Smile", sad: "Sad", angry: "Angry", laugh: "Laugh", wink: "Wink", surprised: "Surprised",
+        skeptical: "Sceptical", love: "Heart eyes", grin: "Grin", pain: "Pain",
+      };
+      this.row(EXPRESSION_NAMES.slice(0, 5).map((k) => LABEL[k]), (i) => s.express(EXPRESSION_NAMES[i]), () => -1);
+      this.row(EXPRESSION_NAMES.slice(5).map((k) => LABEL[k]), (i) => s.express(EXPRESSION_NAMES[5 + i]), () => -1);
       this.faceSet = FACE.map(([k, label, lo, hi]) =>
         this.slider(label, lo, hi, 0, (v) => {
           this.face ??= {};

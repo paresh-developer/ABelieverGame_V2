@@ -1,8 +1,9 @@
 import { SkinnedBody, isLowTextures, type FacePose, type PersonRig } from "./SkinnedBody";
 import { BodyContact } from "./BodyContact";
+import { Ragdoll } from "./Ragdoll";
 import { Wind } from "../world/Wind";
 import { adminSettings } from "../admin/settings";
-import { AbstractMesh, Bone, BoundingInfo, Color3, Matrix, Mesh, MeshBuilder, type Node, Quaternion, Scene, Skeleton, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
+import { AbstractMesh, Bone, BoundingInfo, Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, type Node, Quaternion, Scene, Skeleton, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
 
 /**
  * Procedural low-poly person: a jointed skeleton of TransformNodes (hips, spine, head, shoulders,
@@ -96,16 +97,70 @@ const SIT_MOVES: Record<SitIdle, [string, number, number][]> = {
   poor: [["beg", 3, 5], ["namaste", 2.5, 3.5], ["scratch", 2, 3], ["rubKnee", 3, 4], ["bowl", 2.5, 3.5], ["cough", 1.8, 2.4], ["look", 4, 6], ["wipe", 2, 3]],
 };
 
-/** A passing look on the face (`PersonModel.express`). */
-export type Expression = "happy" | "sad" | "surprised" | "angry" | "pain";
-const EXPRESSIONS: Record<Expression, Partial<FacePose>> = {
-  happy: { smile: 0.8, brow: 0.25, lidL: 0.15, lidR: 0.15 },
-  sad: { smile: -0.5, browIn: -0.75, brow: 0.1, lidL: 0.3, lidR: 0.3 },
-  surprised: { brow: 1, lidL: -0.25, lidR: -0.25, jaw: 0.35, smile: 0 },
-  angry: { browIn: 0.9, brow: -0.5, smile: -0.35, lidL: 0.2, lidR: 0.2 },
+/** The hearts of the heart-eyes look: drawn once per scene (a red heart with a highlight), unlit. */
+const heartMats = new WeakMap<Scene, StandardMaterial>();
+function heartMat(scene: Scene) {
+  let m = heartMats.get(scene);
+  if (m) return m;
+  const t = new DynamicTexture("heartTex", { width: 128, height: 128 }, scene, true);
+  const c = t.getContext() as unknown as CanvasRenderingContext2D;
+  c.clearRect(0, 0, 128, 128);
+  c.fillStyle = "#e3242b";
+  c.beginPath();
+  c.moveTo(64, 116);
+  c.bezierCurveTo(8, 74, 4, 30, 34, 18);
+  c.bezierCurveTo(50, 12, 60, 22, 64, 36);
+  c.bezierCurveTo(68, 22, 78, 12, 94, 18);
+  c.bezierCurveTo(124, 30, 120, 74, 64, 116);
+  c.fill();
+  c.fillStyle = "rgba(255,255,255,0.6)";
+  c.beginPath();
+  c.ellipse(40, 38, 11, 6, -0.6, 0, Math.PI * 2);
+  c.fill();
+  t.hasAlpha = true;
+  t.update();
+  m = new StandardMaterial("heartMat", scene);
+  m.diffuseTexture = t;
+  m.useAlphaFromDiffuseTexture = true;
+  m.emissiveColor = Color3.White();
+  m.disableLighting = true;
+  m.backFaceCulling = false;
+  heartMats.set(scene, m);
+  return m;
+}
+
+/** A passing look on the face (`PersonModel.express`): the nine of the user's expression sheet (sad, angry,
+ *  laughing, a wink, surprised, a warm smile, a sceptic's raised brow, heart eyes, a big grin) and pain. */
+export type Expression = "happy" | "sad" | "surprised" | "angry" | "pain" | "laugh" | "wink" | "skeptical" | "love" | "grin";
+export const EXPRESSION_NAMES: Expression[] = ["happy", "sad", "angry", "laugh", "wink", "surprised", "skeptical", "love", "grin", "pain"];
+const EXPRESSIONS: Record<Expression, Partial<Face>> = {
+  // a warm, closed smile: cheeks up a little, eyes softened
+  happy: { smile: 1.05, cheek: 0.45, brow: 0.2, lidL: 0.18, lidR: 0.18 },
+  // inner brows up, corners down, eyes heavy
+  sad: { smile: -0.85, browIn: -1, brow: 0.15, lidL: 0.35, lidR: 0.35, jaw: 0.04 },
+  // brows down and knotted, eyes narrowed, the upper lip off clenched teeth
+  angry: { browIn: 1, brow: -0.8, smile: -0.45, lidL: 0.3, lidR: 0.3, lipUp: 0.9, jaw: 0.1, cheek: 0.25 },
+  // mouth wide open, teeth showing, the cheeks pushing the eyes nearly shut
+  // (the open "D" of a laugh: the corners up and the jaw dropped. The upper lip only a little raised: lifted further
+  // its middle arches over the teeth, a snarl. The corners held from going far back ("oh"): stretched back with the
+  // jaw open they bared the lips' insides as a pink fang each side. Level brows (raised in the middle they looked
+  // worried) and the eyes narrowed, not shut. The "ha-ha" pulses are added in faceStep.)
+  laugh: { smile: 1.5, cheek: 0.85, lipUp: 0.2, jaw: 1, oh: 0.6, lidL: 0.2, lidR: 0.2, brow: 0.3 },
+  // the left eye shut, a lopsided smile toward it
+  wink: { lidL: 1, lidR: 0.05, smile: 0.6, smileSide: 0.35, cheek: 0.35, browSide: -0.35 },
+  // brows high, eyes wide, mouth a round "oh"
+  surprised: { brow: 1, browIn: -0.15, lidL: -0.5, lidR: -0.5, jaw: 0.7, oh: 0.9, smile: -0.1 },
+  // one brow up, the other down, a sideways twist of the mouth
+  skeptical: { browSide: 1.2, brow: 0.15, browIn: 0.2, lidR: 0.42, lidL: -0.1, smile: -0.2, smileSide: -0.7 },
+  // a soft, dreamy smile (and the hearts, drawn over the eyes)
+  love: { smile: 0.9, cheek: 0.5, brow: 0.45, browIn: -0.2, lidL: 0.15, lidR: 0.15 },
+  // the widest smile, teeth together
+  grin: { smile: 1.3, cheek: 0.75, lipUp: 0.75, jaw: 0.14, lidL: 0.28, lidR: 0.28, brow: 0.2 },
   pain: { browIn: 0.8, brow: -0.2, lidL: 0.65, lidR: 0.65, smile: -0.45, jaw: 0.25 },
 };
-const FACE_KEYS: (keyof FacePose)[] = ["lidL", "lidR", "jaw", "smile", "brow", "browIn"];
+type Face = Required<FacePose>;
+const FACE_KEYS: (keyof Face)[] = ["lidL", "lidR", "jaw", "smile", "brow", "browIn", "browSide", "smileSide", "cheek", "lipUp", "oh"];
+const FACE_REST: Face = { lidL: 0.06, lidR: 0.06, jaw: 0, smile: 0, brow: 0, browIn: 0, browSide: 0, smileSide: 0, cheek: 0, lipUp: 0, oh: 0 };
 
 export const ANTIC_LEN: Record<Antic, number> = {
   hum: 11, squat: 13, meditate: 16, armCircles: 6, sideBend: 7, toeTouch: 5.5, twist: 6, neckRoll: 6.5, stretch: 4.5, kneeLift: 6, garba: 9,
@@ -331,8 +386,15 @@ export class PersonModel {
   /** The admin page: hold this face (only the keys given). */
   faceTune: Partial<FacePose> | null = null;
   /** The face now (smoothed), handed to the skinned body. */
-  readonly face: FacePose = { lidL: 0.05, lidR: 0.05, jaw: 0, smile: 0, brow: 0, browIn: 0 };
+  readonly face: Face = { ...FACE_REST, lidL: 0.05, lidR: 0.05 };
   private expr: { kind: Expression; t: number; len: number } | null = null;
+  /** how strongly the heart-eyes look shows (0..1) and its two hearts while it does */
+  private loveK = 0;
+  /** a laugh under way (0..1) and its "ha" this moment (0..1), for the jaw, the head and the chest */
+  private laughK = 0;
+  private laughP = 0;
+  private hearts: Mesh[] | null = null;
+  private heartsHooked = false;
   private blinkIn = 1 + Math.random() * 4;
   private blinkT = -1;
   /** Walk or run on the spot at this speed (m/s) whatever the body really does (admin page). */
@@ -480,7 +542,8 @@ export class PersonModel {
     this.anR = node("anR", this.knR, 0, -shin, 0);
     this.contact = new BodyContact(
       { hips: this.hips, spine: this.spine, head: this.head, shL: this.shL, elL: this.elL, palmL: this.palmL,
-        shR: this.shR, elR: this.elR, palmR: this.palmR, thL: this.thL, knL: this.knL, thR: this.thR, knR: this.knR },
+        shR: this.shR, elR: this.elR, palmR: this.palmR, thL: this.thL, knL: this.knL, thR: this.thR, knR: this.knR,
+        anL: this.anL, anR: this.anR },
       BodyContact.defaults(s, fem, B, torsoLen),
     );
 
@@ -730,7 +793,7 @@ export class PersonModel {
       this.skin.update(this.shoesOn, this.j);
       this.measureIn = 3;
     } catch (e) {
-      console.warn(`Blender body "${id}" unavailable, keeping the stand-in`, e);
+      if (!this.root.isDisposed()) console.warn(`Blender body "${id}" unavailable, keeping the stand-in`, e);
     }
   }
 
@@ -1125,6 +1188,16 @@ export class PersonModel {
     }
     this.t += dt;
     this.faceStep(dt);
+    if (this.rag) {
+      this.ragStep(dt);
+      return;
+    }
+    // lying as the fall left them (the joints hold more than the pose's angles can: a thigh swung out): still,
+    // face and breath only, until they get up
+    if (this.pose === "fallen" && this.fallJ) {
+      this.skin?.update(this.shoesOn, this.j, this.face, Wind.gust, dt);
+      return;
+    }
     this.poseT += dt;
     const t = this.poseT;
 
@@ -1421,7 +1494,9 @@ export class PersonModel {
         if (this.seatGest) this.seatedGesture(j, dt);
         break;
       case "fallen":
-        Object.assign(j, { hy: 0.13, hz: -0.5, hx: Math.PI / 2, sp: 0, hd: -0.3, sLz: -1.3, sRz: 1.3, sLx: -0.4, sRx: -0.4, eL: -0.6, eR: -0.6, tLy: -0.15, tRy: 0.15, kL: 0.4, kR: 0.1, cL: 0.15, cR: 0.15, wtL: -1.2, wtR: -1.2, wfL: -0.4, wfR: -0.4 });
+        // as the fall left them (a ragdoll's), or the scripted heap
+        if (this.fallJ) Object.assign(j, this.fallJ);
+        else Object.assign(j, { hy: 0.13, hz: -0.5, hx: Math.PI / 2, sp: 0, hd: -0.3, sLz: -1.3, sRz: 1.3, sLx: -0.4, sRx: -0.4, eL: -0.6, eR: -0.6, tLy: -0.15, tRy: 0.15, kL: 0.4, kR: 0.1, cL: 0.15, cR: 0.15, wtL: -1.2, wtR: -1.2, wfL: -0.4, wfR: -0.4 });
         break;
     }
     if (this.talking && this.pose === "none") {
@@ -1448,6 +1523,11 @@ export class PersonModel {
     if (this.grip && this.pose !== "pranam" && this.pose !== "dandavat" && this.pose !== "clap" && !this.stickDown) {
       j.cR = 0.9; j.tR = 0.8; j.iR = 0;
     }
+    // laughing: the head goes back and bobs with each "ha", the chest gives a little with each
+    if (this.laughK > 0 && this.pose !== "dandavat" && this.pose !== "fallen") {
+      j.hd += this.laughK * (-0.14 + 0.07 * this.laughP);
+      j.sp += this.laughK * 0.035 * this.laughP;
+    }
     // development: joint values to try live from the console, e.g. game.player.model.tune = { wfR: 0.5 }
     if (this.tune) Object.assign(j, this.tune);
     this.apply(j, Math.min(1, dt * (this.pose === "fallen" ? 6 : 11)));
@@ -1463,7 +1543,7 @@ export class PersonModel {
   /** Where the face wants to be this frame: mood, what the body is doing, speech, a passing
    *  expression, blinks; then smoothed so it never snaps. */
   private faceStep(dt: number) {
-    const f: FacePose = { lidL: 0.06, lidR: 0.06, jaw: 0, smile: 0, brow: 0, browIn: 0, ...this.mood };
+    const f: Face = { ...FACE_REST, ...this.mood };
     const set = (o: Partial<FacePose>, k = 1) => {
       for (const key of FACE_KEYS) if (o[key] !== undefined) f[key] += (o[key]! - f[key]) * k;
     };
@@ -1494,6 +1574,20 @@ export class PersonModel {
       if (e.t >= e.len) this.expr = null;
       else set(EXPRESSIONS[e.kind], Math.min(1, e.t / 0.3, (e.len - e.t) / 0.5));
     }
+    // laughing: "ha-ha-ha", about four and a half a second, the jaw dropping and the eyes squeezing on each, trailing off
+    this.laughK = 0;
+    if (this.expr?.kind === "laugh") {
+      const e = this.expr;
+      const k = Math.min(1, e.t / 0.3, (e.len - e.t) / 0.5);
+      const p = Math.abs(Math.sin(e.t * Math.PI * 4.6)) * (1 - 0.45 * (e.t / e.len));
+      f.jaw += 0.6 * p * k;
+      f.lidL += 0.15 * p * k;
+      f.lidR += 0.15 * p * k;
+      f.cheek += 0.2 * p * k;
+      this.laughK = k;
+      this.laughP = p;
+    }
+    this.loveK = this.expr?.kind === "love" ? Math.min(1, this.expr.t / 0.25, (this.expr.len - this.expr.t) / 0.4) : 0;
     // blinks every few seconds (sometimes twice), less often with the eyes half shut
     this.blinkIn -= dt;
     if (this.blinkIn <= 0 && this.blinkT < 0) {
@@ -1512,7 +1606,9 @@ export class PersonModel {
     for (const key of FACE_KEYS) {
       // lids snap shut in a blink; everything else glides
       const fast = (key === "lidL" || key === "lidR") && f[key] > this.face[key];
-      this.face[key] += (f[key] - this.face[key]) * (fast ? Math.min(1, dt * 40) : k);
+      // (and the jaw keeps up with a laugh's "ha"s, which the usual glide would smooth away)
+      const quick = fast || (key === "jaw" && this.laughK > 0);
+      this.face[key] += (f[key] - this.face[key]) * (quick ? Math.min(1, dt * 40) : k);
     }
   }
 
@@ -1915,8 +2011,16 @@ export class PersonModel {
     }
     // the arms rest against the body instead of passing into it (close by only: beyond ~14 m, 9 m on phones,
     // nobody sees an elbow in a kurta)
-    if (BodyContact.enabled && this.nearCamera(isLowTextures() ? 81 : 196)) this.contact.solve(this.dtNow);
-    this.skin?.update(this.shoesOn, this.j, this.face, Wind.gust);
+    if (BodyContact.enabled && this.nearCamera(isLowTextures() ? 81 : 196)) {
+      this.contact.legs = this.pose !== "sit" && this.pose !== "dandavat";
+      this.contact.hold =
+        this.pose === "pranam" || this.pose === "dandavat" || this.pose === "clap" ||
+        this.seatGest === "pranam" || this.sitAct?.kind === "namaste";
+      this.contact.world = this.nearCamera(36);
+      this.contact.solve(this.dtNow);
+    }
+    this.skin?.update(this.shoesOn, this.j, this.face, Wind.gust, this.dtNow);
+    this.heartEyes();
     // where the hands really are, wrists bent, for next frame's contacts
     if (this.skin) {
       for (let i = 0; i < 2; i++) {
@@ -1930,6 +2034,88 @@ export class PersonModel {
   }
   private palmTmp = new Vector3();
   private invTmp = new Matrix();
+
+  /** A fall under physics, while it lasts; then the pose it ended in (the joints as the pose system holds them). */
+  private rag: Ragdoll | null = null;
+  private fallJ: Partial<J> | null = null;
+  /** told how far the body travelled in its fall (the person's place moves with it) */
+  onFallen: ((shift: Vector3) => void) | null = null;
+
+  /** Knocked down: a ragdoll fall (moving with `push`, m/s) where physics allows, else the scripted one. */
+  fall(push: Vector3) {
+    this.setPose("fallen");
+    if (!this.skin || !Ragdoll.can(this.root.getScene())) return;
+    const s = this.height / 1.7;
+    this.rag = new Ragdoll(this.root.getScene(), {
+      root: this.root, hips: this.hips, spine: this.spine, head: this.head,
+      shL: this.shL, elL: this.elL, palmL: this.palmL, shR: this.shR, elR: this.elR, palmR: this.palmR,
+      thL: this.thL, knL: this.knL, anL: this.anL, thR: this.thR, knR: this.knR, anR: this.anR,
+    }, s, push);
+  }
+
+  private ragStep(dt: number) {
+    const done = this.rag!.step(dt);
+    if (done) this.settle();
+    this.skin?.update(this.shoesOn, this.j, this.face, Wind.gust, dt);
+  }
+
+  private settle() {
+    this.rag = null;
+    // the joints as the fall left them become the pose; the person's place moves to where the hips came down
+    this.root.computeWorldMatrix(true);
+    const hipsW = this.hips.getAbsolutePosition().clone();
+    const shift = hipsW.subtract(this.root.getAbsolutePosition());
+    shift.y = 0;
+    const e = (n: TransformNode) => n.rotation;
+    const ao = this.armOut;
+    this.fallJ = {
+      hy: Math.max(0.08, hipsW.y - this.root.getAbsolutePosition().y), hz: 0,
+      hx: e(this.hips).x, py: e(this.hips).y, pr: e(this.hips).z,
+      sp: e(this.spine).x, tw: e(this.spine).y, sz: e(this.spine).z,
+      hd: e(this.head).x, hdy: e(this.head).y,
+      sLx: e(this.shL).x, sLy: e(this.shL).y, sLz: e(this.shL).z + ao,
+      sRx: e(this.shR).x, sRy: e(this.shR).y, sRz: e(this.shR).z - ao,
+      eL: e(this.elL).x, eLz: e(this.elL).z, eR: e(this.elR).x, eRz: e(this.elR).z,
+      tLx: e(this.thL).x, tLy: e(this.thL).y, tRx: e(this.thR).x, tRy: e(this.thR).y,
+      kL: e(this.knL).x, kLz: e(this.knL).z, kR: e(this.knR).x, kRz: e(this.knR).z,
+    };
+    if (this.j) Object.assign(this.j, this.fallJ);
+    if (this.onFallen) this.onFallen(shift);
+    else this.root.position.addInPlace(shift);
+    // the hips back under the person's (moved) place, as the pose system puts them
+    this.hips.position.set(0, this.fallJ.hy!, 0);
+    this.root.computeWorldMatrix(true);
+    this.hips.computeWorldMatrix(true);
+  }
+
+  /** Heart eyes: a heart over each eye, beating, while the "love" look lasts (made then, gone after). */
+  private heartEyes() {
+    const eyes = this.loveK > 0.01 ? this.skin?.eyes() : null;
+    if (!eyes) {
+      if (this.hearts) for (const h of this.hearts) h.dispose();
+      this.hearts = null;
+      return;
+    }
+    const scene = this.root.getScene();
+    this.hearts ??= eyes.map((_, i) => {
+      const p = MeshBuilder.CreatePlane(`heart${i}`, { size: 1 }, scene);
+      p.material = heartMat(scene);
+      p.billboardMode = Mesh.BILLBOARDMODE_ALL;
+      p.isPickable = false;
+      return p;
+    });
+    if (!this.heartsHooked) {
+      this.heartsHooked = true;
+      this.root.onDisposeObservable.addOnce(() => this.hearts?.forEach((h) => h.dispose()));
+    }
+    const fwd = this.root.forward;
+    const size = 0.045 * this.loveK * (1 + 0.12 * Math.sin(this.t * 9));
+    eyes.forEach((e, i) => {
+      const h = this.hearts![i];
+      h.position.copyFrom(e.computeWorldMatrix(true).getTranslation()).addInPlace(fwd.scale(0.03));
+      h.scaling.setAll(size);
+    });
+  }
 
   private nearCamera(d2: number) {
     const cam = this.root.getScene().activeCamera;
@@ -1972,6 +2158,11 @@ export class PersonModel {
   }
 
   setPose(p: Pose) {
+    if (p !== "fallen") {
+      this.fallJ = null;
+      this.rag?.dispose();
+      this.rag = null;
+    }
     // seated, a talk, offering or pranam is made with the arms only: the person stays sitting
     if (this.pose === "sit" && (p === "talk" || p === "give" || p === "pranam")) {
       if (this.seatGest !== p) this.seatGestT = 0;

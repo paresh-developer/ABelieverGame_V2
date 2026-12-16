@@ -58,14 +58,19 @@ export interface HandPose {
   toeL: number; toeR: number;
 }
 
-/** The face, each 0 at rest: lids 1 = shut; jaw 1 = open (talking reaches ~0.5); smile -1 (corners
- *  down) .. 1; brow -1 (lowered) .. 1 (raised); browIn -1 (worried, inner ends up) .. 1 (frown). */
+/** The face, each 0 at rest: lids 1 = shut, below 0 wide open; jaw 1 = open (talking reaches ~0.5); smile -1
+ *  (corners down) .. 1 (a laugh goes past 1); brow -1 (lowered) .. 1 (raised); browIn -1 (worried, inner ends up)
+ *  .. 1 (frown). The rest is 0 when left out: browSide + raises the left brow and lowers the right (a sceptic's
+ *  brow), smileSide + lifts the left corner more (a smirk), cheek 1 = cheeks up and the lower lids with them (a
+ *  laughing squint), lipUp 1 = upper lip off the teeth (grin, snarl), oh 1 = corners drawn in (a round "oh"). */
 export interface FacePose {
   lidL: number; lidR: number; jaw: number; smile: number; brow: number; browIn: number;
+  browSide?: number; smileSide?: number; cheek?: number; lipUp?: number; oh?: number;
 }
 
 /** Full-range angles (rad) of the face bones (the export places them: see 15_game_export.py 2b). */
-const FACE_MAX = { lid: 0.46, jaw: 0.2, browUp: 0.09, browTilt: 0.22, smileUp: 0.14, smileBack: 0.1 };
+// (smile, brows, cheeks and lip widened for the user's expression sheet: the old range read as barely moved)
+const FACE_MAX = { lid: 0.46, jaw: 0.2, browUp: 0.13, browTilt: 0.26, smileUp: 0.24, smileBack: 0.16, cheek: 0.22, lipUp: 0.3 };
 
 /** A bone bent about fixed axes of its own rest frame: local = R(axis, angle)... x rest. */
 interface Bend {
@@ -327,9 +332,19 @@ export class SkinnedBody {
   private readonly seed = Math.random() * 10;
   private toes: Bend[] = [];
   /** Face bones (bodies exported with a face rig): lids, jaw, brows and mouth corners [l, r]. */
-  private face: { lid: Bend[]; jaw: Bend; brow: Bend[]; mouth: Bend[] } | null = null;
+  private face: { lid: Bend[]; jaw: Bend; brow: Bend[]; mouth: Bend[]; cheek: Bend[]; lip: Bend | null } | null = null;
   /** The hair bone and its spring (swing fore-aft, side to side; angle and speed of each). */
   private hair: { bone: Bend; a: number[]; v: number[]; last: Vector3 | null; vel: Vector3; t: number } | null = null;
+  /** Muscle helpers (bodies exported with them): each pushed off its rest place, in its parent's frame, as the joint
+   *  it sits by folds or lifts. a-b-c: the three joints whose angle at b drives it. */
+  private muscles: { kind: "bicep" | "delt" | "knee"; node: TransformNode; rest: Vector3; dir: Vector3; a: TransformNode; b: TransformNode; c: TransformNode }[] = [];
+  /** What hangs loose down the back from each shoulder (pallu, dupatta ends, gamcha), on a slow spring. */
+  private drapes: { bone: Bend; a: number[]; v: number[] }[] = [];
+  /** off: muscles stay as skinned (studio comparison) */
+  static muscles = true;
+  private drapeLast: Vector3 | null = null;
+  private drapeVel = new Vector3();
+  private drapeT = 0;
   private mA = new Matrix();
   private mB = new Matrix();
   private mC = new Matrix();
@@ -352,6 +367,8 @@ export class SkinnedBody {
    */
   static async create(scene: Scene, id: string, rig: PersonRig, standing: (bind: () => void) => void, meta: unknown) {
     const container = await load(scene, id);
+    // the person may have gone while the file loaded (the studio switched, a walker was removed)
+    if (rig.root.isDisposed()) throw new Error("gone");
     const inst = container.instantiateModelsToScene((n) => `${rig.root.name}_${n}`, false, { doNotInstantiate: true });
     const root = inst.rootNodes[0] as TransformNode;
     const body = new SkinnedBody(root, rig);
@@ -373,7 +390,13 @@ export class SkinnedBody {
     }
     root.parent = rig.root;
     root.position.setAll(0);
-    standing(() => body.bind());
+    try {
+      standing(() => body.bind());
+    } catch (e) {
+      // never leave a half-bound body standing in the scene (it showed as a second, frozen person)
+      body.dispose();
+      throw e;
+    }
     return body;
   }
 
@@ -611,11 +634,104 @@ export class SkinnedBody {
       // + about the up axis: the corner draws outward (the mouth widens in a smile)
       return bend(`mouth_${sd}`, [[side, ahead, up], [up, ahead, out]]);
     });
-    this.face = { lid, jaw, brow, mouth };
+    // (bodies exported before the cheeks and the lip had them: the face works without)
+    const cheek = byBone("cheek_l") && byBone("cheek_r") ? ["l", "r"].map((sd) => bend(`cheek_${sd}`, [[side, ahead, up]])) : [];
+    const lip = byBone("lip_up") ? bend("lip_up", [[side, ahead, up]]) : null;
+    this.face = { lid, jaw, brow, mouth, cheek, lip };
     if (byBone("hair")) {
       const bone = bend("hair", [[side, up.scale(0.1), fwd.scale(-1)], [fwd, up.scale(0.1), side]]);
       this.hair = { bone, a: [0, 0], v: [0, 0], last: null, vel: new Vector3(), t: 0 };
     }
+    // drapes: + about the across axis swings the hanging end back, + about the forward axis to the person's side
+    for (const sd of ["l", "r"]) {
+      if (!byBone(`drape_${sd}`)) continue;
+      const out = outward("drape_l", "drape_r")[sd as "l" | "r"];
+      this.drapes.push({ bone: bend(`drape_${sd}`, [[side, up.scale(-0.15), fwd.scale(-1)], [fwd, up.scale(-0.15), out]]), a: [0, 0], v: [0, 0] });
+    }
+    // muscles: the way each is pushed, in its parent's frame (a world metre in that frame)
+    for (const sd of ["l", "r"]) {
+      const add = (kind: "bicep" | "delt" | "knee", dirW: Vector3, a: string, b: string, c: string) => {
+        const node = byBone(`${kind}_${sd}`), A = byBone(a), Bn = byBone(b), C = byBone(c);
+        if (!node || !A || !Bn || !C) return;
+        this.refresh(node);
+        const inv = (node.parent as TransformNode).getWorldMatrix().clone().invert();
+        this.muscles.push({ kind, node, rest: node.position.clone(), dir: Vector3.TransformNormal(dirW, inv), a: A, b: Bn, c: C });
+      };
+      add("bicep", fwd, `upperarm_${sd}`, `lowerarm_${sd}`, `hand_${sd}`);
+      add("knee", fwd, `thigh_${sd}`, `calf_${sd}`, `foot_${sd}`);
+      const shoulder = byBone(`upperarm_${sd}`), chest = byBone("spine_03");
+      if (shoulder && chest) {
+        this.refresh(shoulder);
+        this.refresh(chest);
+        const o = shoulder.getAbsolutePosition().subtract(chest.getAbsolutePosition());
+        o.subtractInPlace(up.scale(Vector3.Dot(o, up))).normalize();
+        add("delt", o.add(up).normalize(), `upperarm_${sd}`, `lowerarm_${sd}`, `spine_03`);
+      }
+    }
+  }
+
+  private mv = [new Vector3(), new Vector3(), new Vector3()];
+  /** Muscles from the pose: a bicep swells (to ~1.1 cm) as the elbow bends, the kneecap stays out front (~1.2 cm)
+   *  as the knee folds, the shoulder's cap rounds (~0.8 cm) as the arm lifts from the side. */
+  private flexMuscles() {
+    const [u, v, w] = this.mv;
+    for (const m of this.muscles) {
+      m.a.getAbsolutePosition().subtractToRef(m.b.getAbsolutePosition(), u).normalize();
+      let k: number;
+      if (m.kind === "delt") {
+        // the arm's lift: the upper arm (shoulder to elbow) against the chest's down
+        m.b.getAbsolutePosition().subtractToRef(m.a.getAbsolutePosition(), v).normalize();
+        m.a.getAbsolutePosition().subtractToRef(m.c.getAbsolutePosition(), w);
+        const down = Vector3.TransformNormalToRef(Vector3.DownReadOnly, m.c.getWorldMatrix(), w).normalize();
+        const lift = Math.acos(Math.max(-1, Math.min(1, Vector3.Dot(v, down))));
+        k = 0.008 * Math.max(0, Math.min(1, (lift - 0.5) / 1.4));
+      } else {
+        m.c.getAbsolutePosition().subtractToRef(m.b.getAbsolutePosition(), v).normalize();
+        const bendA = Math.PI - Math.acos(Math.max(-1, Math.min(1, Vector3.Dot(u, v))));
+        const f = Math.max(0, Math.min(1, bendA / (m.kind === "knee" ? 2.3 : 2.1)));
+        k = (m.kind === "knee" ? 0.012 : 0.011) * Math.pow(f, 1.3);
+      }
+      m.node.position.copyFrom(m.rest).addInPlace(w.copyFrom(m.dir).scaleInPlace(k));
+    }
+  }
+
+  /** Drapes swing behind: pulled back by walking (the air) and by starting off, thrown forward a little by stopping,
+   *  sideways on a turn, and stirred by the breeze; never forward into the back. */
+  private swingDrapes(wind: number, dt: number) {
+    const node = this.drapes[0].bone.node;
+    node.computeWorldMatrix(true);
+    const pos = node.getAbsolutePosition();
+    if (!this.drapeLast || dt <= 0) {
+      this.drapeLast = pos.clone();
+      return;
+    }
+    const vel = pos.subtract(this.drapeLast).scaleInPlace(1 / dt);
+    const acc = vel.subtract(this.drapeVel).scaleInPlace(1 / dt);
+    this.drapeVel.copyFrom(vel);
+    this.drapeLast.copyFrom(pos);
+    const rootW = this.rig.root.getWorldMatrix();
+    const fwd = Vector3.TransformNormal(new Vector3(0, 0, 1), rootW).normalize();
+    const left = Vector3.TransformNormal(new Vector3(-1, 0, 0), rootW).normalize();
+    const now = this.clock;
+    for (let i = 0; i < this.drapes.length; i++) {
+      const D = this.drapes[i];
+      const breeze = Math.sin(now * 1.1 + this.seed + i) * 0.6 + Math.sin(now * 2.3 + this.seed * 3 + i) * 0.4;
+      const target = [
+        Math.max(-0.04, Math.min(0.6, Vector3.Dot(vel, fwd) * 0.09 + Vector3.Dot(acc, fwd) * 0.015 + wind * (0.12 + breeze * 0.08))),
+        Math.max(-0.3, Math.min(0.3, -Vector3.Dot(acc, left) * 0.03 + wind * breeze * 0.06)) * (i ? -1 : 1),
+      ];
+      for (let k = 0; k < 2; k++) {
+        // cloth is heavier and slower than hair: a softer spring, more of a sway
+        D.v[k] += ((target[k] - D.a[k]) * 38 - D.v[k] * 5) * dt;
+        D.a[k] += D.v[k] * dt;
+      }
+      this.pose(D.bone, D.a);
+    }
+  }
+
+  /** The eye centres (the upper lids' pivots), for effects drawn on the eyes; null without a face rig. */
+  eyes(): TransformNode[] | null {
+    return this.face ? this.face.lid.map((b) => b.node) : null;
   }
 
   private poseFace(f: FacePose) {
@@ -624,8 +740,14 @@ export class SkinnedBody {
     this.pose(F.lid[0], [f.lidL * M.lid]);
     this.pose(F.lid[1], [f.lidR * M.lid]);
     this.pose(F.jaw, [Math.max(-0.1, f.jaw) * M.jaw]);
-    for (const b of F.brow) this.pose(b, [f.brow * M.browUp, f.browIn * M.browTilt]);
-    for (const b of F.mouth) this.pose(b, [f.smile * M.smileUp, Math.max(0, f.smile) * M.smileBack]);
+    const bs = f.browSide ?? 0, ss = f.smileSide ?? 0, oh = f.oh ?? 0;
+    F.brow.forEach((b, i) => this.pose(b, [(f.brow + (i ? -bs : bs)) * M.browUp, f.browIn * M.browTilt]));
+    F.mouth.forEach((b, i) => {
+      const sm = f.smile + (i ? -ss : ss);
+      this.pose(b, [sm * M.smileUp, Math.max(0, sm) * M.smileBack - oh * M.smileBack * 1.3]);
+    });
+    for (const b of F.cheek) this.pose(b, [(f.cheek ?? 0) * M.cheek]);
+    if (F.lip) this.pose(F.lip, [(f.lipUp ?? 0) * M.lipUp]);
   }
 
   /**
@@ -770,7 +892,7 @@ export class SkinnedBody {
   }
 
   /** Follow the rig (call after the PersonModel has posed its joints). */
-  update(shoesOn: boolean, hands?: HandPose, face?: FacePose, wind = 0) {
+  update(shoesOn: boolean, hands?: HandPose, face?: FacePose, wind = 0, frameDt?: number) {
     const rig = this.rig;
     rig.root.computeWorldMatrix(true);
     // the rig's joints, parents first (MAP order is parent-first on the PersonModel side)
@@ -798,6 +920,14 @@ export class SkinnedBody {
         this.poseHands(hands);
         if (face && this.face) this.poseFace(face);
         if (this.hair) this.swingHair(wind);
+        if (SkinnedBody.muscles) this.flexMuscles();
+        else for (const m of this.muscles) m.node.position.copyFrom(m.rest);
+        if (this.drapes.length) {
+          // (the frame's own time when given: a frame is a frame, however fast it is drawn)
+          const dt = Math.min(0.05, frameDt ?? (this.drapeT ? this.clock - this.drapeT : 0));
+          this.drapeT = this.clock;
+          this.swingDrapes(wind, dt);
+        }
       }
     }
     for (const m of this.shoes) m.setEnabled(shoesOn);

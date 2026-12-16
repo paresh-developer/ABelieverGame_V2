@@ -174,7 +174,7 @@ def add_face_rig():
     FEAT.extend([(eyes["l"], 0.032), (eyes["r"], 0.032), (Vector((0, lip_y + 0.01, lip_z)), 0.04)])
 
     # a dark mouth inside behind the lips (teeth and tongue are dropped): the jaw may part the lips
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=6, radius=1, location=(0, lip_y + 0.016, lip_z))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=6, radius=1, location=(0, lip_y + 0.028, lip_z))
     mouth = bpy.context.active_object
     mouth.name = "MouthInside"
     mouth.scale = (cw * 1.05, 0.012, 0.011)
@@ -192,6 +192,86 @@ def add_face_rig():
     mouth.modifiers.new("Armature", "ARMATURE").object = rig
     meshes.append(mouth)
 
+    # teeth (MakeHuman's are dropped as too costly): two curved bands just behind the lips, in front of the dark
+    # mouth; the upper ones on the head, the lower ones on the jaw. They show when the lips part in a laugh, a
+    # grin or a snarl (the user's expression sheet); the mouth was a dark hole.
+    tw = cw * 0.86
+
+    def teeth_mat(name, gum_z, gum_up):
+        """Ivory teeth, the gum's pink past gum_z (above it for the upper row, below for the lower), and darker
+        toward the sides as the row curves back into the mouth (baked with the rest: plain nodes on position)."""
+        m = bpy.data.materials.new(name)
+        m.use_nodes = True
+        nt = m.node_tree
+        b = nt.nodes.get("Principled BSDF")
+        b.inputs["Roughness"].default_value = 0.45
+        pos = nt.nodes.new("ShaderNodeNewGeometry")
+        xyz = nt.nodes.new("ShaderNodeSeparateXYZ")
+        nt.links.new(pos.outputs["Position"], xyz.inputs[0])
+
+        def op(kind, a, b=None, clamp=False):
+            n = nt.nodes.new("ShaderNodeMath")
+            n.operation = kind
+            n.use_clamp = clamp
+            for i, v in enumerate((a, b)):
+                if v is None:
+                    continue
+                if isinstance(v, (int, float)):
+                    n.inputs[i].default_value = v
+                else:
+                    nt.links.new(v, n.inputs[i])
+            return n.outputs[0]
+
+        # gum: 0 on the teeth, 1 past the gum line (1.5 mm blend)
+        dz = op("SUBTRACT", xyz.outputs["Z"], gum_z) if gum_up else op("SUBTRACT", gum_z, xyz.outputs["Z"])
+        gum = op("DIVIDE", dz, 0.0015, clamp=True)
+        # sides: 1 in the middle half, down to 0.45 at the corners
+        sx = op("DIVIDE", op("SUBTRACT", op("ABSOLUTE", xyz.outputs["X"]), tw * 0.45), tw * 0.55, clamp=True)
+        shade = op("SUBTRACT", 1.0, op("MULTIPLY", sx, 0.55))
+        mix = nt.nodes.new("ShaderNodeMix")
+        mix.data_type = "RGBA"
+        nt.links.new(gum, mix.inputs[0])
+        mix.inputs[6].default_value = (0.74, 0.7, 0.6, 1)
+        mix.inputs[7].default_value = (0.5, 0.2, 0.2, 1)
+        tint = nt.nodes.new("ShaderNodeMix")
+        tint.data_type = "RGBA"
+        tint.blend_type = "MULTIPLY"
+        tint.inputs[0].default_value = 1.0
+        nt.links.new(mix.outputs[2], tint.inputs[6])
+        comb = nt.nodes.new("ShaderNodeCombineXYZ")
+        for k in "XYZ":
+            nt.links.new(shade, comb.inputs[k])
+        nt.links.new(comb.outputs[0], tint.inputs[7])
+        nt.links.new(tint.outputs[2], b.inputs["Base Color"])
+        return m
+
+    # (the upper ones reach below the parting, with the lower ones just behind them: a bite, so they show past
+    # the thick lips once these part)
+    for name, z0, z1, dy, grp in (("MouthTeethUp", lip_z - 0.0035, lip_z + 0.009, 0, "head"), ("MouthTeethLow", lip_z - 0.009, lip_z - 0.002, 0.0018, "jaw")):
+        N = 12
+        vs, fs = [], []
+        for i in range(N + 1):
+            a = -1 + 2 * i / N
+            x, y = a * tw, lip_y + 0.0052 + dy + 0.014 * a * a  # (inside the lips, which close over them; in front of the dark mouth)
+            vs += [(x, y, z0), (x, y, z1)]
+        for i in range(N):
+            fs.append((2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1))
+        me = bpy.data.meshes.new(name)
+        me.from_pydata(vs, [], fs)
+        me.update()
+        # facing out of the mouth (-y), or they're lit from behind and read as dark
+        if me.polygons[N // 2].normal.y > 0:
+            me.flip_normals()
+        log("teeth", name, "normal", tuple(round(c, 2) for c in me.polygons[N // 2].normal))
+        t = bpy.data.objects.new(name, me)
+        scene.collection.objects.link(t)
+        t.data.materials.append(teeth_mat(name, lip_z + 0.0055, True) if grp == "head" else teeth_mat(name, lip_z - 0.0068, False))
+        t.vertex_groups.new(name=grp).add(range(len(vs)), 1.0, "REPLACE")
+        t.parent = rig
+        t.matrix_parent_inverse = rig.matrix_world.inverted()
+        t.modifiers.new("Armature", "ARMATURE").object = rig
+        meshes.append(t)
+
     # the bones
     inv = rig.matrix_world.inverted()
     bones = {
@@ -203,6 +283,10 @@ def add_face_rig():
         bones[f"lid_{sd}"] = (e, e + Vector((0, -0.02, 0)))
         bones[f"brow_{sd}"] = (e + Vector((0, 0.06, 0.02)), e + Vector((0, 0.04, 0.02)))
         bones[f"mouth_{sd}"] = (Vector((sg * cw * 0.8, corner_y[sd] + 0.05, lip_z + 0.004)), Vector((sg * cw * 0.8, corner_y[sd] + 0.03, lip_z + 0.004)))
+        # the cheek, pivoting far back so a turn lifts it (and the lower lid with it: a laughing squint)
+        bones[f"cheek_{sd}"] = (e + Vector((sg * 0.006, 0.06, -0.022)), e + Vector((sg * 0.006, 0.04, -0.022)))
+    # the upper lip's middle, lifting off the teeth (a grin, a snarl)
+    bones["lip_up"] = (Vector((0, lip_y + 0.05, lip_z + 0.006)), Vector((0, lip_y + 0.03, lip_z + 0.006)))
     with ctx(rig):
         bpy.ops.object.mode_set(mode="EDIT")
         eb = rig.data.edit_bones
@@ -216,8 +300,13 @@ def add_face_rig():
         bpy.ops.object.mode_set(mode="OBJECT")
 
     # weights, in the rest pose (world space)
-    def face_w(p):
+    def face_w(p, n=None):
         w = {}
+        # the lips' inner seam: its surfaces face down (the upper lip's underside) or up (the lower lip's top);
+        # place each firmly on its own side of the parting, or the seam stretches into a dark curtain over the
+        # teeth as the jaw opens
+        if n is not None and abs(p.z - lip_z) < 0.003 and abs(p.x) < cw * 1.1 and p.y < lip_y + 0.02 and abs(n.z) > 0.3:
+            p = Vector((p.x, p.y, lip_z + (0.002 if n.z < 0 else -0.002)))
         # jaw: everything below the lips, in front of the hinge, fading out down the throat
         w["jaw"] = (1 - ramp(p.z, lip_z - 0.0015, lip_z + 0.0005)) * ramp(p.y, hinge.y + 0.01, hinge.y - 0.03) * ramp(p.z, chin.z - 0.035, chin.z - 0.005)
         for sd, sg in (("l", 1), ("r", -1)):
@@ -231,6 +320,12 @@ def add_face_rig():
             w[f"brow_{sd}"] = 0.9 * g * (1 - lid)
             mc = Vector((sg * cw, corner_y[sd], lip_z))
             w[f"mouth_{sd}"] = 0.85 * math.exp(-((p - mc).length ** 2) / (2 * 0.011 ** 2)) * (1 - ramp(p.y, mc.y + 0.01, mc.y + 0.025))
+            # the cheek under the eye, the lower lid included (not the upper lid, nor below the mouth's corner)
+            cc = Vector((e.x + sg * 0.006, e.y, e.z - 0.024))
+            ch = math.exp(-1.5 * (((p.x - cc.x) / 0.021) ** 2 + ((p.z - cc.z) / 0.016) ** 2)) * (1 - ramp(p.y, e.y + 0.004, e.y + 0.014))
+            w[f"cheek_{sd}"] = 0.8 * ch * (1 - lid) * ramp(p.z, lip_z + 0.004, lip_z + 0.014)
+        # the upper lip between the corners, from the parting up to under the nose
+        w["lip_up"] = 0.9 * ramp(p.z, lip_z - 0.001, lip_z + 0.001) * (1 - ramp(p.z, lip_z + 0.008, lip_z + 0.016))             * (1 - ramp(abs(p.x), cw * 0.5, cw * 0.95)) * (1 - ramp(p.y, lip_y + 0.006, lip_y + 0.016))
         return w
 
     def reweight(o, fn):
@@ -238,11 +333,13 @@ def add_face_rig():
         if not hg:
             return
         groups = {}
+        wants_n = fn.__code__.co_argcount > 1
+        nm = o.matrix_world.to_3x3()
         for v in o.data.vertices:
             hw = next((g.weight for g in v.groups if g.group == hg.index), 0.0)
             if hw <= 0:
                 continue
-            w = {k: x for k, x in fn(o.matrix_world @ v.co).items() if x > 0.01}
+            w = {k: x for k, x in (fn(o.matrix_world @ v.co, nm @ v.normal) if wants_n else fn(o.matrix_world @ v.co)).items() if x > 0.01}
             tot = sum(w.values())
             if tot <= 0:
                 continue
@@ -283,6 +380,127 @@ def world_bvh(objs):
 
 
 add_face_rig()
+
+
+# ----------------------------------------------------------------------------------------- 2c. muscle and drape bones
+# (the user's physics list) Helper bones the game moves from the pose, each taking a share of its parent's skin:
+# bicep_l/r swell forward as the elbow bends, delt_l/r round the shoulder's cap as the arm lifts, knee_l/r keep the
+# kneecap in front as the knee folds (skinning alone thins all three), and drape_l/r carry what hangs loose down the
+# back from each shoulder (a pallu, a dupatta's ends, a gamcha), so the game can let it swing.
+def add_body_helpers():
+    B = rig.data.bones
+    need = ("upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r", "thigh_l", "thigh_r", "calf_l", "calf_r", "spine_03")
+    if not all(k in B for k in need):
+        log("body helpers: bones missing, skipped")
+        return
+    mw = rig.matrix_world
+    inv = mw.inverted()
+    H = lambda n: mw @ B[n].head_local
+    T = lambda n: mw @ B[n].tail_local
+    fwd = Vector((0, -1, 0))
+
+    def drape_obj(o):
+        n = o.name.lower()
+        return ("palluback" in n) or (n.startswith("dupatta") and "front" not in n) or n.startswith("gamcha")
+
+    bones = {}  # name: (head, tail, parent)
+    for sd, sg in (("l", 1), ("r", -1)):
+        S, E = H(f"upperarm_{sd}"), H(f"lowerarm_{sd}")
+        c = S.lerp(E, 0.55)
+        bones[f"bicep_{sd}"] = (c, c + fwd * 0.03, f"upperarm_{sd}")
+        c = S.lerp(E, 0.1)
+        bones[f"delt_{sd}"] = (c, c + Vector((0, 0, 0.03)), f"upperarm_{sd}")
+        K = H(f"calf_{sd}")
+        bones[f"knee_{sd}"] = (K, K + fwd * 0.03, f"thigh_{sd}")
+        if any(drape_obj(o) for o in meshes):  # (only for someone wearing a drape)
+            top = S + Vector((-sg * 0.02, 0.05, 0.06))
+            bones[f"drape_{sd}"] = (top, top + Vector((0, 0, -0.1)), "spine_03")
+    with ctx(rig):
+        bpy.ops.object.mode_set(mode="EDIT")
+        eb = rig.data.edit_bones
+        for name, (h, t, par) in bones.items():
+            b = eb.new(name)
+            b.head = inv @ h
+            b.tail = inv @ t
+            b.roll = 0
+            b.parent = eb[par]
+            b.use_deform = True
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+    def bell(x, c, w):
+        return math.exp(-((x - c) / w) ** 2)
+
+    def axis_t(p, a, b):
+        ab = b - a
+        t = max(-0.5, min(1.5, (p - a).dot(ab) / max(1e-9, ab.length_squared)))
+        return t, p - (a + ab * t)
+
+    moved = {}
+    for o in meshes:
+        vg = {g.name: g for g in o.vertex_groups}
+        src = {g.index: g.name for g in o.vertex_groups}
+        is_drape = drape_obj(o)
+        mwo = o.matrix_world
+        adds = {}  # helper: [(vertex, weight)]
+        takes = {}  # group: [(vertex, new weight)]
+        for v in o.data.vertices:
+            gw = {src[g.group]: g.weight for g in v.groups if g.group in src and g.weight > 0}
+            if not gw:
+                continue
+            p = mwo @ v.co
+            share = {}  # helper: (fraction, from which groups)
+            for sd, sg in (("l", 1), ("r", -1)):
+                ua = gw.get(f"upperarm_{sd}", 0)
+                if ua > 0:
+                    t, r = axis_t(p, H(f"upperarm_{sd}"), H(f"lowerarm_{sd}"))
+                    rn = r.normalized() if r.length > 1e-6 else fwd
+                    f = 0.75 * ramp(rn.dot(fwd), 0.0, 0.75) * bell(t, 0.55, 0.22)
+                    if f > 0.01:
+                        share[f"bicep_{sd}"] = (f, (f"upperarm_{sd}",))
+                    out = Vector((sg, 0, 1)).normalized()
+                    f = 0.6 * ramp(rn.dot(out), 0.1, 0.7) * bell(t, 0.08, 0.18)
+                    if f > 0.01:
+                        share[f"delt_{sd}"] = (f, (f"upperarm_{sd}",))
+                lg = gw.get(f"thigh_{sd}", 0) + gw.get(f"calf_{sd}", 0)
+                if lg > 0:
+                    K = H(f"calf_{sd}")
+                    t, r = axis_t(p, H(f"thigh_{sd}"), T(f"calf_{sd}"))
+                    rn = r.normalized() if r.length > 1e-6 else fwd
+                    f = 0.8 * ramp(rn.dot(fwd), 0.2, 0.8) * bell(p.z - K.z, 0, 0.045)
+                    if f > 0.01:
+                        share[f"knee_{sd}"] = (f, (f"thigh_{sd}", f"calf_{sd}"))
+            if is_drape and f"drape_l" in B:
+                sd = "l" if p.x > 0 else "r"
+                S = H(f"upperarm_{sd}")
+                # what hangs behind the shoulder, more of it the lower it falls
+                f = 0.85 * ramp(S.z + 0.05 - p.z, 0.05, 0.4) * ramp(p.y, S.y - 0.02, S.y + 0.06)
+                if f > 0.01:
+                    share[f"drape_{sd}"] = (f, tuple(gw))
+            for helper, (f, frm) in share.items():
+                amt = 0.0
+                for g in frm:
+                    w = gw.get(g, 0)
+                    if w <= 0:
+                        continue
+                    d = w * f
+                    gw[g] = w - d
+                    amt += d
+                    takes.setdefault(g, []).append((v.index, gw[g]))
+                if amt > 0:
+                    adds.setdefault(helper, []).append((v.index, amt))
+        for g, lst in takes.items():
+            for vi, w in lst:
+                vg[g].add([vi], w, "REPLACE")
+        for helper, lst in adds.items():
+            g = vg.get(helper) or o.vertex_groups.new(name=helper)
+            vg[helper] = g
+            for vi, w in lst:
+                g.add([vi], w, "ADD")
+            moved[helper] = moved.get(helper, 0) + len(lst)
+    log("body helpers:", {k: moved[k] for k in sorted(moved)})
+
+
+add_body_helpers()
 
 
 def part(key):
@@ -474,7 +692,10 @@ if low.data.attributes.get("srcid"):
 def is_hand_face(p):
     return _sid[p.index] == body_id and all(hand_w(low.data.vertices[i]) > 0.5 for i in p.vertices)
 # the eyelids and lips move (face rig): keep their rims, or a blink folds a ragged triangle
+teeth_ids = {i for i, o in enumerate(bake_src) if o.name.startswith("MouthTeeth")}
 def is_feature_face(p):
+    if _sid[p.index] in teeth_ids:
+        return True
     if _sid[p.index] != body_id or not FEAT:
         return False
     mw = low.matrix_world
@@ -592,6 +813,8 @@ with ctx(low):
     bpy.ops.object.mode_set(mode="OBJECT")
 for v, co in zip(low.data.vertices, saved):
     v.co = co
+# (edit mode rebuilt the mesh data: a handle taken before it can point at freed memory)
+uv = low.data.uv_layers["atlas"]
 if face_faces:
     # smart project's scale (UV area per m2, measured on the body away from the head)
     def uv_area(p):

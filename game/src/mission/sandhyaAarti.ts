@@ -438,6 +438,9 @@ export class SandhyaAarti {
       setTimeout(() => by.model.setPose(by === this.sadhu ? "sit" : "none"), 2500);
       g.audio.chime(true);
       g.hud.showBanner("✦ Aashirvad received ✦", 3);
+      // bliss: heart eyes (the user's expression sheet), and a warm smile from the one who blessed him
+      g.player.model.express("love", 3);
+      by.model.express("happy", 3);
       g.hud.toast("Prana unlocked: hold Q to sprint", true);
       return true;
     }

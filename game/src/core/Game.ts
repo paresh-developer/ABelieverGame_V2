@@ -1,3 +1,4 @@
+import { BodyContact } from "../npc/BodyContact";
 import {
   Color3,
   ColorCurves,
@@ -109,6 +110,9 @@ export class Game implements GameCtx {
   constructor(private engine: Engine, private canvas: HTMLCanvasElement, physics: HavokPlugin) {
     this.scene = new Scene(engine);
     this.scene.enablePhysics(new Vector3(0, -9.81, 0), physics);
+    // hands and elbows stop at walls, stalls and cars (BodyContact's rays)
+    BodyContact.engine = this.scene.getPhysicsEngine() as PhysicsEngineV2;
+    this.scene.onDisposeObservable.addOnce(() => (BodyContact.engine = null));
     this.input = new Input(canvas);
     this.hud = new Hud(this.scene);
     // phones and tablets get the on-screen controls at once; a touchscreen laptop gets them the first time it is touched
@@ -446,7 +450,10 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     const good = e.punya > 0;
     this.hud.toast(`${good ? "✦" : "✕"} ${e.sh >= 0 ? "+" : ""}${e.sh} Spiritual Health\n${e.label}`, good);
     this.audio.chime(good);
-    this.player.model.express(good ? "happy" : "sad", 2.5); // it shows on his face
+    // it shows on his face (a big kindness a grin, running someone down shock), and on the faces of those who saw
+    const shock = ruleId === "hit_person" || ruleId === "hit_animal" || ruleId === "hit_dog";
+    this.player.model.express(good ? (e.sh >= 8 ? "grin" : "happy") : shock ? "surprised" : "sad", 2.5);
+    this.witnesses(good, e.sh);
     if (this.karma.blessed && !this.wasBlessed && !this.player.pranaUnlocked) {
       this.hud.toast("Your spirit glows. Seek Aashirvad from Pandit-ji or Sadhu Baba.", true);
     }
@@ -454,6 +461,22 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     this.wasBlessed = this.karma.blessed;
     this.wasLow = this.karma.low;
     this.save();
+  }
+
+  /** People near by react to a deed: a smile (a warm one for a big kindness), or a cross or doubtful look. */
+  private witnesses(good: boolean, sh: number) {
+    const at = this.player.capsule.position;
+    let n = 0;
+    for (const w of this.peds.walkers) {
+      const npc = w.npc;
+      if (n >= 3 || npc.fallenTimer > 0 || !npc.model.root.isEnabled()) continue;
+      const dx = npc.position.x - at.x, dz = npc.position.z - at.z;
+      if (dx * dx + dz * dz > 81) continue;
+      n++;
+      const kind = good ? (sh >= 10 && n === 1 ? "love" : "happy") : n % 2 ? "angry" : "skeptical";
+      // (a beat later than the deed: they notice it)
+      setTimeout(() => npc.model.express(kind, 2.5), 250 + n * 200);
+    }
   }
 
   /** The background score: quiet under play, softer under dialogue and in menus, silent for the
@@ -859,14 +882,15 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
         m.dispose();
       }, 150);
     } else if (h.kind === "person" && h.mesh) {
-      const who = h.mesh.metadata.npc as { name: string; knockDown(): void; say(t: string, s?: number): void; fallenTimer: number };
+      const who = h.mesh.metadata.npc as { name: string; knockDown(push?: Vector3): void; say(t: string, s?: number): void; fallenTimer: number };
       if (who.fallenTimer > 0) return;
       if (h.speed < 4.2) {
         // a nudge at walking pace (pulling away with a dog by the wheel): a warning, not a sin
         if (who.name !== "Street dog" && who.name !== "Gau mata") who.say("Arre! Dhyaan se!", 2);
         return;
       }
-      who.knockDown();
+      // thrown with the car (a ragdoll fall for people; the animals have their own)
+      who.knockDown(this.car.body.getLinearVelocity().scale(0.8));
       who.say("Aaah! Dekh ke chala!", 2.5);
       this.audio.crash();
       this.deed(who.name === "Gau mata" ? "hit_animal" : who.name === "Street dog" ? "hit_dog" : "hit_person");
@@ -878,6 +902,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
 
   private hurt(amount: number, _why: string) {
     if (amount <= 0 || this.state !== "play") return;
+    this.player.model.express("pain", 2);
     this.health = Math.max(0, this.health - amount);
     if (this.health > 0) return;
     if (this.karma.sh >= 50) {

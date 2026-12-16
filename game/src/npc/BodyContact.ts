@@ -1,4 +1,5 @@
-import { Matrix, Quaternion, Vector3, type AbstractMesh, type TransformNode } from "@babylonjs/core";
+import { Matrix, PhysicsRaycastResult, Quaternion, Vector3, type AbstractMesh, type PhysicsEngineV2, type TransformNode } from "@babylonjs/core";
+import { GROUP } from "../core/helpers";
 
 /**
  * The body as solid parts (the user: "it can't go beyond the real world human body, and this body should react
@@ -11,6 +12,11 @@ import { Matrix, Quaternion, Vector3, type AbstractMesh, type TransformNode } fr
  * to the side), all from the person's own mesh, cloth included: a hand rests on the kurta, not inside it. The parts
  * are sized from the inner side of the skin, so a pose that already rests a hand on the body (pranam at the chest,
  * chin mudra on the knees, elbows on the knees in a squat) stays as it was tuned: only clear sinking is pushed out.
+ *
+ * Then the limbs against each other and the world: a forearm or hand that passes into the other arm's (folded arms,
+ * hands crossing) and a knee, shin or ankle that passes into the other leg (crossed legs, a stumble) are parted, half
+ * each, swinging at the shoulder or the hip; and a hand or elbow that would go into a wall, a stall, a car or the
+ * ground (a physics ray from the shoulder) stops on its surface.
  */
 export interface ContactRig {
   hips: TransformNode;
@@ -26,6 +32,8 @@ export interface ContactRig {
   knL: TransformNode;
   thR: TransformNode;
   knR: TransformNode;
+  anL?: TransformNode;
+  anR?: TransformNode;
 }
 
 /** How many bands the torso is measured in, from ty0 to ty1 up the spine. */
@@ -48,6 +56,8 @@ export interface BodySizes {
   upper: number;
   fore: number;
   hand: number;
+  /** calf radius (the shin) */
+  calf?: number;
 }
 
 /** sunk deeper than this before the arm is pushed out */
@@ -102,7 +112,7 @@ export class BodyContact {
       front: Array(BANDS).fill(d), back: Array(BANDS).fill(d), side: Array(BANDS).fill(w),
       hr: 0.095 * s, hc: 0.1 * s,
       thigh0: 0.075 * s * build, thigh1: 0.05 * s * build,
-      upper: 0.042 * s, fore: 0.032 * s, hand: 0.02 * s,
+      upper: 0.042 * s, fore: 0.032 * s, hand: 0.02 * s, calf: 0.045 * s * build,
     };
   }
 
@@ -114,11 +124,11 @@ export class BodyContact {
    */
   measure(meshes: AbstractMesh[], d: BodySizes) {
     const r = this.rig;
-    for (const n of [r.hips, r.spine, r.head, r.shL, r.elL, r.palmL, r.thL, r.knL]) n.computeWorldMatrix(true);
+    for (const n of [r.hips, r.spine, r.head, r.shL, r.elL, r.palmL, r.thL, r.knL, r.anL]) n?.computeWorldMatrix(true);
     const spineInv = r.spine.getWorldMatrix().clone().invert();
     const B = () => Array.from({ length: BANDS }, () => [] as number[]);
     const front = B(), back = B(), side = B();
-    const thigh0: number[] = [], thigh1: number[] = [], upper: number[] = [], fore: number[] = [], head: number[] = [];
+    const thigh0: number[] = [], thigh1: number[] = [], upper: number[] = [], fore: number[] = [], head: number[] = [], calf: number[] = [];
     const headC = Vector3.TransformCoordinates(new Vector3(0, d.hc, 0), r.head.getWorldMatrix());
     const P = new Vector3(), L = new Vector3(), C = new Vector3();
     for (const m of meshes) {
@@ -144,6 +154,9 @@ export class BodyContact {
           const dist = P.subtract(C).length();
           if (t < 0.35) thigh0.push(dist);
           else if (t > 0.7) thigh1.push(dist);
+        } else if (/^calf_l/.test(name) && r.anL) {
+          const t = closestOnSeg(P, pos(r.knL), pos(r.anL), C);
+          if (t > 0.2 && t < 0.8) calf.push(P.subtract(C).length());
         } else if (/^upperarm_l/.test(name)) {
           closestOnSeg(P, pos(r.shL), pos(r.elL), C);
           upper.push(P.subtract(C).length());
@@ -171,6 +184,7 @@ export class BodyContact {
       upper: within(pct(upper, 0.35, d.upper), d.upper, 0.75, 1.4),
       fore: within(pct(fore, 0.6, d.fore), d.fore, 0.75, 1.4),
       hr: within(pct(head, 0.4, d.hr), d.hr, 0.85, 1.25),
+      calf: within(pct(calf, 0.35, d.calf ?? 0.045), d.calf ?? 0.045, 0.7, 1.5),
     };
     return this.sizes;
   }
@@ -252,7 +266,9 @@ export class BodyContact {
       const el = i ? r.elR : r.elL;
       return hl ? Vector3.TransformCoordinatesToRef(hl, el.getWorldMatrix(), out) : out.copyFrom(pos(i ? r.palmR : r.palmL));
     };
-    const joined = Vector3.DistanceSquared(handAt(0, this.probe[0]), handAt(1, this.probe[1])) < 0.07 * 0.07;
+    // (a pose that joins the hands says so from its start: judged only by the hands' distance, the arms were pushed
+    // apart all the way in, let go within 7 cm, pushed again: the pranam stuttered and the palms never met)
+    const joined = this.hold || Vector3.DistanceSquared(handAt(0, this.probe[0]), handAt(1, this.probe[1])) < 0.07 * 0.07;
     const ease = Math.exp(-RELEASE * Math.max(0, dt));
     for (let side = 0; side < 2; side++) {
       const sh = side ? r.shR : r.shL, el = side ? r.elR : r.elL, palm = side ? r.palmR : r.palmL;
@@ -288,26 +304,252 @@ export class BodyContact {
         }
         if (which < 0 || deep <= TOL) break;
         // swing the arm at the shoulder so that point comes out to the surface
-        const at = this.at.copyFrom(P[which]);
-        const from = at.subtract(S0);
-        const to = at.addInPlace(this.bestN.scaleInPlace(deep - TOL * 0.5)).subtractInPlace(S0);
-        if (from.length() < 0.05) break;
-        Quaternion.FromUnitVectorsToRef(from.normalize(), to.normalize(), this.q);
-        this.q.toRotationMatrix(this.mR);
-        Matrix.TranslationToRef(-S0.x, -S0.y, -S0.z, this.mT);
-        sh.getWorldMatrix().multiplyToRef(this.mT, this.mW);
-        this.mW.multiplyToRef(this.mR, this.mT);
-        Matrix.TranslationToRef(S0.x, S0.y, S0.z, this.mR);
-        this.mT.multiplyToRef(this.mR, this.mW);
-        (sh.parent as TransformNode).getWorldMatrix().invertToRef(this.mP);
-        this.mW.multiplyToRef(this.mP, this.mT);
-        this.mT.decompose(this.sc, this.lq, this.tr);
-        this.setLocal(sh, this.lq);
-        // kept as the push on the pose as given
-        Quaternion.InverseToRef(this.raw, this.inv);
-        this.lq.multiplyToRef(this.inv, corr);
-        this.pushes++;
+        if (!this.swing(sh, S0, P[which], this.bestN, deep - TOL * 0.5, this.raw, corr)) break;
         this.last = `${side ? "right" : "left"} ${PROBES[which]} on the ${what} (${Math.round(deep * 1000)} mm)`;
+      }
+    }
+    // the arms against each other, then against the body again (parting them may have put an elbow in the ribs)
+    if (!joined) {
+      for (let round = 0; round < 2; round++) {
+        if (!this.armsApart(handAt) && round) break;
+        this.bodyAgain(handAt);
+      }
+    }
+    this.legsApart(ease);
+    // (not in a pose made against the floor and the hands: the dandavat's hands on the ground would bend the elbows)
+    if (!this.hold) this.touchWorld();
+  }
+
+  /** Swing `node` about its pivot `S0` so that the point `p` moves `by` along `dir`; the change is kept in `corr` as a
+   *  push on the pose as given (`raw`: the node's own rotation before any push). False when it can't. */
+  private swing(node: TransformNode, S0: Vector3, p: Vector3, dir: Vector3, by: number, raw: Quaternion, corr: Quaternion) {
+    const at = this.at.copyFrom(p);
+    const from = at.subtract(S0);
+    const to = at.addInPlace(tmpV.copyFrom(dir).scaleInPlace(by)).subtractInPlace(S0);
+    if (from.length() < 0.05) return false;
+    Quaternion.FromUnitVectorsToRef(from.normalize(), to.normalize(), this.q);
+    this.q.toRotationMatrix(this.mR);
+    Matrix.TranslationToRef(-S0.x, -S0.y, -S0.z, this.mT);
+    node.getWorldMatrix().multiplyToRef(this.mT, this.mW);
+    this.mW.multiplyToRef(this.mR, this.mT);
+    Matrix.TranslationToRef(S0.x, S0.y, S0.z, this.mR);
+    this.mT.multiplyToRef(this.mR, this.mW);
+    (node.parent as TransformNode).getWorldMatrix().invertToRef(this.mP);
+    this.mW.multiplyToRef(this.mP, this.mT);
+    this.mT.decompose(this.sc, this.lq, this.tr);
+    this.setLocal(node, this.lq);
+    Quaternion.InverseToRef(raw, this.inv);
+    this.lq.multiplyToRef(this.inv, corr);
+    node.computeWorldMatrix(true);
+    this.pushes++;
+    return true;
+  }
+
+  /** The arms against the torso, head and thighs once more, on top of the pushes made so far. */
+  private bodyAgain(handAt: (i: number, out: Vector3) => Vector3) {
+    const r = this.rig, S = this.sizes;
+    const P = this.probe;
+    for (let side = 0; side < 2; side++) {
+      const sh = side ? r.shR : r.shL, el = side ? r.elR : r.elL, palm = side ? r.palmR : r.palmL;
+      this.refresh(sh, el, palm);
+      const E = pos(el), W = pos(palm);
+      handAt(side, P[0]);
+      Vector3.LerpToRef(E, W, 0.62, P[1]);
+      Vector3.LerpToRef(E, W, 0.3, P[2]);
+      P[3].copyFrom(E);
+      let deep = 0, which = -1;
+      for (let i = 0; i < 4; i++) {
+        const d = this.sink(P[i], i ? S.fore : S.hand, this.n);
+        if (d > deep) (deep = d), (which = i), this.bestN.copyFrom(this.n);
+      }
+      if (which >= 0 && deep > TOL) this.push(sh, P[which], this.bestN, deep - TOL * 0.5, this.corr[side]);
+    }
+  }
+
+  private prevQ = new Quaternion();
+  private curQ = new Quaternion();
+  /** A further push on a limb already posed (and perhaps pushed): swung at its own pivot, the push added to `corr`. */
+  private push(node: TransformNode, p: Vector3, dir: Vector3, by: number, corr: Quaternion) {
+    this.prevQ.copyFrom(corr);
+    Quaternion.FromEulerVectorToRef(node.rotation, this.curQ);
+    // (swing() keeps the change from the current rotation, this push alone; the earlier ones ride under it)
+    if (!this.swing(node, pos(node).clone(), p, dir, by, this.curQ, corr)) return false;
+    corr.multiplyToRef(this.prevQ, this.q);
+    corr.copyFrom(this.q);
+    return true;
+  }
+
+  /** How far ball `p` (radius `rad`) is into the capsule a-b (radius ra at a, rb at b); the way out into `out`. */
+  private intoCapsule(p: Vector3, rad: number, a: Vector3, b: Vector3, ra: number, rb: number, out: Vector3) {
+    const t = closestOnSeg(p, a, b, tmpC);
+    p.subtractToRef(tmpC, out);
+    const len = out.length();
+    if (len < 1e-6) return 0;
+    out.scaleInPlace(1 / len);
+    return ra + (rb - ra) * t + rad - len;
+  }
+
+  private refresh(...ns: (TransformNode | undefined)[]) {
+    for (const n of ns) n?.computeWorldMatrix(true);
+  }
+
+  /** One arm's hand and forearm out of the other's (folded arms, crossed hands). Arms that cross lie one over the
+   *  other: the one further out in front at the crossing moves out, the inner one stays resting on the body. */
+  private armsApart(handAt: (i: number, out: Vector3) => Vector3): boolean {
+    const r = this.rig, S = this.sizes;
+    const P = this.ap;
+    let moved = false;
+    for (let iter = 0; iter < 4; iter++) {
+      this.refresh(r.shL, r.elL, r.palmL, r.shR, r.elR, r.palmR);
+      // the deepest point of the left arm in the right's, and where each is at that point
+      const lE = pos(r.elL), rE = pos(r.elR);
+      const lH = handAt(0, this.hA), rH = handAt(1, this.hB);
+      let deep = 0, which = -1;
+      for (let i = 0; i < 5; i++) {
+        Vector3.LerpToRef(lE, lH, 1 - i * 0.24, P[i]);
+        const d = this.intoCapsule(P[i], i ? S.fore : S.hand, rE, rH, S.fore, S.hand, this.n);
+        if (d > deep) (deep = d), (which = i), this.bestN.copyFrom(this.n);
+      }
+      if (which < 0 || deep <= TOL) break;
+      // in front: further along the body's forward axis (the spine frame's z)
+      const fwd = Vector3.TransformNormalToRef(tmpV.set(0, 0, 1), this.spineW, this.fw).normalize();
+      const pL = P[which];
+      closestOnSeg(pL, rE, rH, this.at);
+      const leftOut = Vector3.Dot(pL, fwd) >= Vector3.Dot(this.at, fwd);
+      // the outer arm is pushed away from the other, with the body's forward always in its way out
+      const n = this.bestN; // from the right arm to the left
+      if (!leftOut) n.scaleInPlace(-1);
+      if (Vector3.Dot(n, fwd) < 0.3) n.addInPlace(fwd.scale(0.3 - Vector3.Dot(n, fwd))).normalize();
+      const side = leftOut ? 0 : 1;
+      const p = leftOut ? pL : this.at.clone();
+      if (!this.push(side ? r.shR : r.shL, p, n, deep - TOL * 0.5, this.corr[side])) break;
+      this.refresh(side ? r.elR : r.elL, side ? r.palmR : r.palmL);
+      moved = true;
+      this.last = `${side ? "right" : "left"} forearm over the other arm (${Math.round(deep * 1000)} mm)`;
+    }
+    return moved;
+  }
+  private fw = new Vector3();
+  private hA = new Vector3();
+  private hB = new Vector3();
+  private ap = [new Vector3(), new Vector3(), new Vector3(), new Vector3(), new Vector3()];
+
+  /** legs against each other (off while sitting cross-legged: that pose's legs are folded on each other by hand, and
+   *  the user confirmed it as it is) */
+  legs = true;
+  /** per leg: the push on the hip's rotation, eased back like the arms' */
+  private legCorr = [Quaternion.Identity(), Quaternion.Identity()];
+  private legRaw = [new Quaternion(), new Quaternion()];
+  private lp = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
+
+  /** Knee, shin and ankle out of the other leg's thigh and calf, half each, swung at the hip. Legs folded on purpose
+   *  rest on each other (cross-legged), so only a clear sinking (a centimetre) is pushed. */
+  private legsApart(ease: number) {
+    const r = this.rig, S = this.sizes;
+    if (!r.anL || !r.anR) return;
+    const calf = S.calf ?? 0.045;
+    const LTOL = 0.01;
+    for (let side = 0; side < 2; side++) {
+      const th = side ? r.thR : r.thL, corr = this.legCorr[side];
+      const pushed = Math.abs(corr.w) < 0.999999;
+      if (pushed) {
+        Quaternion.SlerpToRef(IDENT, corr, ease, corr);
+        if (Math.abs(corr.w) > 0.9999995) corr.set(0, 0, 0, 1);
+      }
+      Quaternion.FromEulerVectorToRef(th.rotation, this.legRaw[side]);
+      if (pushed) {
+        corr.multiplyToRef(this.legRaw[side], this.lq);
+        this.setLocal(th, this.lq);
+      }
+    }
+    // the deepest point of either leg in the other; the leg on top there lifts off (a folded leg rests on the one
+    // beneath, which stays on the ground)
+    const P = this.lp, up = Vector3.UpReadOnly;
+    for (let iter = 0; iter < 3 && this.legs; iter++) {
+      this.refresh(r.thL, r.knL, r.anL, r.thR, r.knR, r.anR);
+      let deep = 0, which = -1, leg = 0;
+      for (let side = 0; side < 2; side++) {
+        const th = side ? r.thR : r.thL, kn = side ? r.knR : r.knL, an = side ? r.anR : r.anL;
+        const oT = pos(side ? r.thL : r.thR), oK = pos(side ? r.knL : r.knR), oA = pos(side ? r.anL : r.anR);
+        const pts = [pos(kn), Vector3.Lerp(pos(kn), pos(an), 0.5), pos(an), Vector3.Lerp(pos(th), pos(kn), 0.6)];
+        for (let i = 0; i < 4; i++) {
+          const rad = i === 3 ? S.thigh1 : i === 2 ? calf * 0.7 : calf;
+          for (const [a, b, ra, rb] of [[oK, oA, calf, calf * 0.7], [oT, oK, S.thigh0, S.thigh1]] as const) {
+            const d = this.intoCapsule(pts[i], rad, a, b, ra, rb, this.n);
+            if (d > deep) (deep = d), (which = i), (leg = side), this.bestN.copyFrom(this.n), P[0].copyFrom(pts[i]), P[1].copyFrom(tmpC);
+          }
+        }
+      }
+      if (which < 0 || deep <= LTOL) break;
+      // P[0] on `leg`, P[1] the nearest point of the other: the higher one moves, upward-ish
+      const n = this.bestN; // from the other leg to `leg`
+      let side = leg;
+      let p = P[0];
+      if (P[1].y > P[0].y + 0.01) {
+        side = 1 - leg;
+        p = P[1];
+        n.scaleInPlace(-1);
+      }
+      if (n.y < 0) n.y = 0;
+      if (n.lengthSquared() < 1e-6) n.copyFrom(up);
+      n.normalize();
+      const th = side ? r.thR : r.thL;
+      if (!this.push(th, p, n, deep - LTOL * 0.5, this.legCorr[side])) break;
+      this.last = `${side ? "right" : "left"} leg over the other (${Math.round(deep * 1000)} mm)`;
+    }
+  }
+
+  /** the world's solid things a hand stops at (not people: they are pushed by the physics) */
+  static engine: PhysicsEngineV2 | null = null;
+  /** test the world this frame (close to the camera only: four rays a person) */
+  world = true;
+  /** the pose joins the hands (pranam, dandavat, clapping): the arms are left as it makes them */
+  hold = false;
+  private ray = new PhysicsRaycastResult();
+  private rayTo = new Vector3();
+  /** Hands and elbows stop at walls, stalls, cars and the ground: a ray from the shoulder through each, a hand's
+   *  breadth beyond; where it meets something nearer, the arm swings back until the part rests on the surface. */
+  private touchWorld() {
+    const eng = BodyContact.engine;
+    if (!eng || !this.world) return;
+    const r = this.rig, S = this.sizes;
+    for (let side = 0; side < 2; side++) {
+      const sh = side ? r.shR : r.shL, el = side ? r.elR : r.elL, palm = side ? r.palmR : r.palmL;
+      this.refresh(sh, el, palm);
+      const S0 = pos(sh).clone();
+      for (const [part, rad] of [[palm, S.hand], [el, S.fore]] as const) {
+        const p = pos(part);
+        const dir = p.subtract(S0);
+        const len = dir.length();
+        if (len < 0.05) continue;
+        dir.scaleInPlace(1 / len);
+        S0.addToRef(dir.scale(len + rad), this.rayTo);
+        eng.raycastToRef(S0, this.rayTo, this.ray, { collideWith: GROUP.STATIC | GROUP.PROP | GROUP.CAR | GROUP.TRAFFIC });
+        if (!this.ray.hasHit) continue;
+        const n = this.ray.hitNormalWorld;
+        // the part's centre should sit a radius off the surface: how far past that it is, along the normal
+        const deep = Vector3.Dot(this.ray.hitPointWorld.subtract(p), n) + rad;
+        if (deep <= TOL || Vector3.Dot(n, dir) > 0) continue;
+        // where it should be; pointing into the surface an arm can't get there by turning at the shoulder: the elbow
+        // bends first, just enough to shorten the reach, then the arm turns to put the part on the surface
+        const T = p.add(n.scale(deep - TOL * 0.5));
+        if (part === palm) {
+          const E = pos(el), a = Vector3.Distance(S0, E), b = Vector3.Distance(E, p);
+          const dT = Math.max(Math.abs(a - b) + 0.02, Math.min(a + b - 0.001, Vector3.Distance(S0, T)));
+          const phi0 = Math.acos(Math.max(-1, Math.min(1, Vector3.Dot(S0.subtract(E).normalize(), p.subtract(E).normalize()))));
+          const phi = Math.acos(Math.max(-1, Math.min(1, (a * a + b * b - dT * dT) / (2 * a * b))));
+          if (phi < phi0 - 0.01) {
+            el.rotation.x -= phi0 - phi; // (the elbow flexes about its own x, toward negative)
+            this.refresh(el, palm);
+          }
+        }
+        const p2 = pos(part);
+        const to = T.subtract(p2);
+        const by = to.length();
+        if (by < 1e-4 || !this.push(sh, p2, to.scaleInPlace(1 / by), by, this.corr[side])) continue;
+        this.refresh(el, palm);
+        this.last = `${side ? "right" : "left"} ${part === palm ? "hand" : "elbow"} on a surface (${Math.round(deep * 1000)} mm)`;
+        break;
       }
     }
   }
