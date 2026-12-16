@@ -529,10 +529,49 @@ for p in low.data.polygons:
     p.use_smooth = True
 log("low opaque tris", cur, "->", tris(low))
 
-# atlas UVs: smart project, with the head (face) given ~2.5x texel density
+# atlas UVs: smart project, with the head given ~2.5x texel density; the face itself one island of its own
 uv = low.data.uv_layers.new(name="atlas")
 low.data.uv_layers.active = uv
 head_vg = low.vertex_groups.get("head")
+mw = low.matrix_world
+_sid = [0] * len(low.data.polygons)
+if low.data.attributes.get("srcid"):
+    low.data.attributes["srcid"].data.foreach_get("value", _sid)
+# The face: projected round the head like a mask onto ONE island. Smart project cut it into dozens of
+# scraps, and their seams showed in the game as blotches through the beard and dark rims round the eyes.
+# Only the body's own skin not turned away from the head's centre: the insides of the lips and the back
+# of the head and the scalp (under the hair) stay with smart project.
+FACE_K = 2.3  # its texel density against the rest of the body (linear)
+face_faces = []
+hc = None
+if head_vg and body_id >= 0 and "head" in rig.data.bones:
+    hb = rig.data.bones["head"]
+    hc = (rig.matrix_world @ hb.head_local).lerp(rig.matrix_world @ hb.tail_local, 0.35)
+    hi = head_vg.index
+    nmat = mw.to_3x3().inverted().transposed()
+    wco = [mw @ v.co for v in low.data.vertices]
+    hw = [next((g.weight for g in v.groups if g.group == hi), 0.0) for v in low.data.vertices]
+    why = [0, 0, 0, 0, 0]
+    for p in low.data.polygons:
+        if _sid[p.index] != body_id:
+            continue
+        why[0] += 1
+        if not all(hw[i] > 0.5 for i in p.vertices):
+            continue
+        why[1] += 1
+        r = mw @ p.center - hc
+        # (only skin turned well away: the eye sockets and under the chin as scraps of their own went dark wedges)
+        if r.length < 1e-4 or (nmat @ p.normal).normalized().dot(r.normalized()) < -0.25:
+            continue
+        # the face and the sides of the head: the scalp and the back are under the hair
+        if abs(math.atan2(r.x, -r.y)) > math.radians(115) or math.asin(max(-1.0, min(1.0, r.z / r.length))) > math.radians(40):
+            continue
+        ang = [math.atan2((wco[i] - hc).x, -(wco[i] - hc).y) for i in p.vertices]
+        if max(ang) - min(ang) > math.pi:
+            continue
+        face_faces.append(p.index)
+    log("face island candidates: body faces", why[0], "head", why[1], "kept", len(face_faces), "head centre", tuple(round(x, 3) for x in hc))
+face_set = set(face_faces)
 saved = [v.co.copy() for v in low.data.vertices]
 if head_vg:
     hi = head_vg.index
@@ -543,12 +582,42 @@ if head_vg:
             v.co = c + (v.co - c) * 1.6  # area x2.6
 with ctx(low):
     bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.select_mode(type="FACE")
+    bpy.ops.mesh.select_all(action="DESELECT")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for p in low.data.polygons:
+        p.select = p.index not in face_set
+    bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.006, area_weight=0.0, scale_to_bounds=False)
-    bpy.ops.uv.pack_islands(margin=0.006, rotate=True)
     bpy.ops.object.mode_set(mode="OBJECT")
 for v, co in zip(low.data.vertices, saved):
     v.co = co
+if face_faces:
+    # smart project's scale (UV area per m2, measured on the body away from the head)
+    def uv_area(p):
+        q = [uv.data[li].uv for li in p.loop_indices]
+        return abs(sum(q[i].x * q[i - 1].y - q[i - 1].x * q[i].y for i in range(len(q)))) / 2
+    ua = wa = 0.0
+    for p in low.data.polygons:
+        if p.index not in face_set and not any(hw[i] > 0.1 for i in p.vertices):
+            ua += uv_area(p)
+            wa += p.area
+    k = math.sqrt(ua / wa) * FACE_K if wa > 0 else 1.0
+    rad = sum((wco[i] - hc).length for p in face_faces for i in low.data.polygons[p].vertices) / sum(
+        len(low.data.polygons[p].vertices) for p in face_faces)
+    for pi in face_faces:
+        p = low.data.polygons[pi]
+        for li, vi in zip(p.loop_indices, p.vertices):
+            q = wco[vi] - hc
+            th = math.atan2(q.x, -q.y)
+            ph = math.asin(max(-1.0, min(1.0, q.z / max(1e-6, q.length))))
+            uv.data[li].uv = (th * rad * k, ph * rad * k)
+    log("face island:", len(face_faces), "faces, density x", FACE_K)
+with ctx(low):
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.pack_islands(margin=0.006, rotate=True)
+    bpy.ops.object.mode_set(mode="OBJECT")
 
 # ----------------------------------------------------------------------------------------- 5. bake
 scene.render.engine = "CYCLES"
@@ -709,17 +778,54 @@ layer_src = overlays + hair
 if layer_src:
     col = image("layer_col", BAKE, fill=(0, 0, 0, 0))
     alp = image("layer_alpha", BAKE, fill=(0, 0, 0, 0))
+    # the skin takes part too, as a black blocker: without it a ray from the simplified face went through the
+    # eyelid or the chin and found the brow or the beard behind, painting whole triangles dark (wedges round
+    # the eyes, a stepped beard)
+    blocker = bpy.data.materials.new("bake_blocker")
+    blocker.use_nodes = True
+    _bn = blocker.node_tree.nodes
+    _em = _bn.new("ShaderNodeEmission")
+    _em.inputs["Color"].default_value = (0, 0, 0, 1)
+    blocker.node_tree.links.new(_em.outputs["Emission"], next(n for n in _bn if n.type == "OUTPUT_MATERIAL").inputs["Surface"])
+    occl = [body] if body in opaque else []
+    occl_mats = [[sl.material for sl in o.material_slots] for o in occl]
+    for o in occl:
+        for sl in o.material_slots:
+            sl.material = blocker
+    # ...and the overlays stand 2 mm off it for the bake, or the brows (fitted right on the skin) were hidden too
+    lifts = []
+    for o in layer_src:
+        d = o.modifiers.new("bake_lift", "DISPLACE")
+        d.direction = "NORMAL"
+        d.mid_level = 0.0
+        d.strength = 0.002
+        lifts.append((o, d))
     u = emission_swap(layer_src, "colour")
-    bake("EMIT", layer_src, {"atlas": col})
+    bake("EMIT", layer_src + occl, {"atlas": col})
     emission_restore(u)
     u = emission_swap(layer_src, "alpha")
-    bake("EMIT", layer_src, {"atlas": alp})
+    bake("EMIT", layer_src + occl, {"atlas": alp})
     emission_restore(u)
+    for o, ms in zip(occl, occl_mats):
+        for sl, m in zip(o.material_slots, ms):
+            sl.material = m
+    for o, d in lifts:
+        o.modifiers.remove(d)
     A = px(atlas)
     Cl = px(col)
     Al = px(alp)[..., :1]
     log("layer: colour mean", Cl[..., :3].mean(), "alpha mean", Al.mean())
-    a = np.clip(Al * 1.15, 0, 1)
+    # soften: the strands are far finer than a texel, so the stubble and brows baked to flat paint whose edge
+    # followed the shell's triangles (blocky brows, a stepped beard line down the neck). Blurred ~4 texels,
+    # they fade into the skin as real stubble does.
+    def box(a, r):
+        c = np.cumsum(np.pad(a, ((r + 1, r), (0, 0), (0, 0)), mode="edge"), axis=0)
+        a = (c[2 * r + 1:] - c[: -2 * r - 1]) / (2 * r + 1)
+        c = np.cumsum(np.pad(a, ((0, 0), (r + 1, r), (0, 0)), mode="edge"), axis=1)
+        return (c[:, 2 * r + 1:] - c[:, : -2 * r - 1]) / (2 * r + 1)
+    for _ in range(3):
+        Al = box(Al, 3)
+    a = np.clip(Al * 1.05, 0, 0.92)
     A[..., :3] = A[..., :3] * (1 - a) + Cl[..., :3] * a
     atlas.pixels.foreach_set(A.ravel())
     log("stubble / brows / hair line baked over the skin")
@@ -802,6 +908,13 @@ if eyes:
     im = tex_of(eyes[0])
     if im:
         place(im, DET // 2, DET // 2, DET // 2, DET // 2)
+        # the iris tint set in Blender is a node on the material, not in the image: put it in here (the
+        # game showed MPFB's reddish-brown irises). The white stays white; the iris goes dark brown.
+        e = det[DET // 2:, DET // 2:]
+        lum = e[..., :3].mean(axis=2, keepdims=True)
+        k = np.clip((0.8 - lum) / 0.3, 0, 1)
+        brown = lum * np.array([0.78, 0.56, 0.4]) * 0.95  # its own light and dark, in brown (not red)
+        e[..., :3] = e[..., :3] * (1 - k) + brown * k
     parts.append((eyes, (0.5, 0.5, 0.5, 0.5)))
 if parts:
     dimg = bpy.data.images.new("detail", DET, DET, alpha=True)
