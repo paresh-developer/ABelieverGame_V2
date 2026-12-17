@@ -258,7 +258,7 @@ export class BodyContact {
       this.thB[i].copyFrom((i ? r.knR : r.knL).computeWorldMatrix(true).getTranslation());
     }
     for (const n of [r.shL, r.elL, r.palmL, r.shR, r.elR, r.palmR]) n.computeWorldMatrix(true);
-    // palms pressed together (pranam, the joined hands of the dandavat) tie the two arms into one: swinging either
+    // palms pressed together (pranam, the dandavat's namaste) tie the two arms into one: swinging either
     // at its shoulder parts the hands (seen in the studio), so a joined pose is left as it was made (in pranam the
     // elbows rest against the ribs)
     const handAt = (i: number, out: Vector3) => {

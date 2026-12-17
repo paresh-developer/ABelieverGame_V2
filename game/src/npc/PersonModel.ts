@@ -254,6 +254,9 @@ function limitJoints(j: J) {
 
 /** Sashtang dandavat pranam timeline, in seconds. */
 const DANDAVAT_LEN = 8.35;
+/** how much the shoulders turn back against the dandavat's breathing (spine bend), lying with the arms out: solved on
+ *  Arjun, the palms stay 1-4 mm above the floor through the breath (they rose and sank ±1 cm with it) */
+const BREATH_ARM = -2;
 
 let sharedMat: StandardMaterial | null = null;
 function personMat(scene: Scene) {
@@ -1000,25 +1003,8 @@ export class PersonModel {
     j.cL = REST_HAND.c + 0.06 * Math.sin(t * 1.3);
   }
 
-  /** Arms stretched out beyond the head with the palms pressed together (the bow and the lying part of the
-   *  dandavat; they used to cross at the wrists). Solved on Arjun lying down by measuring the skin: palms and
-   *  fingers meet, heels ~1 cm. The arms are not pushed out for wide clothes here (that would part the hands). */
-  private overheadJoined(j: J) {
-    const o = PersonModel.DV.joined;
-    const ao = this.skin ? this.armOut : 0;
-    const z = o.sz + ao + (this.namasteFix.oz ?? 0);
-    j.sLx = o.sx; j.sLy = o.sy; j.sLz = z; j.eL = o.e;
-    j.sRx = o.sx; j.sRy = -o.sy; j.sRz = -z; j.eR = o.e;
-    j.wtL = j.wtR = o.wt; j.wfL = j.wfR = o.wf; j.wdL = j.wdR = o.wd;
-    j.cL = j.cR = o.c; j.tL = j.tR = o.t; j.fsL = j.fsR = -1.6;
-    return j;
-  }
-
   /** The dandavat's key poses. Mutable so the model studio can tune them live (studio.model.constructor.DV). */
   static DV = {
-    /** the joined hands stretched out ahead, lying: re-solved on Arjun so they rest just above the ground (the old
-     *  values put the fingers 2.6 cm into the floor), palms and fingers pressed */
-    joined: { sx: -2.878, sy: 0.033, sz: 0.3, e: -0.058, wt: 2.168, wf: -0.197, wd: -0.086, c: 0.052, t: 0.656 },
     /** kneeling upright in namaste, the tops of the feet flat on the ground behind (they pointed down into it) */
     kneel: { hy: 0.478, sp: 0.22, hd: 0.25, tLx: 0, tRx: 0, kL: 1.57, kR: 1.57, aL: 1.05, aR: 1.05 } as Partial<J>,
     /** kneeling on all fours: the hands flat on the floor in front, palms down, fingers forward, shoulder-width
@@ -1066,23 +1052,18 @@ export class PersonModel {
       sLx: -1.65, sRx: -1.65, sLy: -0.15, sRy: 0.15, sLz: 0.04, sRz: -0.04, eL: -0.25, eR: -0.25, eLz: 0.1, eRz: -0.1,
       wtL: -0.087, wtR: -0.087, wfL: 0.9, wfR: 0.9, wdL: -0.076, wdR: -0.076, cL: 0.05, cR: 0.05, tL: 0.2, tR: 0.2, fsL: -0.3, fsR: -0.3,
     } as Partial<J>,
-    /** lying flat with the arms stretched straight out ahead, shoulder-width apart, palms flat on the floor (the
-     *  user's frame t330), before the palms join; solved on Arjun: palms and fingers 0-1 cm above the floor */
+    /** lying flat with the arms stretched straight out ahead, shoulder-width apart, palms flat on the floor, for the
+     *  whole time lying (the user's frame t330; "keep palms flat": they used to join); solved on Arjun: palms and
+     *  fingers 0-1 cm above the floor */
     stretch: {
       sLx: -2.85, sRx: -2.85, sLy: -0.4, sRy: 0.4, sLz: 0.1, sRz: -0.1, eL: -0.05, eR: -0.05, eLz: 0, eRz: 0,
       wtL: -0.1, wtR: -0.1, wfL: 0.3, wfR: 0.3, wdL: 0, wdR: 0, cL: 0.05, cR: 0.05, tL: 0.2, tR: 0.2, fsL: -0.3, fsR: -0.3,
     } as Partial<J>,
-    /** how far apart (shoulder sideways swing) the stretched-out hands are before they join */
-    apart: 0.2,
-    /** the arms raised a little more while apart (they hang lower than when the palms are pressed together) */
-    reachLift: -0.04,
   };
 
-  /** Sashtang dandavat, as it is done: namaste standing, kneel in namaste, both hands down flat on the floor ahead, the
-   *  knees slide back and the chest lowers while the hands slide a little further out, then the palms join; and back up the same way. The
-   *  joined hands used to go straight from the chest to beyond the head and passed through each other on the way
-   *  (the forearms turn ~160° between the two namastes): now they are apart while they turn (the user: "from frame
-   *  no. 2 to end need correction"). */
+  /** Sashtang dandavat, as it is done: namaste standing, kneel in namaste, the hands part and go down flat on the
+   *  floor ahead, the knees slide back and the chest lowers while the hands slide a little further out, and he lies
+   *  with the arms stretched out and the palms flat on the floor; and back up the same way. */
   private dandavatAt(t: number): J {
     const D = PersonModel.DV;
     const stand = this.namasteFor(this.standing());
@@ -1093,12 +1074,6 @@ export class PersonModel {
     const down = Object.assign(this.standing(), D.down);
     down.hy = (D.down.hy ?? 0.4) * this.s;
     const lowered = Object.assign(this.standing(), D.flat, D.lowered);
-    const flat = this.overheadJoined(Object.assign(this.standing(), D.flat));
-    const reach = this.overheadJoined(Object.assign(this.standing(), D.flat));
-    reach.sLy -= D.apart;
-    reach.sRy += D.apart;
-    reach.sLx += D.reachLift;
-    reach.sRx += D.reachLift;
     const mid = (a: J, b: J, over: Partial<J>) => {
       const o = { ...a };
       for (const key of KEYS) o[key] = (a[key] + b[key]) / 2;
@@ -1114,13 +1089,9 @@ export class PersonModel {
     const toward = Object.assign(this.standing(), D.toward);
     toward.hy = (D.toward.hy ?? 0.48) * this.s;
     const stretch = Object.assign(this.standing(), D.flat, D.stretch);
-    // the arms lift a little while the palms turn from flat to facing (turning, the hands' edges went 2.6 cm into the floor)
-    const turn = mid(stretch, reach, {});
-    turn.sLx -= 0.07;
-    turn.sRx -= 0.07;
     // from the user's frames (t130 kneeling in namaste, t165 the hands apart reaching down, t200 planted well ahead
     // with the head low, t330 lying with the arms stretched out and the palms flat): the hands leave the namaste
-    // before they go down, are on the floor by 1.85 s, and lie flat and apart before they join
+    // before they go down, are on the floor by 1.85 s, and stay flat and apart while he lies
     const keys: [number, J][] = [
       [0, stand],
       [0.6, stand],
@@ -1134,13 +1105,6 @@ export class PersonModel {
       [2.35, slideB],
       [2.55, lowered],
       [2.95, stretch],
-      [3.45, stretch],
-      [3.575, turn],
-      [3.7, reach],
-      [4.0, flat],
-      [5.1, flat],
-      [5.4, reach],
-      [5.525, turn],
       [5.65, stretch],
       [6.0, lowered],
       [6.17, slideB],
@@ -1162,7 +1126,13 @@ export class PersonModel {
     const k = u * u * (3 - 2 * u);
     const out = { ...a };
     for (const key of KEYS) out[key] = a[key] + (b[key] - a[key]) * k;
-    if (t > 4.0 && t < 5.1) out.sp += Math.sin((t - 4.0) * 3) * 0.01; // breathing while prostrate
+    if (t > 3.0 && t < 5.6) {
+      // breathing while prostrate; the shoulders take the breath back so the palms stay still on the floor
+      const br = Math.sin((t - 3.0) * 3) * 0.01;
+      out.sp += br;
+      out.sLx += BREATH_ARM * br;
+      out.sRx += BREATH_ARM * br;
+    }
     return out;
   }
 
@@ -2416,28 +2386,27 @@ const ARM_OUT: Record<string, number> = {
 /** Per-body correction to the pranam hands (added to `namaste`): every Blender body has its own shoulders, arm
  *  length, hand size and arm-out, so the same angles left some bodies' palms 3–4 cm apart and others' fingers
  *  crossing. Each was solved in the model studio by measuring the skin, so the heels of the palms, palms, thumbs
- *  and fingers meet (within ~1–2 cm at the index tips) with the hands at heart height. `oz`: the same for the
- *  arms stretched out beyond the head in the dandavat (how far they come in, so the palms just press). */
-type NamasteFix = Partial<Record<"sx" | "sy" | "sz" | "e" | "wt" | "wf" | "wd" | "c" | "oz", number>>;
+ *  and fingers meet (within ~1–2 cm at the index tips) with the hands at heart height. */
+type NamasteFix = Partial<Record<"sx" | "sy" | "sz" | "e" | "wt" | "wf" | "wd" | "c", number>>;
 const NAMASTE_FIX: Record<string, NamasteFix> = {
   arjun: { wd: -0.02 },
-  pandit: { sx: -0.1, sz: 0.07, e: -0.01, wt: 0.09, wf: 0.03, wd: 0.09, c: -0.02, oz: 0.016 },
-  kamla: { sx: -0.09, sy: 0.08, sz: -0.02, e: -0.02, wt: 0.01, wd: -0.06, c: -0.09, oz: -0.004 },
-  dadi: { sx: -0.09, sy: 0.12, sz: 0.01, e: -0.09, wt: 0.13, wf: 0.04, wd: -0.12, c: -0.01, oz: 0.004 },
-  ramesh: { sx: -0.01, sz: 0.01, wd: 0.03, oz: 0.004 },
-  mehta: { sx: -0.01, sz: 0.01, wt: 0.06, wf: -0.01, wd: -0.02, c: -0.02, oz: 0.004 },
+  pandit: { sx: -0.1, sz: 0.07, e: -0.01, wt: 0.09, wf: 0.03, wd: 0.09, c: -0.02 },
+  kamla: { sx: -0.09, sy: 0.08, sz: -0.02, e: -0.02, wt: 0.01, wd: -0.06, c: -0.09 },
+  dadi: { sx: -0.09, sy: 0.12, sz: 0.01, e: -0.09, wt: 0.13, wf: 0.04, wd: -0.12, c: -0.01 },
+  ramesh: { sx: -0.01, sz: 0.01, wd: 0.03 },
+  mehta: { sx: -0.01, sz: 0.01, wt: 0.06, wf: -0.01, wd: -0.02, c: -0.02 },
   gopal: { sx: -0.03, sz: 0.04, e: 0.01, wt: 0.02, wf: -0.15, wd: -0.13, c: -0.09 },
-  sadhu: { sx: -0.13, sy: 0.01, sz: 0.09, e: 0.03, wt: 0.1, wd: -0.1, oz: 0.02 },
-  lady_saree1: { sx: -0.12, sy: 0.01, sz: 0.04, e: 0.03, wt: -0.04, wf: -0.14, wd: -0.22, c: -0.06, oz: -0.008 },
+  sadhu: { sx: -0.13, sy: 0.01, sz: 0.09, e: 0.03, wt: 0.1, wd: -0.1 },
+  lady_saree1: { sx: -0.12, sy: 0.01, sz: 0.04, e: 0.03, wt: -0.04, wf: -0.14, wd: -0.22, c: -0.06 },
   lady_saree2: { sx: -0.12, sy: 0.07, sz: -0.02, e: 0.01, wf: 0.08, wd: 0.01, c: -0.08 },
-  lady_salwar1: { sx: -0.03, sy: 0.07, sz: 0.09, e: -0.03, wt: -0.08, wf: 0.01, wd: -0.06, c: -0.09, oz: -0.012 },
-  lady_salwar2: { sx: -0.1, sy: -0.04, sz: 0.1, e: 0.04, wt: -0.04, wf: -0.06, c: -0.07, oz: -0.004 },
-  student_girl: { sx: -0.04, sy: 0.03, sz: 0.05, e: -0.01, wt: -0.14, wf: -0.15, wd: -0.12, c: -0.06, oz: -0.016 },
-  young_man: { sy: 0.01, sz: -0.04, e: -0.01, wt: 0.05, wf: -0.03, wd: -0.15, c: 0.01, oz: -0.008 },
+  lady_salwar1: { sx: -0.03, sy: 0.07, sz: 0.09, e: -0.03, wt: -0.08, wf: 0.01, wd: -0.06, c: -0.09 },
+  lady_salwar2: { sx: -0.1, sy: -0.04, sz: 0.1, e: 0.04, wt: -0.04, wf: -0.06, c: -0.07 },
+  student_girl: { sx: -0.04, sy: 0.03, sz: 0.05, e: -0.01, wt: -0.14, wf: -0.15, wd: -0.12, c: -0.06 },
+  young_man: { sy: 0.01, sz: -0.04, e: -0.01, wt: 0.05, wf: -0.03, wd: -0.15, c: 0.01 },
   biz_tie: { sx: 0.03, sy: 0.01, e: -0.01, wt: 0.03, wf: -0.1, wd: -0.14, c: -0.02 },
-  biz_bundi: { sx: -0.07, sz: 0.06, e: 0.02, wt: 0.02, wf: -0.16, wd: -0.15, c: -0.07, oz: 0.008 },
-  shop_halfshirt: { sx: -0.07, sz: 0.05, e: -0.03, wt: 0.14, wf: -0.1, wd: -0.22, c: 0.03, oz: 0.012 },
-  shop_kurta: { sx: -0.04, sy: 0.06, sz: -0.03, wt: 0.04, wf: 0.04, wd: -0.05, c: -0.04, oz: 0.008 },
+  biz_bundi: { sx: -0.07, sz: 0.06, e: 0.02, wt: 0.02, wf: -0.16, wd: -0.15, c: -0.07 },
+  shop_halfshirt: { sx: -0.07, sz: 0.05, e: -0.03, wt: 0.14, wf: -0.1, wd: -0.22, c: 0.03 },
+  shop_kurta: { sx: -0.04, sy: 0.06, sz: -0.03, wt: 0.04, wf: 0.04, wd: -0.05, c: -0.04 },
   // the street folk's Blender bodies (2026-12-15): palms within about a centimetre, like Arjun's
   poor_elder: { sy: 0.03 },
   labourer: {},
