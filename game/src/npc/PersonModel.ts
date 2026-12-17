@@ -253,7 +253,7 @@ function limitJoints(j: J) {
 }
 
 /** Sashtang dandavat pranam timeline, in seconds. */
-const DANDAVAT_LEN = 8.1;
+const DANDAVAT_LEN = 8.35;
 
 let sharedMat: StandardMaterial | null = null;
 function personMat(scene: Scene) {
@@ -1058,7 +1058,20 @@ export class PersonModel {
       sLx: -2.646, sRx: -2.646, sLy: -0.353, sRy: 0.353, sLz: 0.179, sRz: -0.179, eL: -0.116, eR: -0.116,
       wtL: -0.099, wtR: -0.099, wfL: 1.035, wfR: 1.035, wdL: 0.328, wdR: 0.328,
     } as Partial<J>,
-    extend: {} as Partial<J>,
+    /** leaning forward from the kneel, the hands come out of namaste apart and reach down, palms down, to just above
+     *  the floor ahead of the knees (the user's frame t165: they went down still pressed together, palms facing);
+     *  solved on Arjun: hands ~5 cm above the floor */
+    toward: {
+      hy: 0.48, hx: 0.75, tLx: -0.75, tRx: -0.75, kL: 1.57, kR: 1.57, sp: 0.55, hd: 0.1, aL: 1.08, aR: 1.08,
+      sLx: -1.65, sRx: -1.65, sLy: -0.15, sRy: 0.15, sLz: 0.04, sRz: -0.04, eL: -0.25, eR: -0.25, eLz: 0.1, eRz: -0.1,
+      wtL: -0.087, wtR: -0.087, wfL: 0.9, wfR: 0.9, wdL: -0.076, wdR: -0.076, cL: 0.05, cR: 0.05, tL: 0.2, tR: 0.2, fsL: -0.3, fsR: -0.3,
+    } as Partial<J>,
+    /** lying flat with the arms stretched straight out ahead, shoulder-width apart, palms flat on the floor (the
+     *  user's frame t330), before the palms join; solved on Arjun: palms and fingers 0-1 cm above the floor */
+    stretch: {
+      sLx: -2.85, sRx: -2.85, sLy: -0.4, sRy: 0.4, sLz: 0.1, sRz: -0.1, eL: -0.05, eR: -0.05, eLz: 0, eRz: 0,
+      wtL: -0.1, wtR: -0.1, wfL: 0.3, wfR: 0.3, wdL: 0, wdR: 0, cL: 0.05, cR: 0.05, tL: 0.2, tR: 0.2, fsL: -0.3, fsR: -0.3,
+    } as Partial<J>,
     /** how far apart (shoulder sideways swing) the stretched-out hands are before they join */
     apart: 0.2,
     /** the arms raised a little more while apart (they hang lower than when the palms are pressed together) */
@@ -1098,33 +1111,47 @@ export class PersonModel {
     const slide = mid(down, lowered, D.slide);
     const slideA = mid(down, slide, D.slideA);
     const slideB = mid(slide, lowered, D.slideB);
-    const extend = mid(lowered, reach, D.extend);
+    const toward = Object.assign(this.standing(), D.toward);
+    toward.hy = (D.toward.hy ?? 0.48) * this.s;
+    const stretch = Object.assign(this.standing(), D.flat, D.stretch);
+    // the arms lift a little while the palms turn from flat to facing (turning, the hands' edges went 2.6 cm into the floor)
+    const turn = mid(stretch, reach, {});
+    turn.sLx -= 0.07;
+    turn.sRx -= 0.07;
+    // from the user's frames (t130 kneeling in namaste, t165 the hands apart reaching down, t200 planted well ahead
+    // with the head low, t330 lying with the arms stretched out and the palms flat): the hands leave the namaste
+    // before they go down, are on the floor by 1.85 s, and lie flat and apart before they join
     const keys: [number, J][] = [
       [0, stand],
       [0.6, stand],
       [0.95, half],
       [1.13, touch],
       [1.3, kneel],
-      [2.0, down],
-      [2.18, slideA],
-      [2.35, slide],
-      [2.53, slideB],
-      [2.7, lowered],
-      [2.95, extend],
-      [3.2, reach],
-      [3.6, flat],
-      [4.8, flat],
-      [5.2, reach],
-      [5.45, extend],
-      [5.7, lowered],
-      [5.87, slideB],
-      [6.05, slide],
-      [6.22, slideA],
-      [6.4, down],
-      [7.1, kneel],
-      [7.27, touch],
-      [7.45, half],
-      [7.8, stand],
+      [1.65, toward],
+      [1.85, down],
+      [2.0, slideA],
+      [2.17, slide],
+      [2.35, slideB],
+      [2.55, lowered],
+      [2.95, stretch],
+      [3.45, stretch],
+      [3.575, turn],
+      [3.7, reach],
+      [4.0, flat],
+      [5.1, flat],
+      [5.4, reach],
+      [5.525, turn],
+      [5.65, stretch],
+      [6.0, lowered],
+      [6.17, slideB],
+      [6.35, slide],
+      [6.52, slideA],
+      [6.7, down],
+      [6.95, toward],
+      [7.35, kneel],
+      [7.52, touch],
+      [7.7, half],
+      [8.05, stand],
       [DANDAVAT_LEN, stand],
     ];
     let i = 0;
@@ -1135,7 +1162,7 @@ export class PersonModel {
     const k = u * u * (3 - 2 * u);
     const out = { ...a };
     for (const key of KEYS) out[key] = a[key] + (b[key] - a[key]) * k;
-    if (t > 3.6 && t < 4.8) out.sp += Math.sin((t - 3.6) * 3) * 0.01; // breathing while prostrate
+    if (t > 4.0 && t < 5.1) out.sp += Math.sin((t - 4.0) * 3) * 0.01; // breathing while prostrate
     return out;
   }
 
