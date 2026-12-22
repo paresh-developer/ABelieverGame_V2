@@ -18,7 +18,7 @@ Design pillars that follow from this:
 Everything runs on this PC. The only online step was the one-time `npm install`. `npm run check-offline` verifies that the built game makes no external requests.
 
 ## Setting
-- **Player:** Arjun, 22, a college student.
+- **Player:** Arjun Laxmichand Sharma, 22, a college student, son of the temple's priest (see Story and people).
 - **Town:** Ratnapur, a fictional Gujarat-style town of about 200 × 200 m:
   - a ring road;
   - a bazaar lane to the south;
@@ -26,6 +26,42 @@ Everything runs on this PC. The only online step was the one-time `npm install`.
   - in the centre, a North Indian (Nagara) temple, *Shri Ratneshwar Mahadev Mandir*, with a peepal tree.
 - **Time:** golden hour drifting to dusk over 12 minutes, until the evening aarti.
 - **Language:** English, keeping Pranam, Aashirvad, Punya, Paap, Dakshina and Aarti. Signs are in Gujarati, Hindi and English.
+
+## Story and people
+
+### Arjun's family
+Gujarati naming: own name, father's name, surname.
+
+| Who | About |
+|---|---|
+| **Arjun Laxmichand Sharma** (22) | The player. A college student home in Ratnapur for the holidays: modern, on his phone, and a little distant from the temple routine he grew up with. His arc is to rebuild that connection through his own choices, which is what Spiritual Health measures. |
+| **Laxmichand Sharma** (father) | **Pandit-ji**, priest of Shri Ratneshwar Mahadev. The family's roots are in Gandhinagar; he came to Ratnapur to serve the temple. Strict about the rituals, warm underneath. Townsfolk call him Pandit-ji; Arjun calls him Pappa. In Mission 1, "Beta, bring flowers and ghee before the aarti." |
+| **Sundariben Sharma** (mother) | From Bhavnagar (her parents' home, her *piyar*). Runs the home and the temple kitchen for bhog; knows everyone in town. Not yet in the game. |
+
+Open: whether Dadi (now a stranger Arjun helps at the zebra crossing) becomes his own grandmother, which would change that encounter.
+
+### Ratnapur's people
+The town has people from every Gujarat community, so it feels like a real Gujarat town. **In the game, community shows through life, not labels:** surnames, work, dress, food, festivals and family deities. No NPC carries a varna tag and nobody is "higher". Many communities reject the varna label they were given, and "Shudra" is an insult today, so the grouping below is for this document only. Pandit-ji teaches Arjun the reading of Gita 4.13 that varna comes from qualities and deeds (guna and karma), not birth. Every character is fictional, and no community becomes a stereotype.
+
+| Group (design only) | Gujarat communities | Surnames | Characters in Ratnapur |
+|---|---|---|---|
+| Brahmin | Audichya, Nagar, Modh, Shrimali, Anavil, Sompura | Joshi, Trivedi, Dave, Pandya, Vyas, Bhatt, Mehta, Desai, Sharma | the Sharma family; a Sompura stone-carver restoring the shikhar; a Nagar schoolteacher; an Anavil mango farmer from Valsad |
+| Kshatriya | Rajput (Jadeja, Jhala, Gohil, Parmar, Solanki, Vaghela), Kathi Darbar | Jadeja, Jhala, Gohil, Khachar | a retired Army havaldar on the colony bench; the police inspector |
+| Vaishya | Vania (Modh, Shrimali, Kapol, Porwad, Lad), Jain (Oswal, Visa Shrimali), Lohana, Bhatia | Shah, Parikh, Doshi, Kothari, Sheth, Thakkar | the kirana and sweet-shop owners; Mehta-bhai; a Jain family on the way to the derasar; a Lohana CA in the office tower |
+| Farmers and craftspeople | Patidar (Leuva, Kadva), Kachhia Patel, Mali, Prajapati, Panchal/Suthar, Soni, Darji, Valand, Ghanchi, Kansara | Patel, Prajapati, Panchal, Soni, Darji | the sabzi-wala (Kachhia Patel); Kamla-ben's flower shop (Mali); a potter making diyas; the tailor, barber and jeweller |
+| Herders and sea people | Rabari, Bharwad, Ahir, Kharwa, Machhi | Rabari, Bharwad, Ahir | Gopal-bhai's Gokul Dairy (Bharwad); a Rabari woman with the cows; a Kharwa boatman at the beach lane |
+| Bards | Charan, Barot | Gadhvi, Barot | an old Gadhvi who sings dayro at night; a Barot who keeps family histories |
+| Dalit communities | Vankar, Salvi, Rohit | Vankar, Parmar, Solanki | a handloom weaver; a Salvi patola weaver from Patan; a young doctor at the clinic |
+| Adivasi | Bhil, Rathwa, Dangi, Vasava, Chaudhari | Rathwa, Vasava, Chaudhari | a Rathwa artist painting a Pithora mural; a Dangi forest guard on the tekri |
+| Neighbours | Dawoodi Bohra, Memon, Khoja, Parsi, Siddi | Lokhandwala, Irani, Daruwala | a Bohra hardware shop; a Parsi bakery; a Siddi dhamal troupe at the fair |
+
+How the people feed the play:
+- **Same hand for everyone:** at the temple, prasad and blessings go to the weaver and the seth alike; Spiritual Health rewards treating each devotee the same.
+- **Standing up for someone:** if anyone in town treats a person as lower, gently standing up for them earns punya; going along with it costs paap.
+- **Festivals tie the town together:** the potter's diyas at Diwali, Rabari embroidery at Navratri garba, nankhatai from the Parsi bakery.
+
+### The long story and puja
+The story after Sandhya Aarti Seva (seven chapters, each a long mission made of small milestones, answering what is hard about faith today) and the puja system (a full Shodashopachara puja seated beside Pandit-ji) are planned in [`story-plan.md`](story-plan.md).
 
 ## Controls
 
@@ -164,8 +200,8 @@ Each joint's parts are merged into one vertex-coloured mesh, about 13 draw calls
 
 | Character | Look |
 |---|---|
-| Arjun | kurta over jeans, kalava thread |
-| Pandit-ji | shaved head with shikha, tripundra, janeu, mala, cream dhoti, saffron angavastram |
+| Arjun (Arjun Laxmichand Sharma) | kurta over jeans, kalava thread |
+| Pandit-ji (Laxmichand Sharma, Arjun's father) | shaved head with shikha, tripundra, janeu, mala, cream dhoti, saffron angavastram |
 | Sadhu Baba | jata, white beard, ochre robe, ash tilak, mala, staff |
 | Dadi | silver bun, bindi, saree with pallu, glasses, stick |
 | Mehta-bhai, Ramesh (chaiwala), Kamla-ben, Gopal-bhai | bazaar folk |
