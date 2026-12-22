@@ -36,6 +36,8 @@
     { "id": "bird_feed",          "label": "Fed the pigeons at the chabutro",                "punya": 2,  "paap": 0,  "sh": 2,   "once": true },
     { "id": "fish_feed",          "label": "Fed the fish at the ghat",                       "punya": 2,  "paap": 0,  "sh": 2,   "once": true },
     { "id": "dhyana",             "label": "Sat in dhyana under the peepal tree",          "punya": 1,  "paap": 0,  "sh": 1 },
+    { "id": "puja_shodash",       "label": "Did the shodashopachara puja of Ratneshwar Mahadev", "punya": 10, "paap": 0,  "sh": 8,   "cooldown": 900 },
+    { "id": "puja_panch",         "label": "Did the panchopachara puja of Ratneshwar Mahadev", "punya": 5,  "paap": 0,  "sh": 4,   "cooldown": 900 },
     { "id": "swachhta",           "label": "Cleaned the street: put litter in a dustbin",   "punya": 2,  "paap": 0,  "sh": 2,   "cooldown": 60 },
     { "id": "deep_daan",          "label": "Floated a diya on the river",                    "punya": 4,  "paap": 0,  "sh": 3,   "once": true },
     { "id": "hit_prop",           "label": "Smashed a stall or pot while driving",          "punya": 0,  "paap": 3,  "sh": -2,  "cooldown": 2 },

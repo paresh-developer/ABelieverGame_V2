@@ -31,7 +31,13 @@ export class AudioSynth {
   score: Score | null = null;
   /** True while the aarti or meditation music plays (the score keeps out of their way). */
   get sacredMusic() {
-    return !!this.aarti || !!this.dhyana;
+    return !!this.aarti || !!this.dhyana || this.pujaOn;
+  }
+  /** True while a puja is being done (its own sounds play; the score keeps out of the way). */
+  pujaOn = false;
+  /** For sounds made elsewhere (the puja): the context, the master bus and the noise buffer, once audio has started. */
+  raw(): { ctx: AudioContext; out: GainNode; noise: AudioBuffer } | null {
+    return this.ctx ? { ctx: this.ctx, out: this.master, noise: this.noiseBuf } : null;
   }
 
   start() {

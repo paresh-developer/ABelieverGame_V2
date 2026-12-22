@@ -13,6 +13,7 @@ import {
   Vector3,
 } from "@babylonjs/core";
 import { Dhyana } from "../activity/Dhyana";
+import { PujaScene } from "../puja/PujaScene";
 import { TempleLife } from "../activity/TempleLife";
 import { AudioSynth } from "../audio/AudioSynth";
 import { Voice, voiceProfile } from "../audio/Voice";
@@ -75,6 +76,7 @@ export class Game implements GameCtx {
   traffic!: Traffic;
   peds!: Pedestrians;
   dhyana!: Dhyana;
+  puja!: PujaScene;
   temple!: TempleLife;
   quality!: Quality;
   street!: StreetLife;
@@ -200,6 +202,7 @@ export class Game implements GameCtx {
     this.registerGhat();
     this.registerChabutro();
     this.registerDhyana();
+    this.registerPuja();
     this.registerSwachhta();
     this.registerTalk();
     this.registerBenches();
@@ -784,6 +787,42 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     });
   }
 
+  /** The puja of Ratneshwar Mahadev with Pandit-ji, asked for at the sanctum's door. */
+  private registerPuja() {
+    this.puja = new PujaScene({
+      hud: this.hud,
+      audio: this.audio,
+      voice: this.voice,
+      input: this.input,
+      player: this.player,
+      cam: this.cam,
+      priest: () => this.mission.priest,
+      low: () => this.quality.level === "low",
+      blocked: () =>
+        this.mission.step === STEP.AARTI
+          ? "The sandhya aarti is going on. Join it first."
+          : this.player.inVehicle || this.dhyana.active
+            ? "Not now."
+            : !this.flags.shoesOff
+              ? "Pandit-ji: \"Shoes off first, beta. Leave them at the stand.\""
+              : null,
+      cinematic: (on) => {
+        this.hud.letterbox(on);
+        this.quality.setCinematic(on, 1600);
+      },
+      deed: (id) => this.deed(id),
+      save: () => this.save(),
+    });
+    this.interactions.add({
+      id: "puja",
+      pos: () => this.puja.pos,
+      radius: 1.7,
+      maxDy: 1.0,
+      label: () => (this.mission.step === STEP.AARTI ? null : this.puja.label),
+      act: () => void this.puja.start(),
+    });
+  }
+
   /** The plaza chabutro: ₹5 buys a handful of jowar; scatter it and the pigeons come down to eat. */
   private registerChabutro() {
     const c = POI.chabutro;
@@ -1070,6 +1109,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     this.hud.setPrompt(this.hud.dialogueActive ? null : prompt);
     if (it && input.pressed("interact") && !this.hud.dialogueActive) it.act();
     this.dhyana.update(dt);
+    this.puja.update(dt);
 
     // world
     this.traffic.update(dt);
