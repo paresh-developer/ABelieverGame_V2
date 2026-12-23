@@ -254,6 +254,8 @@ const RATE_ANGLE = 12;
  * an animation handing back to standing), rather than moving as part of a motion: radians, or metres for the hips.
  */
 const JUMP_ANGLE = 0.12;
+/** How soft the walk's sole minimum is (m): the hips ease from one foot onto the other instead of switching. */
+const SOLE_SOFT = 0.012;
 const JUMP_HIPS = 0.02;
 /** After a jump, how long (s) the joint takes to come up to its full blend speed (see apply). */
 const EASE_IN = 0.25;
@@ -1259,6 +1261,7 @@ export class PersonModel {
     this.moving = moving;
     // r: 0 = walking, 1 = running. Between 2.2 and 3.8 m/s the walk turns into a run.
     const r = moving ? Math.max(0, Math.min(1, (speed - 2.2) / 1.6)) : 0;
+    this.runK = r;
     if (moving) this.phase += dt * (3.2 + Math.min(speed, 4.5) * 1.7 - r * 1.2);
     const swing = moving ? Math.min(0.75, 0.32 + speed * 0.1) * (1 - r) + 0.8 * r : 0;
     const ph = this.phase;
@@ -1266,11 +1269,17 @@ export class PersonModel {
     if (moving) {
       // thighs (+x = back). Run: more reach in front than behind (hip extension stays small).
       const runTh = (p: number) => -0.2 + 0.55 * Math.sin(p);
-      j.tLx = sw * (1 - r) + r * runTh(ph);
-      j.tRx = -sw * (1 - r) + r * runTh(ph + Math.PI);
-      // walk: a light bend as the leg swings through
-      const kickL = Math.max(0, Math.sin(ph + 1.4));
-      const kickR = Math.max(0, Math.sin(ph + 1.4 + Math.PI));
+      // walk: the thigh sweeps back at an even pace while its foot is down (a sine swing sped up in mid-stance past the
+      // body's own speed and the planted foot slid back ~0.6 m/s): the first two terms of a triangle wave
+      const even = (Math.sin(ph) - Math.sin(3 * ph) / 9) / (1 + 1 / 9);
+      j.tLx = swing * even * (1 - r) + r * runTh(ph);
+      j.tRx = -swing * even * (1 - r) + r * runTh(ph + Math.PI);
+      // walk: the knee bends as the leg swings through (from toe-off, most as it passes the standing leg),
+      // straightening for the heel strike; the stance leg stays nearly straight. (The bend used to peak in mid-stance,
+      // ph + 1.4: the straight swinging leg then hung lower than the bent stance leg, so the walk floated and the
+      // foot on the ground was the one swinging forward.)
+      const kickL = Math.max(0, Math.cos(ph - 3.1));
+      const kickR = Math.max(0, Math.cos(ph - 3.1 + Math.PI));
       // run: the stance leg (moving back under the body, phase -pi/2..pi/2) stays nearly straight,
       // giving a little as it takes the weight; after toe-off the heel folds up behind, most as the
       // thigh comes through, and the leg opens again to land (it used to fold the knee in stance and
@@ -1299,6 +1308,10 @@ export class PersonModel {
       const runR = w * 0.55 + 0.14;
       j.sLx = walkL * (1 - r) + runL * r;
       j.sRx = walkR * (1 - r) + runR * r;
+      // the swinging hand passes the thigh just clear of it (the standing arm's angle let the thumb and fingertips
+      // brush 2.5-3 cm into the thigh and dhoti as they went by, measured on the worn bodies' skin)
+      const out = (0.06 + 0.07 * Math.sin(Math.PI * r)) * Math.min(1, speed / 1.2); // (most mid walk-to-run: the hand is half closed)
+      j.sLz -= out; j.sRz += out;
       j.eL = (-0.2 - swing * 0.35 - Math.max(0, -sw) * 0.4) * (1 - r) + r * (-1.4 - Math.max(0, w) * 0.18);
       j.eR = (-0.2 - swing * 0.35 - Math.max(0, sw) * 0.4) * (1 - r) + r * (-1.4 - Math.max(0, -w) * 0.18);
       // hands: loose and soft on a walk (wrists trail the swing a little). On a run the hand changes
@@ -1388,12 +1401,21 @@ export class PersonModel {
       }
       case "clap": {
         // taali with the aarti: palms meet in front of the chest about twice a second
-        const meet = 1 - Math.abs(Math.sin(this.t * Math.PI * 2.1 + this.clapPhase));
-        j.sLx = -0.5; j.sLy = 0.18 + 0.36 * meet; j.eL = -1.7;
-        j.sRx = -0.5; j.sRy = -0.18 - 0.36 * meet; j.eR = -1.7;
+        // The palms meet as in this body's pranam (NAMASTE_FIX, measured on its skin), held for a beat, and part by
+        // about 20 cm: the old fixed angles left most Blender bodies' palms 3–4 cm short and crossed Arjun's thumbs.
+        // (together for the first 30% of each beat: the joints follow their targets smoothly, and a touch of an
+        // instant never arrived)
+        const ph = (this.t * 2.1 + this.clapPhase) % 1;
+        const join = ph < 0.3 ? 1 : 1 - Math.sin((Math.PI * (ph - 0.3)) / 0.7) ** 2;
+        // (join is already smooth; a smoothstep on it made the shoulders' target jump > JUMP_ANGLE a frame at the
+        // swing's fastest, restarting their ease-in every frame, and the claps fell short)
+        const apart = 1 - join;
+        // the hands keep their pranam shape and only the shoulders swing them apart and together (when the fingers
+        // and wrists opened and closed too, each at its own speed, the heels of the palms met first and sank in)
+        this.namasteFor(j, 1);
+        j.sLy -= 0.6 * apart; j.sRy += 0.6 * apart;
         j.hd = 0.08;
-        j.cL = j.cR = -0.04 + 0.12 * (1 - meet); j.tL = j.tR = 0.1; j.fsL = j.fsR = -0.4;
-        j.wdL = j.wdR = 0.25; j.wtL = j.wtR = 0;
+        j.sp += 0.08; // the chest as in the pranam, where the hands' fit was measured
         break;
       }
       case "bless":
@@ -1586,7 +1608,9 @@ export class PersonModel {
       j.kLz *= l; j.aLz *= l; j.kRz *= r; j.aRz *= r;
     }
     this.seatBlend = Math.max(0, this.seatBlend - dt);
-    this.apply(j, Math.min(1, dt * (this.pose === "fallen" ? 6 : this.seatBlend > 0 ? 4 : 11)));
+    // (a clap is quick: at the usual blend the palms, chasing a beat that turns every half second, stopped 3 cm short)
+    const quick = this.pose === "clap" && this.poseT > 0.6;
+    this.apply(j, Math.min(1, dt * (this.pose === "fallen" ? 6 : this.seatBlend > 0 ? 4 : quick ? 24 : 11)));
     this.animateCloth(moving ? speed : 0, swing, sw);
     this.animateMouth(dt);
   }
@@ -1883,6 +1907,28 @@ export class PersonModel {
   }
 
   /** Between the lips, in world space (the bidi's smoke comes out here). */
+  /** Rest a carried thing on the right palm as it is now (a palm turned up, as in "give"): parented to palmR so it
+   *  goes where the hand goes, its origin `lift` above the real palm (the stand-in palm node is a few cm off the
+   *  worn body's: the prasad hung 5 cm under Pandit-ji's palm). */
+  putOnPalm(prop: TransformNode, lift = 0.02) {
+    prop.parent = this.palmR;
+    const at = this.skin?.palmCentre(1, new Vector3());
+    const B = this.skin?.handBasis(1, new Quaternion());
+    if (!at || !B) return void prop.position.set(0, -0.02, 0.05);
+    // the palm's normal (the hand's z; of its two sides, the one facing up) and the thing's up along it
+    const n = Vector3.Forward().rotateByQuaternionToRef(B, new Vector3());
+    if (n.y < 0) n.scaleInPlace(-1);
+    at.addInPlace(n.scale(lift));
+    this.palmR.computeWorldMatrix(true);
+    const W = this.palmR.getWorldMatrix();
+    Vector3.TransformCoordinatesToRef(at, W.clone().invert(), prop.position);
+    const pq = new Quaternion();
+    W.decompose(undefined, pq);
+    const wq = new Quaternion();
+    Quaternion.FromUnitVectorsToRef(Vector3.Up(), n, wq);
+    prop.rotationQuaternion = Quaternion.Inverse(pq).multiply(wq);
+  }
+
   mouthPoint(out: Vector3): Vector3 {
     const h = this.head;
     h.computeWorldMatrix(true);
@@ -2133,19 +2179,36 @@ export class PersonModel {
     // the hips are lifted so the soles stay on it. The dandavat is left alone (knees and hands on the floor).
     // (a scripted fall only while it tips over: lying, the toes rest on the ground)
     if (j !== target && k < 1 && this.pose !== "dandavat" && !(this.pose === "fallen" && this.poseT > 1)) {
-      const low = this.soleLow();
+      const low = this.soleLow() - this.hipPin; // (the walk's own sole correction below is not a blend's sinking)
       // (every pose's own soles rest at or above -1.3 cm: measured on the steady poses, the squat the lowest)
       if (low < -0.02) {
         j.hy += -0.02 - low;
         this.place(j);
       }
     }
+    // walking, the soles on the ground: the hips ride on the stance leg so its sole is as low as a standing sole (the
+    // stride's bob alone floated the walk 3-6 cm, the hips rising as the legs passed higher than a straight leg
+    // reaches: neither foot touched the ground). Fades out into the run, whose flight is its own. Measured on the
+    // rig's soles, against the same body's standing soles; close to the camera only. The correction is placed, not
+    // kept in the joints (kept, the blend toward the stride's own height fought it every frame).
+    if (this.pose === "none" && this.nearCamera(196)) {
+      // (standing: the hard minimum; walking: a soft one, raised by its own bias for a flat foot's heel and toe, so the
+      // hips ease from one foot onto the other; smoothed over ~55 ms)
+      const low = (this.moving ? this.soleLow(SOLE_SOFT) + SOLE_SOFT * Math.LN2 : this.soleLow()) - this.hipPin;
+      if (!this.moving) this.standSole += (low - this.standSole) * Math.min(1, dt * 4);
+      const want = this.moving ? (this.standSole - low) * (1 - this.runK) : 0;
+      this.hipPin += (want - this.hipPin) * Math.min(1, dt * 18);
+      this.place(j);
+    } else if (this.hipPin !== 0) {
+      this.hipPin = Math.abs(this.hipPin) < 0.001 ? 0 : this.hipPin * (1 - Math.min(1, dt * 8));
+      this.place(j);
+    }
     this.afterPlace(j);
   }
 
   /** Each joint node set from the joint angles. */
   private place(j: J) {
-    this.hips.position.set(0, j.hy + this.footLift, j.hz);
+    this.hips.position.set(0, j.hy + this.footLift + this.hipPin, j.hz);
     this.hips.rotation.set(j.hx, j.py, j.pr);
     this.spine.rotation.set(j.sp, j.tw, j.sz);
     this.head.rotation.set(j.hd, j.hdy, 0);
@@ -2167,18 +2230,28 @@ export class PersonModel {
   private soleTmp = new Vector3();
   private rootInvTmp = new Matrix();
   /** The lowest point of either sole (heel or toe) above the ground, as the joint nodes are now. */
-  private soleLow(): number {
+  /** The rig's lowest sole point (heels and toes, root frame). `soft` > 0: a soft minimum over them (m), which
+   *  changes smoothly as the weight goes from heel to toe to the other foot. */
+  private soleLow(soft = 0): number {
     this.root.computeWorldMatrix(true).invertToRef(this.rootInvTmp);
     const s = this.s;
     let low = Infinity;
+    const ys: number[] = [];
     for (const [th, kn, an] of [[this.thL, this.knL, this.anL], [this.thR, this.knR, this.anR]]) {
       this.hips.computeWorldMatrix(true);
       th.computeWorldMatrix(true);
       kn.computeWorldMatrix(true);
       const w = an.computeWorldMatrix(true).multiply(this.rootInvTmp);
-      for (const z of [-0.05, 0.17]) low = Math.min(low, Vector3.TransformCoordinatesFromFloatsToRef(0, -0.07 * s, z * s, w, this.soleTmp).y);
+      for (const z of [-0.05, 0.17]) {
+        const y = Vector3.TransformCoordinatesFromFloatsToRef(0, -0.07 * s, z * s, w, this.soleTmp).y;
+        ys.push(y);
+        low = Math.min(low, y);
+      }
     }
-    return low;
+    if (!(soft > 0)) return low;
+    let sum = 0;
+    for (const y of ys) sum += Math.exp(-(y - low) / soft);
+    return low - soft * Math.log(sum);
   }
 
   /** The rest of a frame once the joints are placed: cloth, the arms against the body, the worn skin. */
@@ -2231,6 +2304,11 @@ export class PersonModel {
   private invTmp = new Matrix();
   /** metres the hips are raised so this body's own feet rest on the ground, not in it (keepFeetUp) */
   private footLift = 0;
+  /** 0 walking .. 1 running, this frame */
+  private runK = 0;
+  /** the rig's lowest sole while standing still (root frame, m), and the walk's hip correction toward it (placed) */
+  private standSole = -0.02;
+  private hipPin = 0;
   private footInv = new Matrix();
   /**
    * Each body's feet are its own (longer, flatter, a woman's or a child's): a pose tuned on Arjun can press another

@@ -380,10 +380,9 @@ export class TempleLife {
     await this.sleep(1.6);
     p.model.setPose("give");
     await this.sleep(0.8);
-    flower.parent = p.model.palmR;
-    flower.position.set(0, -0.02, 0.05);
+    p.model.putOnPalm(flower);
     flower.setEnabled(true);
-    p.model.setPose("none");
+    // carried back on the open palm (with the hand hanging, its fingers curled into the flower)
     const me = g.player.feet();
     await this.walk(p, [new Vector3(0.45, FLOOR, 15.4), new Vector3(0.5, h + 0.05, 14.3), new Vector3(0.7, h, 12.6)]);
     // to Arjun, wherever he waits (a step short of him)
@@ -397,10 +396,11 @@ export class TempleLife {
     g.player.yaw = Math.atan2(p.position.x - now.x, p.position.z - now.z);
     p.model.setPose("give");
     await this.sleep(0.9);
-    g.player.model.setPose("pranam");
-    flower.parent = g.player.model.palmR;
-    flower.position.set(0, -0.02, 0.05);
-    await this.sleep(1.6);
+    // received on the open right palm (in a pranam it sat between the pressed hands)
+    g.player.model.setPose("give");
+    await this.sleep(0.5);
+    g.player.model.putOnPalm(flower);
+    await this.sleep(1.1);
     flower.dispose(false, true);
     g.player.model.setPose("none");
     p.model.setPose("bless");

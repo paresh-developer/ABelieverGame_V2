@@ -826,6 +826,20 @@ export class SkinnedBody {
     return { pos, axis };
   }
 
+  /** The hand's own turn (side 0 left, 1 right), as a rotation: x across the knuckles from the little finger to the
+   *  index, y along the hand from the wrist to the middle knuckle, z = x × y. A thing held fast in the hand turns with
+   *  this. Null without finger bones. */
+  handBasis(side: number, out: Quaternion): Quaternion | null {
+    const H = this.hands[side];
+    if (!H) return null;
+    const at = (b: Bend) => (b.node.computeWorldMatrix(true), b.node.getAbsolutePosition());
+    const x = at(H.fingers[0][0]).subtract(at(H.fingers[3][0])).normalize();
+    const y = at(H.fingers[1][0]).subtract(at(H.wrist));
+    y.subtractInPlace(x.scale(Vector3.Dot(y, x))).normalize();
+    Quaternion.RotationQuaternionFromAxisToRef(x, y, Vector3.Cross(x, y), out);
+    return out;
+  }
+
   /** Where something thin is held between the index and middle fingers (a bidi), side 0 left, 1 right: between
    *  their middle segments, and the way across the fingers toward the thumb side. Null without finger bones. */
   between(side: number): { pos: Vector3; axis: Vector3 } | null {

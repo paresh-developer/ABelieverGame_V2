@@ -1,4 +1,4 @@
-import { Vector3 } from "@babylonjs/core";
+import { Quaternion, Vector3 } from "@babylonjs/core";
 import type { Joints, PersonModel } from "../npc/PersonModel";
 
 /** Hand shapes for the puja (finger curl, thumb, spread, wrist turn/flex/deviation, index). */
@@ -21,6 +21,11 @@ const SHAPES: Record<HandShape, { c: number; t: number; fs: number; wt: number; 
   // a plate on the flat palm
   flat: { c: 0.02, t: 0.15, fs: -0.8, wt: 1.5, wf: -0.25, wd: 0, i: 0 },
 };
+
+/** How fast the wrist learns to steady a held vessel (per second), and which way each wrist bend turns it. */
+const STEADY_GAIN = 6;
+const STEADY_SIGN = { f: 1, d: 1, t: 1 };
+const STEADY_SIGN_L = { f: -1, d: 1, t: -1 };
 
 type ArmSol = { x: number; y: number; z: number; e: number };
 
@@ -46,10 +51,44 @@ export class PujaRig {
   /** Start a new frame of joint wishes. */
   begin() {
     this.tune = {};
+    this.steadied = [false, false];
+  }
+
+  // the wrist's learned correction that keeps a held thing pointing where it should (steady), per hand
+  private wc = [{ f: 0, d: 0, t: 0 }, { f: 0, d: 0, t: 0 }];
+  private steadied = [false, false];
+  private hb = new Quaternion();
+
+  /**
+   * Turn the wrist so that a thing held fast in the hand (a lota) points its up `cur` toward `want` (world): the
+   * hand carries the vessel, so to keep it upright as the arm reaches, or to tip it to pour, the wrist bends (flexion
+   * and deviation, learned a little each frame from how far off it is: right for every body's own hands). Call after
+   * shape(); `dt` the frame time.
+   */
+  steady(side: 0 | 1, cur: Vector3, want: Vector3, dt: number) {
+    const B = this.model.skin?.handBasis(side, this.hb);
+    if (!B) return;
+    const X = Vector3.Right().rotateByQuaternionToRef(B, new Vector3());
+    const Y = Vector3.Up().rotateByQuaternionToRef(B, new Vector3());
+    const Z = Vector3.Forward().rotateByQuaternionToRef(B, new Vector3());
+    const e = Vector3.Cross(cur, want); // the turn still wanted, as an axis scaled by its sine
+    const c = this.wc[side];
+    // (the left wrist's bends mirror the right's)
+    const k = Math.min(1, dt * STEADY_GAIN), S = side ? STEADY_SIGN : STEADY_SIGN_L;
+    c.f = Math.max(-1.3, Math.min(1.3, c.f + Vector3.Dot(e, X) * k * S.f));
+    c.d = Math.max(-1.1, Math.min(1.1, c.d + Vector3.Dot(e, Z) * k * S.d));
+    // (the forearm's twist turns it about the hand's own line, where the wrist cannot)
+    c.t = Math.max(-1.2, Math.min(1.2, c.t + Vector3.Dot(e, Y) * k * S.t));
+    this.steadied[side] = true;
+    const t = this.tune;
+    if (side) (t.wfR = (t.wfR ?? 0) + c.f), (t.wdR = (t.wdR ?? 0) + c.d), (t.wtR = (t.wtR ?? 0) + c.t);
+    else (t.wfL = (t.wfL ?? 0) + c.f), (t.wdL = (t.wdL ?? 0) + c.d), (t.wtL = (t.wtL ?? 0) + c.t);
   }
 
   /** Apply this frame's wishes (empty = the plain sitting pose). */
   commit() {
+    // a wrist no longer steadying anything lets its correction go
+    for (const side of [0, 1]) if (!this.steadied[side]) (this.wc[side].f *= 0.9), (this.wc[side].d *= 0.9), (this.wc[side].t *= 0.9);
     if (this.muted) return;
     this.model.tune = Object.keys(this.tune).length ? this.tune : null;
   }
