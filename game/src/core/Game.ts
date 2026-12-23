@@ -14,6 +14,7 @@ import {
 } from "@babylonjs/core";
 import { Dhyana } from "../activity/Dhyana";
 import { PujaScene } from "../puja/PujaScene";
+import { Story } from "../story/Story";
 import { TempleLife } from "../activity/TempleLife";
 import { AudioSynth } from "../audio/AudioSynth";
 import { Voice, voiceProfile } from "../audio/Voice";
@@ -77,6 +78,7 @@ export class Game implements GameCtx {
   peds!: Pedestrians;
   dhyana!: Dhyana;
   puja!: PujaScene;
+  story!: Story;
   temple!: TempleLife;
   quality!: Quality;
   street!: StreetLife;
@@ -206,6 +208,7 @@ export class Game implements GameCtx {
     this.registerSwachhta();
     this.registerTalk();
     this.registerBenches();
+    this.story = new Story(this, lowGfx);
     this.bodiesAround = () => [
       ...this.peds.npcs().map((n) => n.position),
       ...this.mission.npcs().map((n) => n.position),
@@ -369,6 +372,8 @@ export class Game implements GameCtx {
     // a finished mission stays finished (free roam); one under way picks up before the aarti
     const step = d.missionStep >= STEP.DONE ? STEP.DONE : Math.min(d.missionStep, STEP.RETURN);
     this.mission.begin(step);
+    this.story.load(d.story as Parameters<Story["load"]>[0]);
+    this.atmoTimer = 0;
     this.atmosphere.set(Math.min(1, this.time / AARTI_AT), this.nightMix);
     this.wasBlessed = this.karma.blessed;
     this.wasLow = this.karma.low;
@@ -440,8 +445,9 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
       health: this.health,
       missionStep: this.mission.step,
       flags: this.flags,
-      player: { x: p.x, y: Math.max(p.y, 0.05), z: p.z, yaw: this.player.yaw },
+      player: { x: p.x, y: this.story?.home.inside ? p.y + 0.05 : Math.max(p.y, 0.05), z: p.z, yaw: this.player.yaw },
       clock: this.time,
+      story: this.story?.save(),
     });
   }
 
@@ -497,6 +503,21 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
   /** The auto's FM radio: loud close by, gone at 35 m; panned to where it is from the camera. */
   /** Sky, night blend and lamps (also runs in the menus, so the Night toggle shows at once). */
   private skyTick(dt: number) {
+    // after the first evening the day clock runs the sky (the sun's real path, the weather)
+    if (this.story?.running) {
+      this.atmoTimer -= dt;
+      if (this.atmoTimer <= 0) {
+        this.atmoTimer = 0.5;
+        const k = this.story.skyState();
+        this.nightMix = k.night;
+        this.atmosphere.set(k.p, k.night, k.sun, k.overcast);
+        const dark = Atmosphere.dark;
+        for (const l of this.district.lamps) l.intensity = 0.6 + dark * 1.4;
+        this.district.streetLights.setLevel(dark * dark * (3 - 2 * dark));
+      }
+      this.district.streetLights.update(this.focus());
+      return;
+    }
     const target = nightEnabled() ? 1 : 0;
     const p = Math.min(1, this.time / AARTI_AT);
     this.atmoTimer -= dt;
@@ -556,14 +577,19 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
       }
       // street talk is labelled by role ("Ben", "Kaka", "Ba"): the speaker is whoever Arjun is talking to
       // (matching the label against names would find "Business3" for "Ba")
-      const m = this.peds.talking?.npc.model ?? models().find((x) => x.spec.name === speaker || x.spec.name.startsWith(speaker));
+      // Arjun's family: "Pappa" is Pandit-ji (on the phone only his voice), "Mummy" is Sundariben
+      const ALIAS: Record<string, string> = { Pappa: "Pandit-ji", "Pappa (phone)": "Pandit-ji" };
+      const who = ALIAS[speaker] ?? speaker;
+      const phone = speaker === "Pappa (phone)";
+      const story = this.story ? [this.story.mummy.model, this.story.weaver.model, this.story.neighbour.model] : [];
+      const m = phone ? undefined : this.peds.talking?.npc.model ?? [...models(), ...story].find((x) => x.spec.name === who || x.spec.name.startsWith(who));
       if (m) m.talking = true;
       // whoever speaks turns to face Arjun first
       const npc = this.mission.npcs().find((n) => n.model === m);
       if (npc && npc.model.pose === "none" && dist2D(npc.position, this.focus()) < 6) void npc.turnTo(this.focus());
-      this.voice.speak(text, voiceProfile(speaker, m?.spec.female), () => {
+      this.voice.speak(text, voiceProfile(who, m?.spec.female ?? speaker === "Mummy"), () => {
         if (m) m.talking = false;
-      });
+      }, true, phone ? 0.8 : 1);
     };
     Npc.onSay = (npc, text) => {
       if (this.hud.dialogueActive || this.state !== "play") return;
@@ -803,6 +829,8 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
           ? "The sandhya aarti is going on. Join it first."
           : this.player.inVehicle || this.dhyana.active
             ? "Not now."
+            : this.story.priestAway
+              ? "Pandit-ji is not at his place today."
             : !this.flags.shoesOff
               ? "Pandit-ji: \"Shoes off first, beta. Leave them at the stand.\""
               : null,
@@ -818,7 +846,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
       pos: () => this.puja.pos,
       radius: 1.7,
       maxDy: 1.0,
-      label: () => (this.mission.step === STEP.AARTI ? null : this.puja.label),
+      label: () => (this.mission.step === STEP.AARTI || this.story?.priestAway ? null : this.puja.label),
       act: () => void this.puja.start(),
     });
   }
@@ -1056,7 +1084,8 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
       this.hud.dialogueInput(input.pressed("advance"), c);
     } else {
       if (input.pressed("pause")) {
-        this.pause();
+        if (this.story.diaryOpen) this.story.closeDiary();
+        else this.pause();
         input.endFrame();
         return;
       }
@@ -1074,7 +1103,9 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
         if (input.pressed("meditate")) this.player.model.doAntic("meditate");
         else if (input.pressed("squat")) this.player.model.doAntic("squat");
       }
-      if (input.pressed("night")) {
+      if (input.pressed("night") && this.story.running) {
+        this.hud.toast("The days go round by themselves now: sleep at home to pass the night", true);
+      } else if (input.pressed("night")) {
         setNightEnabled(!nightEnabled());
         this.hud.syncNight();
         this.hud.toast(nightEnabled() ? "☾ Night" : "☀ Day", true);
@@ -1110,6 +1141,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     if (it && input.pressed("interact") && !this.hud.dialogueActive) it.act();
     this.dhyana.update(dt);
     this.puja.update(dt);
+    this.story.update(dt);
 
     // world
     this.traffic.update(dt);
@@ -1126,6 +1158,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
 
     // camera follows car heading when driving
     this.cam.update(dt, this.player.inVehicle ? this.car.position.subtract(new Vector3(0, 0.7, 0)) : this.player.position, this.player.inVehicle ? this.car.yaw : null);
+    this.story.afterCamera();
     this.minimapFollow();
     this.spiritualVisuals(dt);
 

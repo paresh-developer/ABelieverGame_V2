@@ -134,14 +134,19 @@ export class Atmosphere {
     for (const m of meshes) this.shadows.addShadowCaster(m, false);
   }
 
-  set(progress: number, night = this.night) {
+  /**
+   * progress/night: the golden-hour dials (see the class note). `sun`: where the sun really is
+   * (degrees; the day clock), else it sinks with progress as in the first evening. `overcast`
+   * 0..1 greys the sky and dims the sun (a shower).
+   */
+  set(progress: number, night = this.night, sun?: { elev: number; az: number }, overcast = 0) {
     this.progress = progress;
     this.night = night;
     const p = progress;
     const n = night;
     // sun sinks from ~22° to -4° elevation in the west-south-west; the moon stands high in the east
-    const elev = lerp(22, -4, p) * (Math.PI / 180);
-    const az = lerp(235, 255, p) * (Math.PI / 180);
+    const elev = (sun ? Math.max(-6, sun.elev) : lerp(22, -4, p)) * (Math.PI / 180);
+    const az = (sun ? sun.az : lerp(235, 255, p)) * (Math.PI / 180);
     const sunDir = new Vector3(Math.sin(az) * Math.cos(elev), Math.sin(elev), Math.cos(az) * Math.cos(elev));
     const me = 38 * (Math.PI / 180), ma = 115 * (Math.PI / 180);
     const moonDir = new Vector3(Math.sin(ma) * Math.cos(me), Math.sin(me), Math.cos(ma) * Math.cos(me));
@@ -159,10 +164,19 @@ export class Atmosphere {
     // night stays readable: a game night, not a black screen
     this.hemi.intensity = lerp(lerp(0.65, 0.42, p), 0.62, n);
 
-    const top = Color3.Lerp(Color3.Lerp(new Color3(0.36, 0.55, 0.82), new Color3(0.12, 0.12, 0.32), p), new Color3(0.05, 0.08, 0.2), n);
-    const mid = Color3.Lerp(Color3.Lerp(new Color3(0.86, 0.75, 0.62), new Color3(0.72, 0.36, 0.38), p), new Color3(0.11, 0.15, 0.3), n);
+    const oc = Math.max(0, Math.min(1, overcast));
+    // under cloud the sun's light goes soft and flat: weaker, and its shadows fade
+    this.sun.intensity *= 1 - 0.82 * oc;
+    this.hemi.intensity *= 1 - 0.12 * oc;
+    this.shadows.darkness = 0.3 + 0.55 * oc;
+    const grey = (c: Color3, k = 1) => Color3.Lerp(c, new Color3(0.55, 0.58, 0.62).scale(lerp(1, 0.35, Math.max(p * 0.6, n))), oc * k);
+    const top0 = Color3.Lerp(Color3.Lerp(new Color3(0.36, 0.55, 0.82), new Color3(0.12, 0.12, 0.32), p), new Color3(0.05, 0.08, 0.2), n);
+    const top = grey(top0);
+    const mid0 = Color3.Lerp(Color3.Lerp(new Color3(0.86, 0.75, 0.62), new Color3(0.72, 0.36, 0.38), p), new Color3(0.11, 0.15, 0.3), n);
     // the town's lights leave a faint warm glow on the horizon at night
-    const horizon = Color3.Lerp(Color3.Lerp(new Color3(1, 0.78, 0.5), new Color3(1, 0.5, 0.25), p), new Color3(0.3, 0.26, 0.32), n);
+    const mid = grey(mid0);
+    const horizon0 = Color3.Lerp(Color3.Lerp(new Color3(1, 0.78, 0.5), new Color3(1, 0.5, 0.25), p), new Color3(0.3, 0.26, 0.32), n);
+    const horizon = grey(horizon0, 0.9);
     this.skyTop = top;
     this.skyHorizon = horizon;
     const ctx = this.skyTex.getContext() as unknown as CanvasRenderingContext2D;
@@ -179,9 +193,10 @@ export class Atmosphere {
     this.stars.setEnabled(n > 0.02);
     this.starMat.alpha = n;
 
-    const fog = Color3.Lerp(Color3.Lerp(new Color3(0.93, 0.78, 0.6), new Color3(0.5, 0.33, 0.35), p), new Color3(0.12, 0.14, 0.24), n);
+    const fog0 = Color3.Lerp(Color3.Lerp(new Color3(0.93, 0.78, 0.6), new Color3(0.5, 0.33, 0.35), p), new Color3(0.12, 0.14, 0.24), n);
+    const fog = grey(fog0);
     this.scene.fogColor = fog;
-    this.baseFog = lerp(lerp(0.0045, 0.006, p), 0.0075, n);
+    this.baseFog = lerp(lerp(0.0045, 0.006, p), 0.0075, n) * (1 + oc * 1.4);
     this.scene.fogDensity = this.baseFog * this.fogLift;
     // the sun touches the horizon at progress ~0.85 (22° → -4°): the birds go home as it sets
     const dusk = Math.max(0, Math.min(1, (p - 0.8) / 0.12));

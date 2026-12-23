@@ -9,6 +9,8 @@ export interface SaveData {
   flags: Record<string, boolean | number>;
   player: { x: number; y: number; z: number; yaw: number };
   clock: number;
+  /** The story after Mission 1: the day clock, the chapters and the Seva Diary. */
+  story?: unknown;
   savedAt: string;
 }
 

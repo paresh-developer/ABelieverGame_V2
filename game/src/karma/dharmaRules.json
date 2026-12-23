@@ -48,6 +48,20 @@
     { "id": "havan_ahuti",        "label": "Offered an ahuti of ghee and samagri in the havan", "punya": 4, "paap": 0, "sh": 3, "once": true },
     { "id": "katha_shravan",      "label": "Listened to the Shiv Mahapuran katha to the end", "punya": 5,  "paap": 0,  "sh": 4,   "once": true },
     { "id": "ask_guidance",       "label": "Took a worry to Pandit-ji with humility",       "punya": 2,  "paap": 0,  "sh": 2,   "once": true },
-    { "id": "prasad_receive",     "label": "Received Mahadev's prasad with both palms",     "punya": 3,  "paap": 0,  "sh": 2,   "once": true }
+    { "id": "prasad_receive",     "label": "Received Mahadev's prasad with both palms",     "punya": 3,  "paap": 0,  "sh": 2,   "once": true },
+    { "id": "ghar_mandir",        "label": "Prayed at the home mandir",                      "punya": 2,  "paap": 0,  "sh": 2,   "cooldown": 900 },
+    { "id": "phone_temple",       "label": "Scrolled the phone in the mandir",               "punya": 0,  "paap": 3,  "sh": -3,  "cooldown": 120 },
+    { "id": "phone_ignore",       "label": "Let the phone wait: stayed with the moment",     "punya": 1,  "paap": 0,  "sh": 1,   "cooldown": 300 },
+    { "id": "phone_morning",      "label": "Lay in bed with the phone while Mahadev waited", "punya": 0,  "paap": 2,  "sh": -2,  "once": true },
+    { "id": "mangla_aarti",       "label": "Did the dawn mangla aarti alone, in Pappa's place", "punya": 12, "paap": 0, "sh": 8,  "once": true },
+    { "id": "abhishek_seva",      "label": "Did Mahadev's abhishek with Pappa on the phone", "punya": 10, "paap": 0,  "sh": 6,   "once": true },
+    { "id": "vip_refuse_kind",    "label": "Kept darshan equal for all, kindly",             "punya": 15, "paap": 0,  "sh": 10,  "once": true },
+    { "id": "vip_refuse_harsh",   "label": "Refused the VIP request, but shamed him in front of all", "punya": 5, "paap": 0, "sh": 3, "once": true },
+    { "id": "vip_bribe",          "label": "Took money to put a rich man ahead of the queue", "punya": 0, "paap": 15, "sh": -10, "once": true },
+    { "id": "sukhdi_seva",        "label": "Cooked sukhdi for Mahadev's bhog with Mummy",   "punya": 5,  "paap": 0,  "sh": 4,   "once": true },
+    { "id": "prasad_share",       "label": "Took Mahadev's prasad to Dadi, the weaver and the sabzi-wala", "punya": 8, "paap": 0, "sh": 6, "once": true },
+    { "id": "stood_up",           "label": "Gently stood up for a neighbour treated as lower", "punya": 10, "paap": 0, "sh": 8,   "once": true },
+    { "id": "went_along",         "label": "Went along when a neighbour was treated as lower", "punya": 0,  "paap": 6,  "sh": -5,  "once": true },
+    { "id": "lead_aarti",         "label": "Led the sandhya aarti with Pappa watching",      "punya": 15, "paap": 0,  "sh": 10,  "once": true }
   ]
 }

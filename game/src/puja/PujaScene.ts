@@ -12,7 +12,7 @@ import { buildShivaMurti } from "../world/ShivaMurti";
 import { LAYER_PUJA, LOK_BIT, LokDarshan } from "./LokDarshan";
 import { devNumber, panchang, sankalpa } from "./Panchang";
 import { PujaAudio } from "./PujaAudio";
-import { AARTI_CIRCLES, PANCHAMRIT, type PujaLength, type PujaMode, type PujaStep, stepsFor } from "./PujaData";
+import { AARTI_CIRCLES, PANCHAMRIT, type PujaLength, type PujaMode, type PujaStep, STEPS, stepsFor } from "./PujaData";
 import { PujaFx } from "./PujaFx";
 import { PujaKit, hump, smooth, span } from "./PujaKit";
 import { type HandProp, PujaProps } from "./PujaProps";
@@ -37,6 +37,28 @@ export interface PujaDeps {
 }
 
 type Phase = "show" | "wait" | "do" | "rest";
+
+/**
+ * A puja the story asks for (Chapter 2): its own steps, and maybe without Pandit-ji beside Arjun
+ * (Pappa ill at home, guiding on the phone, or Arjun alone at dawn remembering his words).
+ */
+export interface CustomPuja {
+  /** Step ids from PujaData, in order. */
+  ids: string[];
+  mode: "guided" | "flow";
+  /** Arjun alone on the asana: Pandit-ji's place is empty and the shankh is Arjun's. */
+  solo: boolean;
+  /** Who speaks the mantras and the whys (a voice label: "Pappa (on the phone)"). */
+  speaker: string;
+  /** Shown above the step name. */
+  title: string;
+  /** How far the sanctum may open into Kailash (0 keeps it the sanctum). */
+  lokMax: number;
+  /** Lines said once it is complete, before standing up. */
+  farewell: { speaker: string; text: string }[];
+  /** Replace a step's words (the why, said as Pappa would on the phone). */
+  why?: Record<string, string>;
+}
 type Shot = "over" | "linga" | "faces" | "wide" | "lok" | "flame";
 
 const FONT = '"Nirmala UI", "Segoe UI", sans-serif';
@@ -96,6 +118,9 @@ export class PujaScene {
   private dress = { cloth: false, janeu: false };
   private speaking = false;
   private finishing = 0;
+  private custom: CustomPuja | null = null;
+  private customDone: ((complete: boolean) => void) | null = null;
+  private completed = false;
 
   constructor(private d: PujaDeps) {}
 
@@ -138,7 +163,24 @@ export class PujaScene {
     if (how < 0) return;
     this.length = which === 0 ? "shodash" : "panch";
     this.mode = (["guided", "flow", "watch"] as const)[Math.min(2, how)];
+    this.custom = null;
     this.begin();
+  }
+
+  /** A story puja; resolves true once it is complete, false if Arjun got up before the end. */
+  runCustom(c: CustomPuja): Promise<boolean> {
+    if (this.active) return Promise.resolve(false);
+    this.custom = c;
+    this.mode = c.mode;
+    this.length = "panch";
+    return new Promise((done) => {
+      this.customDone = done;
+      this.begin();
+    });
+  }
+
+  private get solo() {
+    return !!this.custom?.solo;
   }
 
   private begin() {
@@ -156,19 +198,31 @@ export class PujaScene {
     b.fx.reset();
     // today's sankalpa, with Arjun's name and gotra
     const sk = sankalpa(panchang(new Date()), { name: "Arjun", nameDev: "अर्जुन", gotra: "Bharadvaja", gotraDev: "भारद्वाज", full: this.length === "shodash" });
-    this.steps = stepsFor(this.length).map((s) => (s.id === "sankalpa" ? { ...s, mantra: sk.mantra, lat: sk.lat, meaning: sk.meaning } : s));
+    const c = this.custom;
+    const list = c ? c.ids.map((id) => STEPS.find((s) => s.id === id)!).filter(Boolean) : stepsFor(this.length);
+    this.steps = list.map((s) => {
+      const out = s.id === "sankalpa" ? { ...s, mantra: sk.mantra, lat: sk.lat, meaning: sk.meaning } : { ...s };
+      if (c?.why?.[s.id]) out.why = c.why[s.id];
+      return out;
+    });
+    this.completed = false;
     // Arjun sits on the asana
     d.player.enabled = false;
     d.player.teleport(SEAT.add(new Vector3(0, 0.03, 0)), SEAT_YAW);
     d.player.model.setPose("sit");
     this.arjun = new PujaRig(d.player.model);
-    // Pandit-ji sits beside the linga
+    // Pandit-ji sits beside the linga (in a solo puja he is not here: his place stays empty)
     const pr = d.priest();
-    this.priestHome = { pos: pr.position.clone(), yaw: pr.yaw };
-    pr.frozen = true;
-    pr.place(PANDIT.add(new Vector3(0, 0.03, 0)), PANDIT_YAW);
-    pr.model.setPose("sit");
+    if (this.solo) {
+      this.priestHome = null;
+    } else {
+      this.priestHome = { pos: pr.position.clone(), yaw: pr.yaw };
+      pr.frozen = true;
+      pr.place(PANDIT.add(new Vector3(0, 0.03, 0)), PANDIT_YAW);
+      pr.model.setPose("sit");
+    }
     this.pandit = new PujaRig(pr.model);
+    this.pandit.muted = this.solo;
     // not the murti: its materials are the town's (frozen, shared), which must not change their lights
     b.fx.lightOnly([...b.kit.meshes, ...this.personMeshes()] as Mesh[]);
     d.audio.pujaOn = true;
@@ -200,24 +254,31 @@ export class PujaScene {
       this.lok.update(0, d.cam.camera.position);
     }
     this.arjun.release();
-    this.pandit.release();
+    if (!this.pandit.muted) this.pandit.release();
     d.player.model.breath = -1;
     d.player.model.setPose("none");
     d.player.teleport(DOOR, 0);
     d.player.enabled = true;
     const pr = d.priest();
-    pr.model.setPose("none");
     pr.model.talking = false;
-    pr.frozen = false;
-    if (this.priestHome) pr.place(this.priestHome.pos, this.priestHome.yaw);
+    if (this.priestHome) {
+      pr.model.setPose("none");
+      pr.frozen = false;
+      pr.place(this.priestHome.pos, this.priestHome.yaw);
+    }
     d.voice.stop();
     d.audio.pujaOn = false;
     d.cam.override = null;
     d.cinematic(false);
     this.ui!.root.isVisible = false;
+    const done = this.customDone;
+    this.customDone = null;
+    this.custom = null;
+    done?.(this.completed);
   }
 
   private personMeshes(): AbstractMesh[] {
+    if (this.solo) return this.d.player.model.root.getChildMeshes(false);
     return [...this.d.player.model.root.getChildMeshes(false), ...this.d.priest().model.root.getChildMeshes(false)];
   }
 
@@ -295,17 +356,17 @@ export class PujaScene {
     const pr = d.priest();
     const text = lang() === "en" ? s.lat : s.mantra;
     this.speaking = true;
-    pr.model.talking = true;
-    d.voice.speak(text, voiceProfile("Pandit-ji", false), () => {
+    if (!this.solo) pr.model.talking = true;
+    d.voice.speak(text, voiceProfile(this.custom?.speaker ?? "Pandit-ji", false), () => {
       this.speaking = false;
       pr.model.talking = false;
-    }, true, 0.95);
+    }, true, this.solo ? 0.8 : 0.95);
   }
 
   private say(text: string) {
     const pr = this.d.priest();
-    pr.model.talking = true;
-    this.d.voice.speak(text, voiceProfile("Pandit-ji", false), () => (pr.model.talking = false), true, 0.95);
+    if (!this.solo) pr.model.talking = true;
+    this.d.voice.speak(text, voiceProfile(this.custom?.speaker ?? "Pandit-ji", false), () => (pr.model.talking = false), true, this.solo ? 0.8 : 0.95);
   }
 
   private get guided() {
@@ -342,7 +403,7 @@ export class PujaScene {
     } else this.standHold = 0;
 
     // the realm opens and closes with the puja's depth
-    const want = this.step ? this.step.lok : 0;
+    const want = this.step ? Math.min(this.step.lok, this.custom ? this.custom.lokMax : 1) : 0;
     this.lokK += (want - this.lokK) * Math.min(1, dt * 0.35);
     if (this.lokK > 0.01 && !this.lok) this.lok = new LokDarshan(b.kit.scene, d.low());
     if (this.lok) {
@@ -442,7 +503,7 @@ export class PujaScene {
     const working = u > 0 && u < 1;
 
     // the other person: Pandit-ji chants with an open right hand; Arjun (in watch) sits with folded hands
-    if (O === this.pandit) this.chanting(O);
+    if (O === this.pandit && !this.solo) this.chanting(O);
     else {
       O.namaste(1);
       O.look(lmid);
@@ -499,8 +560,8 @@ export class PujaScene {
         break;
       }
       case "shankh": {
-        // Pandit-ji blows the shankh; Arjun rings the ghanti in his left hand
-        const pr = this.pandit;
+        // Pandit-ji blows the shankh; Arjun rings the ghanti in his left hand (alone, Arjun blows it)
+        const pr = this.solo ? this.arjun : this.pandit;
         if (!P.isHeld("shankh")) P.take("shankh", pr.model, 1);
         const lift = hump(u, 0.05, 0.75, 0.12);
         const mouth = pr.point("mouth").add(new Vector3(Math.sin(pr.model.root.rotation.y), 0, Math.cos(pr.model.root.rotation.y)).scale(0.07));
@@ -1004,6 +1065,7 @@ export class PujaScene {
   // ------------------------------------------------------------------ the end
   private finish() {
     this.finishing = 4.5;
+    this.completed = true;
     this.idx = this.steps.length - 1;
     const ui = this.ui!;
     ui.head.text = tr("The puja is complete");
@@ -1018,6 +1080,12 @@ export class PujaScene {
 
   private async farewell() {
     const d = this.d;
+    if (this.custom) {
+      if (this.custom.farewell.length) await d.hud.dialogue(this.custom.farewell);
+      this.end();
+      d.save();
+      return;
+    }
     // a blessing once a day (doing it again is still a puja, without the reward)
     const key = "ratnapur.pujaDay";
     const now = new Date();
@@ -1048,7 +1116,7 @@ export class PujaScene {
   // ------------------------------------------------------------------ the mantra panel
   private showPanel(s: PujaStep) {
     const ui = this.ui!;
-    const n = s.n ? `${devNumber(s.n)} / ${devNumber(16)}  ·  ` : "";
+    const n = this.custom ? `${tr(this.custom.title)}  ·  ` : s.n ? `${devNumber(s.n)} / ${devNumber(16)}  ·  ` : "";
     ui.head.text = `${n}${s.dev}  ·  ${tr(s.name)}`;
     ui.mantra.text = s.mantra;
     ui.mantra.fontSize = s.mantra.length > 150 ? 16 : s.mantra.length > 70 ? 18 : 21;

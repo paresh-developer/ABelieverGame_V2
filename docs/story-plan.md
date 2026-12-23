@@ -2,7 +2,7 @@
 
 The long plan for the game after the Ratnapur prototype: the story, built from long missions made of small milestones, and the puja system. Arjun's family and the town's people are in `prototype-design.md` (Story and people).
 
-Everything here is a plan; nothing in this file is built yet unless the roadmap in `README.md` says so.
+Everything here is a plan unless the roadmap in `README.md` says it is built (S1–S5, P1–P3, P7 and Chapter 2 are, as of 2026-12-23).
 
 ---
 

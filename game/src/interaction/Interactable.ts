@@ -11,6 +11,8 @@ export interface Interactable {
   act: () => void;
   /** Vertical tolerance (e.g. bell on the platform). */
   maxDy?: number;
+  /** Wins over nearer prompts while in range (the story's current step). */
+  priority?: boolean;
 }
 
 export class Interactions {
@@ -41,6 +43,10 @@ export class Interactions {
       if (d > it.radius) continue;
       if (Math.abs(p.y - feet.y) > (it.maxDy ?? 2.5)) continue;
       if (!it.label()) continue;
+      if (it.priority) {
+        best = it;
+        break;
+      }
       if (d < bestD) {
         bestD = d;
         best = it;

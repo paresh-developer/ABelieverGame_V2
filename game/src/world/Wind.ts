@@ -24,6 +24,8 @@ export class Wind {
   static readonly dirZ = 0.28;
   static t = 0;
   static gust = 0.4;
+  /** Added to the breeze by the weather (a shower's squall). */
+  static extra = 0;
   private static burst = 0;
   private static burstT = 6;
   private static burstLen = 4;
@@ -48,6 +50,7 @@ export class Wind {
       // a gust is never smooth: it flutters
       g += Wind.burstAmp * env * (0.85 + 0.15 * Math.sin(t * 7.3));
     }
+    g += Wind.extra;
     Wind.gust = Number.isFinite(g) ? Math.max(0.05, Math.min(1, g)) : 0.4;
   }
 }

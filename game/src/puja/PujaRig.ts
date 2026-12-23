@@ -38,6 +38,9 @@ export class PujaRig {
   ];
   private tune: Partial<Joints> = {};
 
+  /** Wishes are worked out but never applied (a solo puja: Pandit-ji is not on the asana). */
+  muted = false;
+
   constructor(readonly model: PersonModel) {}
 
   /** Start a new frame of joint wishes. */
@@ -47,6 +50,7 @@ export class PujaRig {
 
   /** Apply this frame's wishes (empty = the plain sitting pose). */
   commit() {
+    if (this.muted) return;
     this.model.tune = Object.keys(this.tune).length ? this.tune : null;
   }
 
@@ -111,6 +115,7 @@ export class PujaRig {
   }
 
   face(f: Partial<{ lidL: number; lidR: number; smile: number; brow: number; browIn: number }> | null) {
+    if (this.muted) return;
     this.model.faceTune = f;
   }
 
