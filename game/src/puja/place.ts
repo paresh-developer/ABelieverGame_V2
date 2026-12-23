@@ -25,8 +25,9 @@ export const LINGA = {
   yoniR: 0.475,
   /** The base drum under the yoni. */
   baseR: 0.4,
-  /** The jaladhari spout's tip: abhishek water runs out here (to Arjun's left, −x). */
-  spout: new Vector3(-0.64, FLOOR + 0.37, MURTI_Z - 1.55),
+  /** The jaladhari spout's tip: abhishek water runs out here, on Mahadev's left (the somasutra side), which is
+   *  Arjun's right as he faces him (+x). */
+  spout: new Vector3(0.64, FLOOR + 0.37, MURTI_Z - 1.55),
 };
 
 /** Mahadev's seated murti (for the radiant form behind him). */

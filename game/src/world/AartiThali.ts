@@ -26,6 +26,48 @@ export interface Rim {
   dir: Vector3;
 }
 
+/** A hand's joints (SkinnedBody.handPoints): the plate is seated on them. */
+export interface HandPts {
+  wrist: Vector3;
+  thumb: Vector3[];
+  fingers: Vector3[][];
+}
+/** A finger's half thickness at the joints (the bones run down the middle of the finger). */
+const FINGER_R = 0.009;
+const PLATE_H = 0.012;
+
+/**
+ * Where the plate sits when held the way a pujari holds the aarti thali: on the upturned fingers, the thumb over
+ * the rim. The rim's edge comes to the knuckles (the web of the thumb), the plate's underside rests on the highest
+ * finger joint under it, and its top keeps clear of the thumb's pad. Returns the plate's centre (its underside)
+ * and the way out from the hand, level.
+ */
+export function seatOnFingers(h: HandPts): { centre: Vector3; dir: Vector3 } {
+  const dir = h.fingers[1][0].subtract(h.wrist);
+  dir.y = 0;
+  dir.normalize();
+  // the rim's edge: at the knuckles, measured out along dir from the wrist
+  const along = (p: Vector3) => Vector3.Dot(p.subtract(h.wrist), dir);
+  const mids = h.fingers.map((f) => f[1]);
+  const edge = Math.min(...h.fingers.map((f) => along(f[0]))) - 0.008;
+  const base = h.wrist.add(dir.scale(edge + PLATE_R));
+  const centre = new Vector3(base.x, 0, base.z);
+  // the underside rests on the fingers under the plate (any joint within the rim)
+  let under = -Infinity;
+  for (const f of h.fingers)
+    for (const p of f) {
+      const r = Math.hypot(p.x - centre.x, p.z - centre.z);
+      if (r < PLATE_R) under = Math.max(under, p.y + FINGER_R);
+    }
+  if (!Number.isFinite(under)) under = Math.max(...mids.map((p) => p.y)) + FINGER_R;
+  // the thumb's pad should be on top: where the fingers would push the plate into the thumb, the plate gives up to
+  // 3 mm into the fingers' skin (they carry its weight) and the rest presses under the thumb
+  const thumbPad = h.thumb[2].y - FINGER_R;
+  if (under + PLATE_H > thumbPad) under = Math.max(under - 0.003, thumbPad - PLATE_H);
+  centre.y = under;
+  return { centre, dir };
+}
+
 export class AartiThali {
   readonly root: TransformNode;
   private flames: Mesh[] = [];
@@ -123,10 +165,18 @@ export class AartiThali {
 
   /** Put the plate on the right palm, level, turned with the priest; flicker the flames. With a
    *  grip (bodies with finger bones), the ghanti's handle goes through the left fist. */
-  follow(palmR: TransformNode, yaw: number, dt: number, grip?: Grip | null, rim?: Rim | null) {
+  follow(palmR: TransformNode, yaw: number, dt: number, grip?: Grip | null, rim?: Rim | null, hand?: HandPts | null) {
     this.t += dt;
     let p: Vector3;
-    if (rim) {
+    if (hand) {
+      // seated on the real fingers: thumb over the rim, fingers curled under it
+      const { centre, dir } = seatOnFingers(hand);
+      const yawR = Math.atan2(dir.x, dir.z);
+      // the plate's underside is (0, PLATE_Y - PLATE_H/2, PLATE_Z) from the root, turned with it
+      p = centre.subtract(new Vector3(Math.sin(yawR) * PLATE_Z, PLATE_Y - PLATE_H / 2, Math.cos(yawR) * PLATE_Z));
+      this.root.position.copyFrom(p);
+      this.root.rotation.set(0, yawR, 0);
+    } else if (rim) {
       // held by the rim: the plate reaches out past the fingers, its edge between thumb and fingers
       const yawR = Math.atan2(rim.dir.x, rim.dir.z);
       const c = rim.pos.add(rim.dir.scale(PLATE_R - RIM_IN));

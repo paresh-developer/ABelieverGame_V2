@@ -301,7 +301,7 @@ export function buildShivaMurti(scene: Scene, pos: Vector3, rotY: number) {
 
   // ---------------------------------------------------------------- Shiva lingam in front
   // Polished black stone (a granite with a faint sparkle), on a moulded pitha; the jaladhari spout runs to
-  // Mahadev's left. A brass Sheshnag rises behind and spreads five hoods over it; bilva, a white dhatura and a
+  // Mahadev's left (the somasutra side, north in a temple facing east): here -x, since the murti faces +z. A brass Sheshnag rises behind and spreads five hoods over it; bilva, a white dhatura and a
   // ring of mogra and marigold at its foot; the tripundra in ash with a dot of chandan (never kumkum on the
   // linga); the copper jaladhara drips from above.
   // (Every lingam part sits at z >= 1 in the murti's space: the radiant form in LokDarshan leaves those out.)
@@ -328,12 +328,12 @@ export function buildShivaMurti(scene: Scene, pos: Vector3, rotY: number) {
   // the spout (jalaadhari): a long, tapering lip with a channel down its middle, to the murti's left (+x here)
   const spout = atL(MeshBuilder.CreateSphere("murtiSpout", { diameter: 1, segments: 16 }, scene), 0.385);
   spout.scaling.set(0.62, 0.075, 0.19);
-  spout.rotation.z = -0.08;
-  spout.position.x = 0.5;
+  spout.rotation.z = 0.08;
+  spout.position.x = -0.5;
   spout.material = stone;
   const channel = atL(MeshBuilder.CreateBox("murtiSpoutChannel", { width: 0.4, height: 0.004, depth: 0.035 }, scene), 0.421);
-  channel.position.x = 0.52;
-  channel.rotation.z = -0.08;
+  channel.position.x = -0.52;
+  channel.rotation.z = 0.08;
   channel.material = M("#0d0d0f", 0.02, 0.6);
   // the linga: a smooth, slightly egg-shaped bana
   const linga = atL(MeshBuilder.CreateCapsule("murtiLinga", { height: 0.62, radius: 0.16, tessellation: 40, capSubdivisions: 12 }, scene), 0.62);
@@ -425,7 +425,7 @@ export function buildShivaMurti(scene: Scene, pos: Vector3, rotY: number) {
   }
   for (let i = 0; i < 26; i++) {
     const a = (i / 26) * Math.PI * 2;
-    if (Math.abs(a) < 0.35 || a > Math.PI * 2 - 0.35) continue; // not over the spout
+    if (Math.abs(a - Math.PI) < 0.35) continue; // not over the spout (-x)
     sph("#f8f6ee", 0.035, [Math.cos(a) * 0.47, 0.4, lz + Math.sin(a) * 0.47], [1, 1, 1], 0.5);
   }
   // a brass naga coiled behind the linga, his five hoods raised over it from behind

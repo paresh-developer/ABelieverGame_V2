@@ -850,6 +850,16 @@ export class SkinnedBody {
     return { pos, dir };
   }
 
+  /** Every joint of a hand, world (side 0 left, 1 right): the wrist, the thumb's three and each finger's three
+   *  (knuckle, middle, end joint; index to little). For seating held things on the real fingers. Null without
+   *  finger bones. */
+  handPoints(side: number): { wrist: Vector3; thumb: Vector3[]; fingers: Vector3[][] } | null {
+    const H = this.hands[side];
+    if (!H) return null;
+    const at = (b: Bend) => (b.node.computeWorldMatrix(true), b.node.getAbsolutePosition().clone());
+    return { wrist: at(H.wrist), thumb: H.thumb.map(at), fingers: H.fingers.map((f) => f.map(at)) };
+  }
+
   /** local = R(axis0, a0) x R(axis1, a1) x ... x rest (row vectors: applied in the bone's own frame). */
   private pose(b: Bend, angles: number[]) {
     this.mA.copyFrom(b.rest);

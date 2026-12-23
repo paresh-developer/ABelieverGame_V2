@@ -23,6 +23,7 @@ import { FLOOR } from "../puja/place";
 import { Grime } from "./Grime";
 import { POI, TEMPLE } from "./layout";
 import { buildShivaMurti } from "./ShivaMurti";
+import { Stairs } from "./Stairs";
 import { CARVE, carveAtlas, jala, marks, sanctumFloor, sanctumWall, softDot } from "./TempleArt";
 
 /**
@@ -300,16 +301,21 @@ export function buildTemple(scene: Scene, d: TempleDeps) {
   deck(W, G.z0 + G.wall - P.z0, 0, (P.z0 + G.z0 + G.wall) / 2);
   deck(W, P.z1 - G.z1, 0, (G.z1 + P.z1) / 2);
   for (const sx of [-1, 1]) deck(W / 2 - G.w / 2, G.z1 - G.z0 - G.wall, sx * (G.w / 2 + (W / 2 - G.w / 2) / 2), (G.z0 + G.wall + G.z1) / 2);
-  // marble stairs, with sloping balustrades and an elephant at each side of their foot
-  const steps = 4;
+  // marble stairs, with sloping balustrades and an elephant at each side of their foot: seven steps of 17 cm on
+  // 34 cm treads (a comfortable temple stair; four 30 cm steps had people climbing as if up a ladder). The flight
+  // is registered with Stairs so feet land on the treads (the physics walks a ramp over them).
+  const steps = 7;
+  const run = 2.4;
+  const tread = run / steps;
   for (let i = 0; i < steps; i++) {
     const sh = (H / steps) * (i + 1);
-    const z = P.z0 - 0.6 * (steps - i) + 0.3;
-    B(marble, 2 * stairHalf, sh, 0.6, 0, 0, z, 1.2);
-    for (const sx of [-1, 1]) cast(B(stoneShade, 0.45, sh + 0.45, 0.6, sx * (stairHalf + 0.22), 0, z, 1.2));
+    const z = P.z0 - tread * (steps - i) + tread / 2;
+    B(marble, 2 * stairHalf, sh, tread, 0, 0, z, 1.2);
+    for (const sx of [-1, 1]) cast(B(stoneShade, 0.45, sh + 0.45, tread, sx * (stairHalf + 0.22), 0, z, 1.2));
   }
-  for (const sx of [-1, 1]) collider(scene, 0.45, H + 0.45, 0.6 * steps, sx * (stairHalf + 0.22), 0, P.z0 - 0.3 * steps);
-  const rampLen = 0.6 * steps + 0.4;
+  Stairs.add({ axis: "z", a0: P.z0 - run, a1: P.z0, c0: -stairHalf, c1: stairHalf, y0: 0, y1: H, n: steps });
+  for (const sx of [-1, 1]) collider(scene, 0.45, H + 0.45, run, sx * (stairHalf + 0.22), 0, P.z0 - run / 2);
+  const rampLen = run + 0.4;
   const angle = Math.atan2(H, rampLen);
   collider(scene, 2 * stairHalf, 0.2, Math.hypot(rampLen, H), 0, H / 2 - 0.15, P.z0 - rampLen / 2, -angle).name = "templeRamp";
   for (const sx of [-1, 1]) elephant(scene, stoneShade, sx * 3.45, 1.95, cast);
@@ -498,6 +504,21 @@ export function buildTemple(scene: Scene, d: TempleDeps) {
     collider(scene, segW, gH, wallT, sx * (doorW / 2 + segW / 2), H, gz0 + wallT / 2);
   }
   B(stone, doorW, gH - doorH, wallT, 0, H + doorH, gz0 + wallT / 2);
+  // the pranala (somasutra): the abhishek water's outlet through the north wall, on Mahadev's left (+x), level with
+  // the linga; a carved spout over a small stone trough on the pradakshina path. The ardha-parikrama turns back here:
+  // nobody steps over the water that has bathed Mahadev.
+  {
+    const lz = gz1 - wallT - 1.1 - 1.55; // the linga's z (the murti is turned to face the door)
+    const x0 = gW / 2;
+    cast(B(stoneShade, 0.62, 0.12, 0.22, x0 + 0.31, H + 0.42, lz, 0.6));
+    B(stone, 0.5, 0.05, 0.1, x0 + 0.27, H + 0.535, lz, 0.4); // the channel's raised lips
+    const mouth = B(stoneShade, 0.16, 0.16, 0.26, x0 + 0.66, H + 0.38, lz, 0.4); // the makara head at its tip
+    mouth.rotation.z = -0.25;
+    // the trough below, and a dark wet streak where the water has run for years
+    cast(B(stoneShade, 0.5, 0.18, 0.44, x0 + 0.62, H, lz, 0.6));
+    B(own("tWet", "#2c2621", stoneTex), 0.4, 0.012, 0.34, x0 + 0.62, H + 0.18, lz, 0.4);
+    collider(scene, 0.9, 0.6, 0.5, x0 + 0.45, H, lz);
+  }
   collider(scene, doorW, gH - doorH, wallT, 0, H + doorH, gz0 + wallT / 2);
   B(stone, gW, 0.4, gz1 - gz0, 0, H + gH - 0.4, gzc); // roof slab
   // mandovara: base mouldings, a frieze, a cornice with its eave, niches on the three faces
@@ -668,8 +689,9 @@ export function buildTemple(scene: Scene, d: TempleDeps) {
   const ceilingIn = panel(scene, new Vector3(0, ceilIn - 0.005, izc), new Vector3(1, 0, 0), new Vector3(0, 0, 1), 2 * ix, iz1 - iz0, 8, 8);
   ceilingIn.material = inWall;
   setPlanarUV(ceilingIn, 1.6);
-  // three steps down from the threshold
+  // three steps down from the threshold (the last one onto the floor), registered for the stair gait
   const riser = (H - fl) / 3;
+  Stairs.add({ axis: "z", a0: iz0, a1: iz0 + 0.9, c0: -doorW / 2, c1: doorW / 2, y0: H, y1: fl, n: 3 });
   for (let k = 1; k <= 2; k++) {
     const st = box(scene, "#fff", doorW, H - fl - riser * k, 0.3, 0, fl, iz0 + 0.15 + (k - 1) * 0.3);
     st.material = inFloor;

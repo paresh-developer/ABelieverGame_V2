@@ -1181,11 +1181,17 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
 
     const flicker = 0.85 + Math.random() * 0.3;
     for (const d of this.district.diyas) d.scaling.y = 1.5 * flicker;
-    // abhishek: a drop falls from the jaladhara onto the Shiva lingam
+    // abhishek: a drop falls from the jaladhara onto the Shiva lingam, from the mangla aarti until noon only;
+    // after midday the kalash is emptied and taken down (and Mission 1's first evening is at dusk)
     const drop = this.district.jalDrop;
     if (drop) {
-      drop.position.y -= dt * 2.6;
-      if (drop.position.y < 0.97) drop.position.y = 2.6;
+      const h = this.story?.clock.running ? this.story.clock.hour : 19;
+      const dripping = h >= 5 && h < 12;
+      drop.isVisible = dripping;
+      if (dripping) {
+        drop.position.y -= dt * 2.6;
+        if (drop.position.y < 0.97) drop.position.y = 2.6;
+      }
     }
 
     this.audio.setTrafficLevel(Math.max(0, 1 - this.traffic.nearestDistance(this.focus()) / 40));

@@ -15,6 +15,7 @@ import type { Input } from "../input/Input";
 import { CAST, PersonModel } from "../npc/PersonModel";
 import { Npc } from "../npc/Npc";
 import type { ThirdPersonCamera } from "./ThirdPersonCamera";
+import { Stairs } from "../world/Stairs";
 
 export const SPEED = { walk: 1.6, run: 4.5, prana: 7.2 };
 
@@ -175,7 +176,10 @@ export class PlayerController {
     this.runRamp = wantRun ? Math.min(1, this.runRamp + dt / 1.1) : Math.max(0, this.runRamp - dt / 0.35);
     const rr = this.runRamp * this.runRamp * (3 - 2 * this.runRamp);
     const target = this.pranaActive ? SPEED.prana : SPEED.walk + (SPEED.run - SPEED.walk) * rr;
-    const desired = move.scale(Math.min(target * this.speedScale, this.speedCap));
+    // up and down steps a walk slows to one tread a step (about two steps a second); a run takes them as it comes
+    const pp = this.capsule.position;
+    const stairK = target < 3 && Stairs.on(pp.x, pp.z) ? 0.62 : 1;
+    const desired = move.scale(Math.min(target * this.speedScale * stairK, this.speedCap));
     if (!this.auto) this.giveWay(desired);
     const accel = this.grounded ? 14 : 3;
     const k = Math.min(1, dt * accel);

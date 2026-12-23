@@ -474,7 +474,7 @@ export class Studio {
     m.update(dt, this.speed);
     if (this.thali) {
       const f = m.root.getDirection(Vector3.Forward());
-      this.thali.follow(m.palmR, Math.atan2(f.x, f.z), dt, m.skin?.grip(0), m.skin?.pinch(1));
+      this.thali.follow(m.palmR, Math.atan2(f.x, f.z), dt, m.skin?.grip(0), m.skin?.pinch(1), m.skin?.handPoints(1));
     }
     if (this.follow) {
       const p = this.focusPoint();

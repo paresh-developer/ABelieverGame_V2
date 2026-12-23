@@ -14,6 +14,7 @@ import {
 import { GROUP, angleDiff, dist2D } from "../core/helpers";
 import { PersonModel, type PersonSpec } from "./PersonModel";
 import { tr } from "../i18n/lang";
+import { Stairs } from "../world/Stairs";
 
 /** What people say when they walk into each other, and the reply. */
 const BUMP_LINES: [string, string][] = [
@@ -339,10 +340,15 @@ export class Npc {
         dir.addInPlace(new Vector3(dir.z, 0, -dir.x).scale(side)).normalize();
         const want = Math.atan2(dir.x, dir.z);
         this.yaw += angleDiff(this.yaw, want) * Math.min(1, dt * 6);
-        const sp = this.walkSpeed * slow;
+        // one tread a step on a flight (slower than a stride on the level)
+        const sp = this.walkSpeed * slow * (Stairs.on(this.position.x, this.position.z) ? 0.62 : 1);
         const step = Math.min(d, sp * dt);
         this.position.addInPlace(dir.scale(step));
-        this.position.y += (this.target.y - this.position.y) * Math.min(1, dt * 4);
+        // on a flight of steps the body is carried up its even slope (the feet find the treads: PersonModel's
+        // stair gait); elsewhere it eases to the target's height
+        const onStairs = Stairs.slope(this.position.x, this.position.z);
+        if (onStairs !== null) this.position.y = onStairs;
+        else this.position.y += (this.target.y - this.position.y) * Math.min(1, dt * 4);
         this.speed = sp;
         this.moving = true;
       }

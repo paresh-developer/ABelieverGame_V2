@@ -544,7 +544,6 @@ export class SandhyaAarti {
       n.model.setPose("pranam");
     });
     this.shot = -1;
-    g.district.aartiFlame.isVisible = false;
     this.thali?.dispose();
     this.thali = new AartiThali(g.scene, this.priest.model.palmL);
     g.hud.letterbox(true);
@@ -628,20 +627,31 @@ export class SandhyaAarti {
   }
 
   /**
-   * Pradakshina: clockwise round the garbhagriha, keeping Mahadev on the right, along the platform
-   * outside the sanctum walls (x ±4.2, z 14..23), then back to the rail.
+   * Shiva's ardha-parikrama: from the door, round the garbhagriha with Mahadev on the right (along the platform
+   * outside the sanctum walls, x ±4.2, z 14..23) as far as the pranala, the outlet of his abhishek water on the north
+   * side; a pranam there, and back the same way, never stepping over the water. Then back to the rail.
    */
   private async parikrama() {
     const g = this.g;
     const h = TEMPLE.platform.h;
     const home = new Vector3(-0.55, h + 0.05, 12.9);
-    const pts = [
-      [-3.5, 13.45], [-5.5, 13.6], [-5.6, 14.6], [-5.6, 24.2], [5.6, 24.2], [5.6, 14.6], [5.5, 13.6], [3.5, 13.45], [-0.55, 12.9],
-    ].map(([x, z]) => new Vector3(x, h, z));
+    const P = (pts: number[][]) => pts.map(([x, z]) => new Vector3(x, h, z));
+    // the pranala's z (the linga's), stopping short of it on the far side
+    const pz = TEMPLE.garbha.z1 - TEMPLE.garbha.wall - 1.1 - 1.55;
+    const there = P([[-3.5, 13.45], [-5.5, 13.6], [-5.6, 14.6], [-5.6, 24.2], [5.6, 24.2], [5.6, pz + 1.0]]);
+    const back = P([[5.6, 24.2], [-5.6, 24.2], [-5.6, 14.6], [-5.5, 13.6], [-3.5, 13.45], [-0.55, 12.9]]);
     g.player.model.setPose("none");
     g.cam.override = null;
     g.cam.yaw = Math.PI / 2;
-    await g.player.walkPath(pts);
+    await g.player.walkPath(there);
+    // at the somasutra: face the wall (Mahadev), a pranam, and turn back
+    g.player.yaw = -Math.PI / 2;
+    g.player.model.setPose("pranam");
+    await this.wait(2.2);
+    g.player.model.setPose("none");
+    await this.wait(0.3);
+    g.cam.yaw = -Math.PI / 2;
+    await g.player.walkPath(back);
     g.player.teleport(home, 0);
     g.player.model.setPose("pranam");
     this.shot = -1; // cut back to the aarti
@@ -660,7 +670,6 @@ export class SandhyaAarti {
     g.cam.override = null;
     this.thali?.dispose();
     this.thali = null;
-    g.district.aartiFlame.isVisible = true;
     g.hud.letterbox(false);
     g.quality.setCinematic(false);
     g.player.model.setPose("none");
@@ -762,7 +771,7 @@ export class SandhyaAarti {
     if (this.step === STEP.AARTI) {
       this.aartiT += dt;
       // the thali sits in Pandit-ji's right hand (the pose moves the hand, the plate follows it)
-      this.thali?.follow(this.priest.model.palmR, this.priest.yaw, dt, this.priest.model.skin?.grip(0), this.priest.model.skin?.pinch(1));
+      this.thali?.follow(this.priest.model.palmR, this.priest.yaw, dt, this.priest.model.skin?.grip(0), this.priest.model.skin?.pinch(1), this.priest.model.skin?.handPoints(1));
       if (!g.player.walkingPath) this.aartiCamera();
       // once the darshan shot is up, Arjun takes part: clap, ring the bell, parikrama, or leave
       if (this.aartiT > 10.8 && !this.aartiAsked) {

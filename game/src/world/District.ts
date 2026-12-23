@@ -72,7 +72,6 @@ export interface District {
   lamps: PointLight[];
   diyas: Mesh[];
   bell: Mesh;
-  aartiFlame: Mesh;
   /** Water drop falling from the jaladhara onto the lingam. */
   jalDrop: Mesh;
 }
@@ -505,17 +504,16 @@ export function buildDistrict(scene: Scene, low = false): District {
   facades.build((m) => casters.push(m));
 
   const bell = scene.getMeshByName("templeBell") as Mesh;
-  const aartiFlame = scene.getMeshByName("aartiFlame") as Mesh;
   const jalDrop = scene.getMeshByName("murtiDrop") as Mesh;
   const streetLights = new StreetLights(scene, lampSpots, bulbMat);
   const parked = parkBus(scene);
   casters.push(...(parked.root.getChildMeshes() as AbstractMesh[]));
-  return { root, shadowCasters: casters, breakables, lamps, diyas, bell, aartiFlame, jalDrop, streetLights };
+  return { root, shadowCasters: casters, breakables, lamps, diyas, bell, jalDrop, streetLights };
 }
 
 // -------------------------------------------------------------------------- merging
 
-const KEEP_SEPARATE = new Set(["murtiDrop", "templeBell", "aartiFlame", "diya", "dhvaja", "sky", "sunDisc", "matka", "ground"]);
+const KEEP_SEPARATE = new Set(["murtiDrop", "templeBell", "diya", "dhvaja", "sky", "sunDisc", "matka", "ground"]);
 
 /**
  * Merge every static visible mesh of the town into one mesh per material.

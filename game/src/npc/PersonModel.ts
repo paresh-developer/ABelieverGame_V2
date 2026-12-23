@@ -5,6 +5,7 @@ import { CharacterLight } from "../core/CharacterLight";
 import { Wind } from "../world/Wind";
 import { adminSettings } from "../admin/settings";
 import { AbstractMesh, Bone, BoundingInfo, Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, type Node, Quaternion, Scene, Skeleton, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
+import { Stairs } from "../world/Stairs";
 
 /**
  * Procedural low-poly person: a jointed skeleton of TransformNodes (hips, spine, head, shoulders,
@@ -1259,8 +1260,32 @@ export class PersonModel {
     this.moving = moving;
     // r: 0 = walking, 1 = running. Between 2.2 and 3.8 m/s the walk turns into a run.
     const r = moving ? Math.max(0, Math.min(1, (speed - 2.2) / 1.6)) : 0;
-    if (moving) this.phase += dt * (3.2 + Math.min(speed, 4.5) * 1.7 - r * 1.2);
-    const swing = moving ? Math.min(0.75, 0.32 + speed * 0.1) * (1 - r) + 0.8 * r : 0;
+    // near a flight of steps the stride is set by the treads: one tread a step, each foot planted on a tread's
+    // middle (the phase follows the body's place along the flight instead of the clock), with a short swing
+    const flight = moving && r < 0.5 && (this.pose === "none" || this.pose === "talk" || this.pose === "call") ? Stairs.step(this.root.position.x, this.root.position.z) : null;
+    let stairSwing = 0;
+    if (flight) {
+      const yaw = this.root.rotation.y;
+      const dir = Math.sign(Math.sin(yaw) * flight.ux + Math.cos(yaw) * flight.uz) || 1;
+      const f0 = flight.tread * 0.5;
+      // which tread the leading foot lands on: an integer at each heel strike (left at -pi/2, right at +pi/2); the
+      // ankle lands 6 cm behind the tread's middle, so the whole foot (heel to toes) is on the tread
+      const n = flight.u + (dir * (f0 + 0.06)) / flight.tread - 0.5;
+      const want = -Math.PI / 2 + Math.PI * n * dir;
+      // locking on, the stride keeps where it is and drifts to the nearest foot within a few steps (no jump)
+      if (!this.stairPhase) {
+        this.stairPhase = true;
+        this.stairOff = this.phase - want;
+      }
+      const near = Math.round(this.stairOff / Math.PI) * Math.PI;
+      this.stairOff += (near - this.stairOff) * Math.min(1, dt * 3);
+      this.phase = Math.max(this.phase, want + this.stairOff);
+      stairSwing = Math.asin(Math.min(0.6, f0 / (0.84 * this.s)));
+    } else {
+      this.stairPhase = false;
+      if (moving) this.phase += dt * (3.2 + Math.min(speed, 4.5) * 1.7 - r * 1.2);
+    }
+    const swing = flight ? stairSwing : moving ? Math.min(0.75, 0.32 + speed * 0.1) * (1 - r) + 0.8 * r : 0;
     const ph = this.phase;
     const sw = Math.sin(ph) * swing;
     if (moving) {
@@ -1421,12 +1446,11 @@ export class PersonModel {
         // left hand rings the ghanti, held up out to the side (clear of the circling thali)
         j.sLx = -0.55; j.sLy = 0.05; j.eL = -1.25 + Math.sin(t * 11) * 0.1;
         j.hd = 0.06 + Math.cos(w) * 0.03 * size; // eyes follow the flame
-        // right hand holds the thali by its rim: palm down, thumb on top, fingers together under
-        // the plate (AartiThali puts the rim there). Left hand a full fist round the ghanti's
-        // handle, the thumb resting along it (a bigger thumb curl hooks it), the wrist ringing.
-        // Tuned close up on Pandit-ji in the model studio.
-        j.cR = 0.35; j.tR = 0; j.fsR = -0.8; j.wtR = 0.6; j.wfR = 0;
-        j.cL = 1; j.tL = 0.15; j.fsL = -1; j.wfL = Math.sin(t * 11) * 0.25;
+        // right hand holds the thali by its rim: the thumb over the rim, the four fingers curled under the
+        // plate (AartiThali seats the plate on the finger joints; tests/aartiGrip.test.ts measures the hold).
+        // Left hand a full fist round the ghanti's handle, the thumb's pad closed on it, the wrist ringing.
+        j.cR = 0.45; j.tR = 0.15; j.fsR = -0.72; j.wtR = 0.4; j.wfR = -1.2; j.wdR = 0.6;
+        j.cL = 1; j.tL = 0.85; j.fsL = -1; j.wfL = Math.sin(t * 11) * 0.25;
         break;
       }
       case "shoes": {
@@ -1576,6 +1600,7 @@ export class PersonModel {
       j.hd += this.laughK * (-0.14 + 0.07 * this.laughP);
       j.sp += this.laughK * 0.035 * this.laughP;
     }
+    this.runK = r;
     // development: joint values to try live from the console, e.g. game.player.model.tune = { wfR: 0.5 }
     if (this.tune) Object.assign(j, this.tune);
     // sitting down cross-legged: the shins fold across only as the thighs come up, the left a little before the right
@@ -2128,11 +2153,13 @@ export class PersonModel {
     }
     limitJoints(j);
     this.j = j;
+    // on a flight of steps each foot finds its own tread (set on the smoothed joints, so the feet land exactly)
+    this.stairGait(j, this.moving, this.runK, dt);
     this.place(j);
     // while a pose blends in, the feet can pass under the floor on the way (the hips drop faster than the legs fold):
     // the hips are lifted so the soles stay on it. The dandavat is left alone (knees and hands on the floor).
     // (a scripted fall only while it tips over: lying, the toes rest on the ground)
-    if (j !== target && k < 1 && this.pose !== "dandavat" && !(this.pose === "fallen" && this.poseT > 1)) {
+    if (j !== target && k < 1 && this.pose !== "dandavat" && !(this.pose === "fallen" && this.poseT > 1) && this.stairK === 0) {
       const low = this.soleLow();
       // (every pose's own soles rest at or above -1.3 cm: measured on the steady poses, the squat the lowest)
       if (low < -0.02) {
@@ -2145,7 +2172,7 @@ export class PersonModel {
 
   /** Each joint node set from the joint angles. */
   private place(j: J) {
-    this.hips.position.set(0, j.hy + this.footLift, j.hz);
+    this.hips.position.set(0, j.hy + this.footLift + this.stairLift, j.hz);
     this.hips.rotation.set(j.hx, j.py, j.pr);
     this.spine.rotation.set(j.sp, j.tw, j.sz);
     this.head.rotation.set(j.hd, j.hdy, 0);
@@ -2156,12 +2183,13 @@ export class PersonModel {
     this.shR.rotation.set(j.sRx, j.sRy, j.sRz + ao);
     this.elL.rotation.set(j.eL, 0, j.eLz);
     this.elR.rotation.set(j.eR, 0, j.eRz);
-    this.thL.rotation.set(j.tLx, j.tLy, 0);
-    this.thR.rotation.set(j.tRx, j.tRy, 0);
-    this.knL.rotation.set(j.kL, 0, j.kLz);
-    this.knR.rotation.set(j.kR, 0, j.kRz);
-    this.anL.rotation.set(j.aL, 0, j.aLz);
-    this.anR.rotation.set(j.aR, 0, j.aRz);
+    const L = this.stairK > 0 ? this.stairLegs : null;
+    this.thL.rotation.set(L ? L.tLx : j.tLx, j.tLy, 0);
+    this.thR.rotation.set(L ? L.tRx : j.tRx, j.tRy, 0);
+    this.knL.rotation.set(L ? L.kL : j.kL, 0, j.kLz);
+    this.knR.rotation.set(L ? L.kR : j.kR, 0, j.kRz);
+    this.anL.rotation.set(L ? L.aL : j.aL, 0, j.aLz);
+    this.anR.rotation.set(L ? L.aR : j.aR, 0, j.aRz);
   }
 
   private soleTmp = new Vector3();
@@ -2229,6 +2257,88 @@ export class PersonModel {
   }
   private palmTmp = new Vector3();
   private invTmp = new Matrix();
+  /** Metres the hips are raised (or lowered) on a flight of steps so the foot carrying the weight stands on its
+   *  tread, and how far the stair gait has taken over (0..1, easing in and out near a flight). */
+  private stairLift = 0;
+  private stairK = 0;
+  /** The legs as the stair gait sets them (used by place instead of the smoothed walk's, while it is on). */
+  private stairLegs = { tLx: 0, kL: 0, aL: 0, tRx: 0, kR: 0, aR: 0 };
+  /** 0 walking .. 1 running, this frame */
+  private runK = 0;
+  /** the stride is locked to a flight's treads (and the phase offset that keeps it from jumping when it locks) */
+  private stairPhase = false;
+  private stairOff = 0;
+  /**
+   * Climbing and coming down steps. The body is carried along the flight's even slope (the physics ramp, or Npc's
+   * glide); here each leg is bent by two-bone IK (thigh and shin, in the leg's own forward plane) so its foot lands
+   * flat on the tread under it, the swinging foot lifts over the nosing of the next one, and the hips ride on the
+   * foot that carries the weight (blended through the double support, so the body rises a step at a time).
+   * Standing on two treads, the hips sit on the lower foot and the upper knee bends. The stride is the walk's own.
+   */
+  private stairGait(j: J, moving: boolean, r: number, dt: number) {
+    const P = this.root.position;
+    const on = (this.pose === "none" || this.pose === "talk" || this.pose === "call") && r < 0.5 && Stairs.near(P.x, P.z);
+    this.stairK += ((on ? 1 : 0) - this.stairK) * Math.min(1, (dt || 0) * 6);
+    if (this.stairK < 0.01) {
+      this.stairK = 0;
+      this.stairLift = 0;
+      return;
+    }
+    const K = this.stairK;
+    const s = this.s;
+    const T = 0.42 * s, S = 0.42 * s, A = 0.07 * s;
+    const yaw = this.root.rotation.y;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    const legs = [
+      { th: "tLx", kn: "kL", an: "aL", lat: this.thL.position.x, ph: this.phase },
+      { th: "tRx", kn: "kR", an: "aR", lat: this.thR.position.x, ph: this.phase + Math.PI },
+    ] as const;
+    // each foot: how far ahead of the hips the walk puts it, and the ground (relative to the body's place) under
+    // it and a little ahead of it (the nosing the swinging foot must clear)
+    const info = legs.map((L) => {
+      const a1 = -j[L.th];
+      const f = T * Math.sin(a1) + S * Math.sin(a1 - j[L.kn]);
+      const x = P.x + fx * (f + j.hz) + rx * L.lat;
+      const z = P.z + fz * (f + j.hz) + rz * L.lat;
+      // the foot stands on the highest ground under it, heel to toes (going up, the front of the foot on the tread)
+      const gr = (k: number) => (Stairs.ground(x + fx * k, z + fz * k) ?? P.y) - P.y;
+      const g = Math.max(gr(-0.04), gr(0.06), gr(0.15) - 0.01);
+      const ahead = Math.max(g, gr(0.25), gr(0.35));
+      // weight on this leg: its stance half of the stride (cos > 0), eased through the double support
+      const c = Math.cos(L.ph);
+      const w = moving ? Math.max(0, Math.min(1, 0.5 + c * 1.6)) : 0.5;
+      return { f, g, ahead, w };
+    });
+    const lift = moving ? (info[0].w * info[0].g + info[1].w * info[1].g) / (info[0].w + info[1].w || 1) : Math.min(info[0].g, info[1].g);
+    this.stairLift += (lift * K - this.stairLift) * Math.min(1, (dt || 0) * 14);
+    const hipH = j.hy + this.footLift + this.stairLift - 0.02;
+    legs.forEach((L, i) => {
+      const { f, g, ahead } = info[i];
+      // the swinging foot (the swing half of its stride: cos < 0, progress sp 0..1 from toe-off to landing) rises
+      // over the next tread's nosing and a little more; in double support and stance it is set on its tread
+      const cyc = (((L.ph - Math.PI / 2) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      const sp = moving && cyc < Math.PI ? cyc / Math.PI : -1;
+      const swingK = sp >= 0 ? Math.sin(sp * Math.PI) : 0;
+      const clear = sp >= 0 ? Math.max(0, ahead - g) * Math.min(1, sp * 3) * Math.min(1, (1 - sp) * 6) + 0.05 * swingK : 0;
+      const d = hipH - (g + clear + A);
+      let D = Math.hypot(f, d);
+      D = Math.max(0.3 * s, Math.min((T + S) * 0.997, D));
+      const knee = Math.PI - Math.acos(Math.max(-1, Math.min(1, (T * T + S * S - D * D) / (2 * T * S))));
+      const a1 = Math.atan2(f, Math.max(0.05, d)) + Math.acos(Math.max(-1, Math.min(1, (T * T + D * D - S * S) / (2 * T * D))));
+      const th = -a1;
+      // the standing foot flat on its tread; the swinging one with its toes up, clear of the step
+      const an = a1 - knee - swingK * 0.2;
+      const o = this.stairLegs;
+      o[L.th] = j[L.th] + (th - j[L.th]) * K;
+      o[L.kn] = j[L.kn] + (knee - j[L.kn]) * K;
+      o[L.an] = j[L.an] + (an - j[L.an]) * K;
+    });
+    // a slight lean into the climb (upright coming down)
+    const up = info[0].ahead + info[1].ahead - info[0].g - info[1].g;
+    if (moving && up > 0) j.sp += 0.07 * K;
+  }
+
   /** metres the hips are raised so this body's own feet rest on the ground, not in it (keepFeetUp) */
   private footLift = 0;
   private footInv = new Matrix();
@@ -2241,7 +2351,7 @@ export class PersonModel {
   private keepFeetUp() {
     const skin = this.skin;
     const dt = this.dtNow;
-    const off = !skin || this.pose === "dandavat" || this.pose === "fallen" || this.moving || !(dt > 0);
+    const off = !skin || this.pose === "dandavat" || this.pose === "fallen" || this.moving || !(dt > 0) || this.stairK > 0.01;
     if (off) {
       this.footLift = Math.max(0, this.footLift - 0.3 * (dt || 0));
       return;

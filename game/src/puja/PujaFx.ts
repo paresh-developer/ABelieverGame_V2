@@ -132,8 +132,10 @@ export class PujaFx {
     this.poolMat.alpha = 0;
     this.pool.material = this.poolMat;
     const channel = kit.keep(MeshBuilder.CreateBox("pujaChannel", { width: 0.2, height: 0.004, depth: 0.05 }, s));
-    channel.position.set(L.spout.x + 0.13, L.spout.y + 0.012, L.spout.z);
-    channel.rotation.z = 0.08;
+    // (the spout's side: the channel runs from the yoni out to it, the water falls on beyond it)
+    const out = Math.sign(L.spout.x - L.pos.x) || 1;
+    channel.position.set(L.spout.x - out * 0.13, L.spout.y + 0.012, L.spout.z);
+    channel.rotation.z = -out * 0.08;
     channel.material = this.poolMat;
 
     // ---- off the spout's tip, down to the floor, and the puddle there
@@ -143,7 +145,7 @@ export class PujaFx {
     this.spoutFall.isVisible = false;
     this.puddle = kit.keep(MeshBuilder.CreateDisc("pujaPuddle", { radius: 0.2, tessellation: 24 }, s));
     this.puddle.rotation.x = Math.PI / 2;
-    this.puddle.position.set(L.spout.x - 0.12, FLOOR + 0.002, L.spout.z);
+    this.puddle.position.set(L.spout.x + out * 0.12, FLOOR + 0.002, L.spout.z);
     this.puddle.scaling.setAll(0.01);
     this.puddle.material = this.poolMat;
 
@@ -504,10 +506,11 @@ export class PujaFx {
     this.spoutFall.isVisible = flow > 0.05;
     if (this.spoutFall.isVisible) {
       const tip = L.spout;
+      const out = Math.sign(tip.x - L.pos.x) || 1;
       for (let i = 0; i < this.spoutPath.length; i++) {
         const u = i / (this.spoutPath.length - 1);
         const t = u * Math.sqrt((2 * (tip.y - FLOOR)) / G);
-        this.spoutPath[i].set(tip.x - 0.12 * t * 2.2, tip.y - 0.5 * G * t * t, tip.z);
+        this.spoutPath[i].set(tip.x + out * 0.12 * t * 2.2, tip.y - 0.5 * G * t * t, tip.z);
       }
       this.spoutFall = MeshBuilder.CreateTube("pujaSpoutFall", { path: this.spoutPath, radius: 0.004 + flow * 0.004, instance: this.spoutFall });
       const s = Math.min(1, this.puddle.scaling.x + dt * 0.05 * flow);
