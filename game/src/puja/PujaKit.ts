@@ -189,7 +189,7 @@ export class PujaKit {
     const byMat = new Map<StandardMaterial, Mesh[]>();
     for (const m of root.getChildMeshes(false) as Mesh[]) {
       const mt = m.material as StandardMaterial;
-      if (!mt || !(m instanceof Mesh) || m.getTotalVertices() === 0) continue;
+      if (!mt || !(m instanceof Mesh) || m.getTotalVertices() === 0 || m.billboardMode) continue;
       (byMat.get(mt) ?? byMat.set(mt, []).get(mt)!).push(m);
     }
     const out: Mesh[] = [];

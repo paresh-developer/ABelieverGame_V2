@@ -6,7 +6,13 @@ import { FLOOR, GANESHA, KALASH, LINGA, SEAT, THALI } from "./place";
 /** Things the hands pick up. */
 export type HandProp =
   | "lota" | "spoon" | "flower" | "bilva" | "akshat" | "dhoop" | "diya" | "aarti" | "ghanta" | "shankh"
-  | "cloth" | "janeu" | "naivedya" | "paan" | "chandan";
+  | "cloth" | "janeu" | "naivedya" | "paan" | "chandan"
+  | "flowers" | "prasad"
+  // the five katoris of panchamrit: each is picked up from the tray and poured from in its turn
+  | "milk" | "curd" | "ghee" | "honey" | "sugar";
+
+/** The panchamrit katoris, in the order of the abhishek. */
+export const BOWLS = ["milk", "curd", "ghee", "honey", "sugar"] as const;
 
 /** How a prop sits in the hand: in the fist, on the open palm, between thumb and finger, or in both hands. */
 type Hold = "fist" | "palm" | "pinch" | "both";
@@ -53,12 +59,14 @@ export class PujaProps {
   diyaFlame!: Mesh;
   aartiFlame!: Mesh;
   dhoopTip!: Mesh;
+  private trayNode!: TransformNode;
 
   constructor(kit: PujaKit) {
     this.kit = kit;
     this.root = new TransformNode("pujaSet", kit.scene);
     this.buildSet();
     this.buildHandProps();
+    for (const id of ["flower", "flowers", "bilva", "akshat", "naivedya", "paan", "prasad", "shankh", "ghanta", "diya", "aarti"] as HandProp[]) this.kit.merge(this.defs.get(id)!.node);
   }
 
   // ------------------------------------------------------------------ the set on the floor
@@ -86,10 +94,11 @@ export class PujaProps {
     katori("#c0141c", 0.0, 0.11); // kumkum
     katori("#f7f3e6", 0.1, 0.06); // akshat
     // white flowers (mogra, kaner) and a few marigolds
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 11; i++) {
       const a = i * 2.4;
-      const r = 0.03 + (i % 4) * 0.012;
-      K.sphere("thaliFlower", 0.032, K.mat(i % 5 === 0 ? "#f39c12" : "#fbfbf4", { emissive: 0.25 }), plate, [-0.06 + Math.cos(a) * r, 0.03, -0.07 + Math.sin(a) * r], [1, 0.7, 1], 6);
+      const r = 0.02 + (i % 4) * 0.016;
+      const b = this.blossom(plate, new Vector3(-0.07 + Math.cos(a) * r, 0.022 + (i % 3) * 0.008, -0.07 + Math.sin(a) * r), i % 4 === 0 ? "marigold" : "white", 0.045);
+      b.rotation.set((i % 3) * 0.2 - 0.2, a, 0);
     }
     // bilva: three-leaved sprigs
     for (let i = 0; i < 5; i++) this.bilvaSprig(plate, new Vector3(0.08 + (i % 2) * 0.03, 0.02 + i * 0.003, -0.08 + i * 0.012), i * 1.3);
@@ -101,14 +110,8 @@ export class PujaProps {
     tray.parent = R;
     tray.position.set(tp.x + 0.32, F, tp.z - 0.12);
     tray.rotation.y = -0.5;
-    K.box("tray", 0.4, 0.012, 0.11, K.brass(), tray, [0, 0.006, 0]);
-    const cols = ["#fbf8ef", "#f4efe0", "#f2c94c", "#c98a16", "#fffdf7"];
-    cols.forEach((c, i) => {
-      const x = -0.16 + i * 0.08;
-      K.lathe("bowl", [[0, 0], [0.024, 0.002], [0.034, 0.02], [0.035, 0.03]], K.brass(), tray, [x, 0.012, 0], 16);
-      const fill = K.cyl("bowlFill", 0.004, 0.064, 0.05, K.mat(c, { emissive: 0.2, spec: 0.5 }), tray, [x, 0.036, 0], 16);
-      this.bowls.push({ fill, full: 0.036 });
-    });
+    K.box("tray", 0.5, 0.012, 0.13, K.brass(), tray, [0, 0.006, 0]);
+    this.trayNode = tray;
 
     // the kalash: copper pot, mango leaves, a coconut in red cloth, kalava round the neck, a swastik
     const kp = new TransformNode("kalash", K.scene);
@@ -142,6 +145,8 @@ export class PujaProps {
     }
 
     this.buildGanesha();
+    // many little parts, few draw calls (phones)
+    for (const n of [plate, kp]) K.merge(n);
   }
 
   private bilvaSprig(parent: TransformNode, at: Vector3, yaw: number, scale = 1) {
@@ -155,6 +160,38 @@ export class PujaProps {
       const lf = K.leaf("bilvaLeaf", 0.05 * scale, 0.026 * scale, m, g);
       lf.rotation.set(-0.15, (i - 1) * 0.75, 0);
     }
+    return g;
+  }
+
+  /**
+   * A flower you can read at arm's length: five (or, for a marigold, a ruff of) petals round a
+   * golden eye. `size` is the flower's width in metres. Face up (+y) in its node.
+   */
+  blossom(parent: TransformNode, at: Vector3, kind: "white" | "marigold" | "hibiscus" | "rose", size = 0.06) {
+    const K = this.kit;
+    const g = new TransformNode("blossom", K.scene);
+    g.parent = parent;
+    g.position.copyFrom(at);
+    if (kind === "marigold") {
+      // a ball of ruffled orange petals
+      const m = K.mat("#f08a0c", { emissive: 0.3, spec: 0.1 });
+      K.sphere("marigold", size * 0.8, m, g, [0, size * 0.12, 0], [1, 0.62, 1], 8);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const pt = K.sphere("marigoldPetal", size * 0.42, K.mat(i % 2 ? "#f5a31a" : "#e8760a", { emissive: 0.3 }), g, [Math.cos(a) * size * 0.36, size * 0.03, Math.sin(a) * size * 0.36], [1, 0.4, 0.8], 5);
+        pt.rotation.y = -a;
+      }
+      return g;
+    }
+    const col = kind === "white" ? "#fffdf3" : kind === "hibiscus" ? "#d81b2a" : "#f06a8a";
+    const pm = K.mat(col, { emissive: kind === "white" ? 0.35 : 0.25, spec: 0.15 });
+    const n = 5;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const pt = K.sphere("petal", size * 0.56, pm, g, [Math.cos(a) * size * 0.27, size * 0.06, Math.sin(a) * size * 0.27], [1, 0.22, 0.62], 6);
+      pt.rotation.set(0, -a + Math.PI / 2, 0.25);
+    }
+    K.sphere("blossomEye", size * 0.28, K.mat("#f4c20d", { emissive: 0.5 }), g, [0, size * 0.1, 0], [1, 0.6, 1], 6);
     return g;
   }
 
@@ -190,6 +227,7 @@ export class PujaProps {
     K.cyl("ganModak", 0.04, 0.0, 0.04, K.mat("#f6e3b4", { emissive: 0.2 }), g, [-0.11, y0 + 0.11, 0.08], 8);
     K.sphere("ganMouse", 0.05, K.mat("#7f7f7f"), g, [0.1, y0 - 0.0, 0.11], [1.3, 0.8, 1], 8);
     K.sphere("ganGarland", 0.2, K.mat("#f39c12", { emissive: 0.3 }), g, [0, y0 + 0.19, 0.02], [0.85, 0.25, 0.7], 10);
+    K.merge(g);
   }
 
   /** A flickering flame (billboard teardrop with a hot core). */
@@ -233,9 +271,22 @@ export class PujaProps {
     }
     // a single white flower (with akshat on it), shown while held
     {
-      const n = add("flower", "pinch", [0, 0.012, 0.012], [tp.x - 0.06, F + 0.03, tp.z - 0.07], 0, true);
-      K.sphere("heldFlower", 0.034, K.mat("#fbfbf4", { emissive: 0.35 }), n, [0, 0, 0], [1, 0.7, 1], 8);
-      K.sphere("heldFlowerEye", 0.012, K.mat("#f1c40f", { emissive: 0.6 }), n, [0, 0.01, 0], [1, 0.5, 1], 6);
+      const n = add("flower", "pinch", [0, 0.016, 0.014], [tp.x - 0.06, F + 0.03, tp.z - 0.07], 0, true);
+      this.blossom(n, new Vector3(0, 0, 0), "white", 0.062);
+      // a few grains of akshat on it
+      for (let i = 0; i < 4; i++) K.sphere("flowerAkshat", 0.006, K.mat("#fffaf0", { emissive: 0.3 }), n, [Math.cos(i * 1.7) * 0.007, 0.012, Math.sin(i * 1.7) * 0.007], [1, 0.6, 2], 4);
+    }
+    // both hands full of flowers (mantra pushpanjali): white, marigold, a rose and a hibiscus, heaped in the cupped palms
+    {
+      const n = add("flowers", "both", [0, 0.03, 0.02], [tp.x - 0.06, F + 0.03, tp.z - 0.07], 0, true);
+      const heap: [number, number, number, "white" | "marigold" | "hibiscus" | "rose"][] = [
+        [0, 0.02, 0, "white"], [0.045, 0.008, 0.012, "marigold"], [-0.045, 0.008, 0.01, "white"], [0.01, 0.006, 0.045, "rose"],
+        [0.012, 0.004, -0.042, "marigold"], [-0.03, 0.012, -0.03, "white"], [0.035, 0.014, -0.025, "white"], [-0.025, 0.004, 0.04, "hibiscus"],
+      ];
+      for (const [x, y, z, kind] of heap) {
+        const b = this.blossom(n, new Vector3(x, y, z), kind, 0.055);
+        b.rotation.set(x * 4, x * 30 + z * 20, z * 4);
+      }
     }
     // a bilva sprig
     {
@@ -258,11 +309,17 @@ export class PujaProps {
     }
     // the ghee diya (brass, on a short stem)
     {
-      const n = add("diya", "fist", [0, 0.0, 0.0], [tp.x + 0.0, F + 0.06, tp.z - 0.12], 0);
-      K.cyl("diyaStem", 0.08, 0.02, 0.03, K.brass(), n, [0, 0.0, 0], 10);
-      K.lathe("diyaCup", [[0, 0], [0.02, 0.004], [0.045, 0.02], [0.048, 0.03]], K.brass(), n, [0, 0.04, 0], 18);
-      K.cyl("diyaGhee", 0.003, 0.08, 0.08, K.mat("#f2c94c", { emissive: 0.4 }), n, [0, 0.062, 0], 16);
-      this.diyaFlame = this.flame(n, new Vector3(0, 0.066, 0.03), 0.055);
+      // a brass ghee diya on a stem: a wide cup of golden ghee, a cotton wick at the spout, a tall flame
+      const n = add("diya", "fist", [0, 0.0, 0.0], [tp.x + 0.0, F + 0.065, tp.z - 0.12], 0);
+      K.cyl("diyaStem", 0.09, 0.022, 0.03, K.brass(), n, [0, 0.0, 0], 12);
+      K.cyl("diyaFoot", 0.012, 0.075, 0.08, K.brass(), n, [0, -0.05, 0], 18);
+      K.torus("diyaKnop", 0.03, 0.012, K.brass(), n, [0, 0.02, 0]);
+      K.lathe("diyaCup", [[0, 0], [0.025, 0.004], [0.058, 0.022], [0.062, 0.034]], K.brass(), n, [0, 0.045, 0], 20);
+      const lip = K.sphere("diyaLip", 0.04, K.brass(), n, [0, 0.074, 0.058], [0.8, 0.35, 1.3], 8);
+      lip.rotation.x = -0.15;
+      K.cyl("diyaGhee", 0.003, 0.108, 0.108, K.mat("#f5c542", { emissive: 0.45, spec: 0.9, power: 90 }), n, [0, 0.073, 0], 20);
+      K.cyl("diyaWick", 0.022, 0.003, 0.01, K.mat("#fff6e0", { emissive: 0.5 }), n, [0, 0.083, 0.06], 6).rotation.x = 0.5;
+      this.diyaFlame = this.flame(n, new Vector3(0, 0.09, 0.064), 0.075);
     }
     // the camphor aarti: a brass plate with a handle, camphor burning in the middle
     {
@@ -322,6 +379,30 @@ export class PujaProps {
       const n = add("chandan", "palm", [0, 0.0, 0.05], [tp.x - 0.1, F + 0.03, tp.z + 0.06], 0, true);
       K.sphere("chandanDab", 0.02, K.mat("#f3dfa0", { emissive: 0.3 }), n, [0, 0, 0], [1.6, 0.4, 1], 6);
     }
+    // prasad: a little sheera on a piece of banana leaf, given at the end
+    {
+      const n = add("prasad", "pinch", [0, 0.0, 0.02], [tp.x - 0.38, F + 0.03, tp.z - 0.12], 0, true);
+      K.leaf("prasadLeaf", 0.06, 0.045, K.mat("#4a9a3c", { emissive: 0.08, spec: 0.3 }), n).position.z = -0.03;
+      K.sphere("prasadSheera", 0.034, K.mat("#e9a83a", { emissive: 0.25 }), n, [0, 0.008, 0], [1, 0.5, 1], 8);
+    }
+    // the five katoris of panchamrit on their tray: milk, curd, ghee, honey, sugar
+    {
+      const tray = this.trayNode;
+      tray.computeWorldMatrix(true);
+      const cols = ["#fbf8ef", "#f4efe0", "#f5c542", "#c98a16", "#fffdf7"];
+      BOWLS.forEach((id, i) => {
+        const at = Vector3.TransformCoordinates(new Vector3(-0.19 + i * 0.095, 0.012, 0), tray.getWorldMatrix());
+        // held at the near rim between thumb and fingers; the bowl sits in front of the hand
+        const n = add(id, "pinch", [0, -0.03, 0.048], [at.x, at.y, at.z], tray.rotation.y);
+        K.lathe("katori", [[0, 0], [0.028, 0.003], [0.044, 0.02], [0.047, 0.034], [0.05, 0.036]], K.brass(), n, [0, 0, 0], 20);
+        const look = id === "sugar"
+          ? K.mat(cols[i], { emissive: 0.25, spec: 0.2 })
+          : K.mat(cols[i], { emissive: id === "ghee" || id === "honey" ? 0.35 : 0.2, spec: id === "ghee" || id === "honey" ? 0.95 : 0.5, power: 90 });
+        const fill = K.cyl(`${id}Fill`, 0.004, 0.084, 0.07, look, n, [0, 0.026, 0], 18);
+        if (id === "sugar") for (let k = 0; k < 7; k++) K.sphere("sugarGrain", 0.012, look, n, [Math.cos(k * 2.3) * 0.022, 0.03, Math.sin(k * 2.3) * 0.022], [1, 0.7, 1], 4);
+        this.bowls.push({ fill, full: 0.026 });
+      });
+    }
   }
 
   // ------------------------------------------------------------------ holding
@@ -371,7 +452,8 @@ export class PujaProps {
     const local =
       id === "lota" ? new Vector3(0, 0.026, 0.04) :
       id === "dhoop" ? new Vector3(0, 0.19, 0) :
-      id === "diya" ? new Vector3(0, 0.1, 0.03) :
+      id === "diya" ? new Vector3(0, 0.13, 0.064) :
+      (BOWLS as readonly string[]).includes(id) ? new Vector3(0, 0.032, 0.05) :
       id === "aarti" ? new Vector3(0, 0.06, 0.1) :
       id === "shankh" ? new Vector3(0, 0, 0.09) :
       Vector3.Zero();
@@ -462,7 +544,7 @@ export class PujaProps {
   drainBowl(i: number, used: number) {
     const b = this.bowls[i];
     if (!b) return;
-    b.fill.position.y = b.full - used * 0.02;
+    b.fill.position.y = b.full - used * 0.016;
     b.fill.scaling.setAll(1 - used * 0.3);
     b.fill.isVisible = used < 0.98;
   }

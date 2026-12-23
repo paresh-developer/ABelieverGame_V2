@@ -283,7 +283,7 @@ export const STEPS: PujaStep[] = [
     lat: "Om tryambakam yajamahe sugandhim pushti-vardhanam, urvarukam-iva bandhanan mrityor mukshiya mamritat.",
     meaning: "We worship the three-eyed Lord, fragrant, who nourishes all: free us from death as a ripe cucumber falls from its vine, and not from immortality.",
     why: "Pandit-ji's tilak and the kalava on your wrist: a raksha sutra, a thread of protection. Keep it on.",
-    lok: 0, dur: 9,
+    lok: 0, dur: 16,
   },
 ];
 

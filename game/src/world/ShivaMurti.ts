@@ -27,7 +27,7 @@ export function buildShivaMurti(scene: Scene, pos: Vector3, rotY: number) {
     return m;
   };
   const sph = (hex: string, d: number, p: [number, number, number], s: [number, number, number] = [1, 1, 1], emissive = E) => {
-    const m = add(MeshBuilder.CreateSphere("murti", { diameter: d, segments: 10 }, scene), hex, emissive);
+    const m = add(MeshBuilder.CreateSphere("murti", { diameter: d, segments: d > 0.15 ? 18 : 12 }, scene), hex, emissive);
     m.position.set(...p);
     m.scaling.set(...s);
     return m;
@@ -75,6 +75,9 @@ export function buildShivaMurti(scene: Scene, pos: Vector3, rotY: number) {
   bx("#e9dfcf", 2.0, 0.35, 1.5, [0, 0.175, 0], [0, 0, 0], 0.15);
   bx("#c0392b", 2.04, 0.08, 1.54, [0, 0.39, 0], [0, 0, 0], 0.2);
   bx("#efe6d6", 1.8, 0.45, 1.3, [0, 0.655, 0], [0, 0, 0], 0.15);
+  // gold bands on the white marble
+  for (const [y, w, d] of [[0.03, 2.03, 1.53], [0.43, 1.83, 1.33], [0.875, 1.83, 1.33]] as [number, number, number][]) bx(GOLD, w, 0.025, d, [0, y, 0], [0, 0, 0], 0.45);
+
   // marigold garland along the pedestal front
   for (let i = 0; i <= 12; i++) {
     const x = -0.85 + (i / 12) * 1.7;
@@ -227,6 +230,27 @@ export function buildShivaMurti(scene: Scene, pos: Vector3, rotY: number) {
   }
   tube("#8fd3f4", ganga, (i) => 0.02 - i * 0.0012, 0.6);
 
+  // ---------------------------------------------------------------- ornaments and flowers
+  // a gold band with a red jewel on the jata, a gold necklace with a pendant, and a long garland of
+  // white mogra and marigold from the shoulders down to the lap
+  const crownBand = add(MeshBuilder.CreateTorus("murti", { diameter: 0.27, thickness: 0.022, tessellation: 28 }, scene), GOLD, 0.5, 0.7);
+  crownBand.position.set(0, headY + 0.13, -0.02);
+  sph("#d81b2a", 0.04, [0, headY + 0.15, 0.115], [1, 1.2, 0.5], 0.7);
+  for (const sx of [-1, 1]) sph(GOLD, 0.03, [sx * 0.05, headY + 0.145, 0.105], [1, 1, 0.5], 0.6);
+  const necklace = add(MeshBuilder.CreateTorus("murti", { diameter: 0.3, thickness: 0.016, tessellation: 28 }, scene), GOLD, 0.5, 0.7);
+  necklace.position.set(0, chestTop - 0.08, 0.07);
+  necklace.rotation.x = 1.15;
+  necklace.scaling.z = 1.2;
+  sph("#d81b2a", 0.035, [0, chestTop - 0.2, 0.15], [1, 1.2, 0.5], 0.7);
+  for (let i = 0; i <= 26; i++) {
+    const u = i / 26;
+    const a = -Math.PI * 0.42 + u * Math.PI * 0.84;
+    const x = Math.sin(a) * 0.27;
+    const y = chestTop - 0.02 - Math.cos(a * 1.05) * 0.5 + 0.18;
+    const z = 0.12 + Math.cos(a) * 0.08;
+    sph(i % 3 === 1 ? "#f39c12" : "#fffdf3", 0.05, [x, y, z], [1, 1, 0.8], 0.45);
+  }
+
   // ---------------------------------------------------------------- trishul with damru, kamandal
   const tx = 0.86;
   cy("#8a8f96", 2.5, 0.045, 0.05, [tx, seatY + 1.15, -0.1], 8, 0.25);
@@ -257,36 +281,193 @@ export function buildShivaMurti(scene: Scene, pos: Vector3, rotY: number) {
   const aura2 = add(MeshBuilder.CreateTorus("murti", { diameter: 1.48, thickness: 0.03, tessellation: 40 }, scene), "#f5cb5c", 0.6, 0.6);
   aura2.position.set(0, seatY + 1.05, -0.45);
   aura2.rotation.x = Math.PI / 2;
-  for (let i = 0; i < 18; i++) {
-    const a = (i / 18) * Math.PI * 2;
-    const f = sph("#ffcf4a", 0.09, [Math.cos(a) * 0.92, seatY + 1.05 + Math.sin(a) * 0.92, -0.45], [1, 1, 0.5], 0.7);
-    f.scaling.y = 1.6;
+  // a ring of gold flames round the aura, and small jewels between them
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2;
+    if (Math.sin(a) < -0.55) continue; // not behind the seat
+    const f = add(MeshBuilder.CreateCylinder("murti", { height: 0.16, diameterTop: 0, diameterBottom: 0.075, tessellation: 8 }, scene), "#ffcf4a", 0.75, 0.6);
+    f.position.set(Math.cos(a) * 0.95, seatY + 1.05 + Math.sin(a) * 0.95, -0.45);
     f.rotation.z = a - Math.PI / 2;
+    f.scaling.z = 0.45;
+    sph(i % 2 ? "#d81b2a" : "#2e86c1", 0.03, [Math.cos(a + 0.12) * 0.85, seatY + 1.05 + Math.sin(a + 0.12) * 0.85, -0.43], [1, 1, 0.5], 0.7);
   }
+  // a soft glow behind the head and shoulders
+  const halo = MeshBuilder.CreatePlane("murtiHalo", { size: 1.5 }, scene);
+  halo.parent = root;
+  halo.position.set(0, seatY + 1.1, -0.5);
+  halo.rotation.y = Math.PI;
+  halo.material = haloMat(scene);
+  halo.isPickable = false;
 
   // ---------------------------------------------------------------- Shiva lingam in front
+  // Polished black stone (a granite with a faint sparkle), on a moulded pitha; the jaladhari spout runs to
+  // Mahadev's left. A brass Sheshnag rises behind and spreads five hoods over it; bilva, a white dhatura and a
+  // ring of mogra and marigold at its foot; the tripundra in ash with a dot of chandan (never kumkum on the
+  // linga); the copper jaladhara drips from above.
+  // (Every lingam part sits at z >= 1 in the murti's space: the radiant form in LokDarshan leaves those out.)
   const lz = 1.55;
-  cy("#3b3b3b", 0.3, 0.7, 0.8, [0, 0.15, lz], 20, 0.15); // base
-  const yoni = add(MeshBuilder.CreateCylinder("murti", { height: 0.12, diameter: 0.95, tessellation: 24 }, scene), "#2f2f2f", 0.15, 0.4);
-  yoni.position.set(0, 0.36, lz);
-  bx("#2f2f2f", 0.18, 0.08, 0.4, [0.55, 0.36, lz], [0, 0, -0.08], 0.15); // spout (jalaadhari)
-  const linga = add(MeshBuilder.CreateCapsule("murti", { height: 0.62, radius: 0.16, tessellation: 18, capSubdivisions: 6 }, scene), "#1f1f1f", 0.15, 0.5);
-  linga.position.set(0, 0.62, lz);
-  for (let i = 0; i < 3; i++) bx(ASH, 0.24, 0.016, 0.02, [0, 0.66 + i * 0.03, lz + 0.155], [0, 0, 0], 0.6);
-  sph("#c0392b", 0.03, [0, 0.715, lz + 0.165], [1, 1, 0.5], 0.6);
-  // bilva leaves and flowers on top
+  const stone = granite(scene);
+  const brass = new StandardMaterial("murtiBrass", scene);
+  brass.diffuseColor = Color3.FromHexString("#caa03a");
+  brass.specularColor = new Color3(1, 0.85, 0.55);
+  brass.specularPower = 48;
+  brass.emissiveColor = new Color3(0.2, 0.14, 0.04);
+  const atL = (m: Mesh, y = 0) => {
+    m.parent = root;
+    m.position.set(0, y, lz);
+    return m;
+  };
+  const lathe = (name: string, prof: [number, number][], mt: StandardMaterial, y: number, tess = 40) =>
+    atL(MeshBuilder.CreateLathe(name, { shape: prof.map(([r, h]) => new Vector3(r, h, 0)), tessellation: tess, closed: true, sideOrientation: Mesh.DOUBLESIDE }, scene), y);
+  // base drum with mouldings, and the pitha (yoni) whose top is at 0.42, rim 0.475
+  lathe("murtiLingaBase", [[0, 0], [0.42, 0], [0.42, 0.04], [0.39, 0.06], [0.37, 0.2], [0.4, 0.23], [0.42, 0.25], [0.44, 0.3], [0, 0.3]], stone, 0).material = stone;
+  lathe("murtiYoni", [[0, 0.3], [0.44, 0.3], [0.47, 0.33], [0.46, 0.355], [0.475, 0.385], [0.49, 0.41], [0.475, 0.425], [0.44, 0.42], [0.2, 0.42], [0, 0.42]], stone, 0).material = stone;
+  // a brass band round the pitha's lip
+  const band = atL(MeshBuilder.CreateTorus("murtiYoniBand", { diameter: 0.97, thickness: 0.018, tessellation: 48 }, scene), 0.415);
+  band.material = brass;
+  // the spout (jalaadhari): a long, tapering lip with a channel down its middle, to the murti's left (+x here)
+  const spout = atL(MeshBuilder.CreateSphere("murtiSpout", { diameter: 1, segments: 16 }, scene), 0.385);
+  spout.scaling.set(0.62, 0.075, 0.19);
+  spout.rotation.z = -0.08;
+  spout.position.x = 0.5;
+  spout.material = stone;
+  const channel = atL(MeshBuilder.CreateBox("murtiSpoutChannel", { width: 0.4, height: 0.004, depth: 0.035 }, scene), 0.421);
+  channel.position.x = 0.52;
+  channel.rotation.z = -0.08;
+  channel.material = M("#0d0d0f", 0.02, 0.6);
+  // the linga: a smooth, slightly egg-shaped bana
+  const linga = atL(MeshBuilder.CreateCapsule("murtiLinga", { height: 0.62, radius: 0.16, tessellation: 40, capSubdivisions: 12 }, scene), 0.62);
+  linga.material = stone;
+  // tripundra: three lines of ash round the front, and a dot of chandan
+  const ash = M(ASH, 0.55, 0.05);
   for (let i = 0; i < 3; i++) {
-    const leaf = sph("#3f8f3a", 0.09, [Math.cos(i * 2.1) * 0.05, 0.93, lz + Math.sin(i * 2.1) * 0.05], [1, 0.25, 1.8], 0.3);
-    leaf.rotation.y = i * 2.1;
+    const arc: Vector3[] = [];
+    for (let k = 0; k <= 12; k++) {
+      const a = -0.95 + (k / 12) * 1.9;
+      arc.push(new Vector3(Math.sin(a) * 0.163, 0.655 + i * 0.032, Math.cos(a) * 0.163));
+    }
+    const t = atL(MeshBuilder.CreateTube("murtiTripundra", { path: arc, radius: 0.0075, tessellation: 6, cap: Mesh.CAP_ALL }, scene));
+    t.material = ash;
   }
-  sph("#f1c40f", 0.07, [0.18, 0.44, lz + 0.25], [1, 1, 1], 0.45);
-  sph("#e67e22", 0.07, [-0.2, 0.44, lz + 0.2], [1, 1, 1], 0.45);
+  const bindu = atL(MeshBuilder.CreateSphere("murtiBindu", { diameter: 0.032, segments: 10 }, scene), 0.687);
+  bindu.position.z = lz + 0.16;
+  bindu.scaling.set(1, 1, 0.45);
+  bindu.material = M("#f0b13a", 0.55, 0.2);
+  // a ring of white mogra and marigold where the linga meets the pitha
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2;
+    const f = atL(MeshBuilder.CreateSphere("murtiLingaFlower", { diameter: 0.05, segments: 8 }, scene), 0.44);
+    f.position.x = Math.cos(a) * 0.185;
+    f.position.z = lz + Math.sin(a) * 0.185;
+    f.scaling.set(1, 0.7, 1);
+    f.material = i % 3 === 0 ? M("#f39c12", 0.45) : M("#fffdf3", 0.5);
+  }
+  // bilva (three leaves on a stem) and a white dhatura on the crown
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+      const lf = atL(MeshBuilder.CreateSphere("murtiBilva", { diameter: 0.08, segments: 8 }, scene), 0.925 + i * 0.006);
+      const a = i * 2.1 + (j - 1) * 0.7;
+      lf.position.x = Math.cos(a) * 0.045;
+      lf.position.z = lz + Math.sin(a) * 0.045;
+      lf.scaling.set(0.45, 0.12, 1);
+      lf.rotation.set(0.25, -a + Math.PI / 2, 0);
+      lf.material = M("#3f8f3a", 0.3, 0.35);
+    }
+  }
+  const dhatura = atL(MeshBuilder.CreateCylinder("murtiDhatura", { height: 0.07, diameterTop: 0.07, diameterBottom: 0.012, tessellation: 10 }, scene), 0.96);
+  dhatura.position.z = lz + 0.04;
+  dhatura.rotation.x = 0.9;
+  dhatura.material = M("#fbf7ee", 0.55);
+  // a silver crescent moon on the crown, toward the devotee
+  const moonL: Vector3[] = [];
+  for (let k = 0; k <= 14; k++) {
+    const a = -1.25 + (k / 14) * 2.5;
+    moonL.push(new Vector3(Math.sin(a) * 0.085, 0.86 + Math.cos(a) * 0.05, 0.12 + Math.cos(a) * 0.03));
+  }
+  const silver = new StandardMaterial("murtiSilver", scene);
+  silver.diffuseColor = new Color3(0.86, 0.87, 0.9);
+  silver.specularColor = new Color3(1, 1, 1);
+  silver.specularPower = 80;
+  silver.emissiveColor = new Color3(0.22, 0.22, 0.24);
+  const crescent = atL(MeshBuilder.CreateTube("murtiChandra", { path: moonL, radiusFunction: (i) => 0.004 + Math.sin((i / 14) * Math.PI) * 0.011, tessellation: 8, cap: Mesh.CAP_ALL }, scene));
+  crescent.material = silver;
+  // strands of white mogra draped from the crown down the sides, each ending at the flower ring
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < 9; k++) {
+      const v = k / 8;
+      const a = side * (0.55 + v * 0.35);
+      const r = 0.162 + 0.006;
+      const y = 0.9 - v * 0.42;
+      const f = atL(MeshBuilder.CreateSphere("murtiMogra", { diameter: 0.028, segments: 6 }, scene), y);
+      f.position.x = Math.sin(a) * r * (0.55 + 0.45 * Math.min(1, v * 3));
+      f.position.z = lz + Math.cos(a) * r * (0.55 + 0.45 * Math.min(1, v * 3)) * 0.9;
+      f.material = k % 4 === 3 ? M("#f39c12", 0.45) : M("#fffdf3", 0.5);
+    }
+  }
   // copper jaladhara (kalash) hanging above, dripping water
-  cy("#b87333", 0.22, 0.12, 0.2, [0, 2.75, lz], 14, 0.35);
+  const pot = lathe("murtiJaladhara", [[0, 0], [0.05, 0.01], [0.11, 0.08], [0.12, 0.14], [0.085, 0.21], [0.06, 0.24], [0.08, 0.26], [0, 0.26]], M("#b87333", 0.3, 0.6), 2.62, 24);
+  pot.material = M("#b87333", 0.3, 0.6);
   for (const x of [-0.08, 0.08]) limb("#7a5230", [x, 2.87, lz], [x * 3, 3.9, lz], 0.006);
   const drop = add(MeshBuilder.CreateSphere("murtiDrop", { diameter: 0.03, segments: 6 }, scene), "#bfe9ff", 0.8);
   drop.position.set(0, 2.6, lz);
   drop.scaling.y = 1.6;
 
   return { root, drop, lingamTop: new Vector3(0, 0.95, lz) };
+}
+
+/** Polished black stone with a faint grain and sparkle, shared by every lingam (one small texture). */
+function granite(scene: Scene): StandardMaterial {
+  const have = scene.getMaterialByName("murtiGranite") as StandardMaterial | null;
+  if (have) return have;
+  const tex = new DynamicTexture("murtiGraniteTex", { width: 128, height: 128 }, scene, true);
+  const c = tex.getContext() as unknown as CanvasRenderingContext2D;
+  c.fillStyle = "#1b1b1e";
+  c.fillRect(0, 0, 128, 128);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 900; i++) {
+    const v = 20 + Math.floor(rnd() * 40);
+    c.fillStyle = `rgb(${v},${v},${v + 4})`;
+    c.fillRect(rnd() * 128, rnd() * 128, 1 + rnd() * 2, 1 + rnd() * 2);
+  }
+  for (let i = 0; i < 60; i++) {
+    c.fillStyle = `rgba(190,190,200,${0.25 + rnd() * 0.4})`;
+    c.fillRect(rnd() * 128, rnd() * 128, 1, 1);
+  }
+  tex.update();
+  tex.wrapU = tex.wrapV = 1;
+  tex.uScale = 3;
+  tex.vScale = 3;
+  const m = new StandardMaterial("murtiGranite", scene);
+  m.diffuseTexture = tex;
+  m.diffuseColor = new Color3(1, 1, 1);
+  m.specularColor = new Color3(0.75, 0.75, 0.8);
+  m.specularPower = 70;
+  m.emissiveColor = new Color3(0.05, 0.05, 0.06);
+  return m;
+}
+
+/** A warm radial glow (additive), for the halo behind the murti. */
+function haloMat(scene: Scene): StandardMaterial {
+  const have = scene.getMaterialByName("murtiHaloMat") as StandardMaterial | null;
+  if (have) return have;
+  const tex = new DynamicTexture("murtiHaloTex", { width: 128, height: 128 }, scene, true);
+  const c = tex.getContext() as unknown as CanvasRenderingContext2D;
+  const g = c.createRadialGradient(64, 64, 4, 64, 64, 64);
+  g.addColorStop(0, "rgba(255,236,170,0.85)");
+  g.addColorStop(0.45, "rgba(255,200,90,0.35)");
+  g.addColorStop(1, "rgba(255,170,40,0)");
+  c.fillStyle = g;
+  c.fillRect(0, 0, 128, 128);
+  tex.update();
+  tex.hasAlpha = true;
+  const m = new StandardMaterial("murtiHaloMat", scene);
+  m.disableLighting = true;
+  m.emissiveTexture = tex;
+  m.opacityTexture = tex;
+  m.diffuseColor = Color3.Black();
+  m.specularColor = Color3.Black();
+  m.alphaMode = 1; // additive
+  m.backFaceCulling = false;
+  return m;
 }

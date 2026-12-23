@@ -1,6 +1,6 @@
 import type { Input } from "../input/Input";
 
-export type TouchMode = "hidden" | "foot" | "car" | "talk";
+export type TouchMode = "hidden" | "foot" | "car" | "talk" | "puja";
 
 type Btn = { el: HTMLDivElement; code: string; modes: TouchMode[]; show?: () => boolean };
 
@@ -28,6 +28,7 @@ export class TouchControls {
   private static readonly CHOICE = 70;
   private choiceBtns: HTMLDivElement[] = [];
   private eBtn!: HTMLDivElement;
+  private viewBtn!: HTMLDivElement;
   private eAboveBox = false;
 
   constructor(
@@ -39,6 +40,8 @@ export class TouchControls {
       choices: () => number;
       /** dialogue box top edge and centre, CSS px: the 1-4 buttons sit in a row just above it */
       choiceAnchor: () => { top: number; cx: number } | null;
+      /** the puja's mantra panel top edge, CSS px (null when it is not up): E and the eye button sit above it in portrait */
+      pujaTop?: () => number | null;
     },
   ) {
     const css = document.createElement("style");
@@ -152,7 +155,7 @@ export class TouchControls {
 
     // right-hand cluster (bottom-right): big E, jump / brake, car, prana / horn
     // E does nothing while a choice is asked, so it gives way to the numbered buttons
-    this.button("E", "KeyE", ["foot", "car", "talk"], { r: 26, b: 112, s: 78 }, () => this.mode !== "talk" || this.extra.choices() === 0);
+    this.button("E", "KeyE", ["foot", "car", "talk", "puja"], { r: 26, b: 112, s: 78 }, () => this.mode !== "talk" || this.extra.choices() === 0);
     this.eBtn = this.buttons[this.buttons.length - 1].el;
     // choices: big round 1, 2, 3, 4 (same look as E), placed above the dialogue box each frame
     for (let i = 1; i <= 4; i++) {
@@ -169,6 +172,10 @@ export class TouchControls {
     // top bar: ledger and pause (small)
     this.button("📜", "Tab", ["foot", "car"], { r: 64, t: 12, s: 42 }, undefined, true);
     this.button("❚❚", "Escape", ["foot", "car"], { r: 12, t: 12, s: 42 }, undefined, true);
+    // seated at the puja: change the camera view, and get up (held, like S on a keyboard)
+    this.button("👁", "KeyC", ["puja"], { r: 120, b: 124, s: 56 });
+    this.viewBtn = this.buttons[this.buttons.length - 1].el;
+    this.button("Get up", "KeyS", ["puja"], { r: 26, b: 26, s: 60 }, undefined, true);
     this.setMode("hidden");
   }
 
@@ -287,12 +294,21 @@ export class TouchControls {
    * place, so E moves to just above the box's top-right corner. Back to its place when the box closes.
    */
   private placeE() {
-    const a = this.mode === "talk" && innerWidth <= innerHeight ? this.extra.choiceAnchor() : null;
+    const portrait = innerWidth <= innerHeight;
+    const a = this.mode === "talk" && portrait ? this.extra.choiceAnchor() : null;
+    const pt = this.mode === "puja" && portrait ? (this.extra.pujaTop?.() ?? null) : null;
     if (a) {
       this.eBtn.style.bottom = `${Math.round(innerHeight - a.top + 10)}px`;
       this.eAboveBox = true;
+    } else if (pt !== null) {
+      // seated at the puja in portrait: E and the eye button above the mantra panel
+      const b = Math.round(innerHeight - pt + 10);
+      this.eBtn.style.bottom = `${b}px`;
+      this.viewBtn.style.bottom = `${b + 11}px`;
+      this.eAboveBox = true;
     } else if (this.eAboveBox) {
       this.eBtn.style.bottom = "112px";
+      this.viewBtn.style.bottom = "124px";
       this.eAboveBox = false;
     }
   }

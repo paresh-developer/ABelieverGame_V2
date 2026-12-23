@@ -301,7 +301,7 @@ export class LokDarshan {
     const form = buildShivaMurti(scene, Vector3.Zero(), 0);
     const parts2 = form.root.getChildMeshes(false) as Mesh[];
     // the form only: not the lingam, the jaladhara or the drop in front of it
-    const usable = parts2.filter((m) => m.getTotalVertices() > 0 && m.name !== "murtiDrop" && m.position.z < 1.0);
+    const usable = parts2.filter((m) => m.getTotalVertices() > 0 && m.name !== "murtiDrop" && m.name !== "murtiHalo" && m.position.z < 1.0);
     for (const m of parts2) if (!usable.includes(m)) m.dispose();
     // (their materials are the town's shared ones: leave them be)
     for (const m of usable) m.computeWorldMatrix(true);

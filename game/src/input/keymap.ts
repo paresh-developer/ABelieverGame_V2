@@ -22,6 +22,8 @@ export const KEYMAP = {
   choice3: ["Digit3", "Numpad3"],
   choice4: ["Digit4", "Numpad4"],
   advance: ["KeyE", "Enter"],
+  /** In the puja: the next camera view. */
+  view: ["KeyC"],
 } as const;
 
 export type Action = keyof typeof KEYMAP;

@@ -129,6 +129,7 @@ export class Game implements GameCtx {
         prana: () => this.player?.pranaUnlocked ?? false,
         choices: () => this.hud.choiceCount,
         choiceAnchor: () => this.hud.dialogueAnchor(),
+        pujaTop: () => this.puja?.panelTop() ?? null,
       });
       this.hud.touch = true;
       // a tap on the "[E] Talk to Pandit-ji" prompt is a press of its key
@@ -1071,7 +1072,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     this.dhvaja?.update(Wind.t);
     this.landscape.update(dt, this.scene.activeCamera!.position, this.focus(), sun.direction.scale(-1), sun.diffuse, this.atmosphere.skyTop, this.atmosphere.skyHorizon);
 
-    this.touch?.setMode(this.state !== "play" ? "hidden" : this.hud.dialogueActive ? "talk" : this.player.inVehicle ? "car" : "foot");
+    this.touch?.setMode(this.state !== "play" ? "hidden" : this.hud.dialogueActive ? "talk" : this.puja.active ? "puja" : this.player.inVehicle ? "car" : "foot");
     if (this.state === "start") {
       const t = performance.now() / 1000;
       this.cam.override = { pos: new Vector3(Math.sin(t * 0.05) * 62, 30, Math.cos(t * 0.05) * 62), target: new Vector3(0, 9, 10) };
