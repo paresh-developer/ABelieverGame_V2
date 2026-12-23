@@ -255,8 +255,10 @@ def synth(voice_id, text):
     v = model(c["model"])
     sr = v.config.sample_rate
     shift = 2 ** (c.get("pitch", 0) / 12)
-    cfg = SynthesisConfig(length_scale=c.get("length", 1.0) * shift)
-    pause = np.zeros(int(sr * 0.22), dtype=np.float32)
+    # noise: how much the intonation varies (Piper's default 0.667: flat), noisew: how much the length of each sound
+    # varies (0.8; above ~0.9 words come apart mid-sentence); pause: the breath between sentences (s)
+    cfg = SynthesisConfig(length_scale=c.get("length", 1.0) * shift, noise_scale=c.get("noise", 0.667), noise_w_scale=c.get("noisew", 0.8))
+    pause = np.zeros(int(sr * c.get("pause", 0.36)), dtype=np.float32)
     parts = []
     for sentence in v.phonemize(text):
         if not sentence:
@@ -275,7 +277,7 @@ def synth(voice_id, text):
     # trim the silence Piper leaves at both ends, keep a breath of it
     loud = np.flatnonzero(np.abs(y) > 0.02 * np.abs(y).max())
     if len(loud):
-        y = y[max(0, loud[0] - int(sr * 0.04)): loud[-1] + int(sr * 0.12)]
+        y = y[max(0, loud[0] - int(sr * 0.05)): loud[-1] + int(sr * 0.2)]
     # even loudness across voices (RMS of the speech), no clipping
     rms = np.sqrt(np.mean(y[np.abs(y) > 0.01 * np.abs(y).max()] ** 2)) or 1e-6
     y = y * (0.12 / rms)
@@ -285,7 +287,7 @@ def synth(voice_id, text):
     return y, sr
 
 
-def encode(ffmpeg, y, sr, fx, out):
+def encode(ffmpeg, y, sr, fx, out, room=True):
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
         tmp = f.name
     try:
@@ -295,12 +297,17 @@ def encode(ffmpeg, y, sr, fx, out):
             w.setframerate(sr)
             w.writeframes((np.clip(y, -1, 1) * 32767).astype(np.int16).tobytes())
         # a warmer, clearer voice: no rumble, a little presence, gentle compression
-        chain = ["highpass=f=75", "equalizer=f=3200:t=q:w=1.2:g=2", "acompressor=threshold=-20dB:ratio=2.5:attack=5:release=90:makeup=1"]
+        chain = ["highpass=f=70", "equalizer=f=2800:t=q:w=1.5:g=1.5", "acompressor=threshold=-22dB:ratio=2:attack=8:release=120:makeup=1"]
         if fx:
             chain.insert(1, fx)
+        if room:
+            # a small room: a voice in the air of a street or a home, not straight out of a box
+            chain.append("aecho=0.9:0.6:18|31:0.10|0.06")
+        # back to the loudness the lines had before the room and the gentler compression (about -24 dB mean)
+        chain.append("volume=5.5dB" if room else "volume=2dB")
         chain.append("alimiter=limit=0.95")
         subprocess.run([ffmpeg, "-v", "error", "-y", "-i", tmp, "-af", ",".join(chain), "-ac", "1", "-ar", "22050",
-                        "-c:a", "libmp3lame", "-b:a", "40k", str(out)], check=True)
+                        "-c:a", "libmp3lame", "-b:a", "64k", str(out)], check=True)
     finally:
         os.unlink(tmp)
 
@@ -335,7 +342,7 @@ def main():
         if out.exists() and not a.force:
             continue
         y, sr = synth(v, r)
-        encode(ffmpeg, y, sr, CAST["voices"][v].get("fx"), out)
+        encode(ffmpeg, y, sr, CAST["voices"][v].get("fx"), out, CAST["voices"][v].get("room", True))
         made += 1
         if made % 50 == 0:
             print(f"  recorded {made}…", flush=True)
