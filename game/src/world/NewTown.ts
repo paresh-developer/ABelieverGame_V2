@@ -226,7 +226,9 @@ export function buildTekri(k: Kit) {
   const len = x0 - LANE_END_X;
   const lane = MeshBuilder.CreateBox("westLane", { width: len, height: 0.04, depth: 5.5 }, scene);
   lane.position.set((x0 + LANE_END_X) / 2, 0.03, WEST_LANE_Z);
-  lane.material = mat(scene, "#9a8c7a");
+  // a kachcha lane: packed earth, pebbles and dry grass (it was one flat grey-brown)
+  lane.material = grime.earth;
+  Grime.planarUV(lane, 3);
   const sg = sign(scene, ["Ratna Tekri · Picnic Point →", "રત્ન ટેકરી · रत्न टेकरी"], 4.6, 0.9, new Vector3(x0 - 1.2, 3.1, WEST_LANE_Z + 3.6), -Math.PI / 2, "#145a32");
   sg.isPickable = false;
   cyl(scene, "#7f8c8d", 0.1, 0.1, 3.2, x0 - 1.2, 0, WEST_LANE_Z + 3.6, 6);

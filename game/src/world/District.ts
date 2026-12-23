@@ -38,11 +38,20 @@ const PALETTE = {
   marble: "#efe6d6",
   saffron: "#f28c1e",
   gold: "#d9a520",
-  wood: "#7a4b2a",
+  wood: "#6e4a30",
   leaf: "#4f7d2c",
   leafDark: "#3d6624",
   trunk: "#6b4a32",
 };
+
+/** The shikhara's alternate tiers: a shade off the sandstone, not the orange of sandstoneDark. */
+const SHIKHARA_TIER = "#c99862";
+/** The marble steps and pillars, tinted through the stone texture (a warm cream). */
+const MARBLE_OUT = "#ece3d2";
+/** Flat colours that are wood (benches, counters, doors, the shoe stand), given grain before the merge. */
+const WOOD_HEX = ["#6e4a30", "#6d4c41", "#8b5e3c", "#8a5a2e"];
+/** The stone benches' seat and legs. */
+const STONE_BENCH_HEX = ["#b3a796", "#9c9080"];
 
 const HOUSE_COLOURS = ["#e8b4b8", "#8fd3c7", "#f3d27a", "#b7d97a", "#f2a65a", "#9ec5f0", "#e9e1c9", "#d6a2e8", "#f5f0e1", "#c9e4ca"];
 const SHOP_SIGNS: [string, string][] = [
@@ -90,6 +99,7 @@ export function buildDistrict(scene: Scene, low = false): District {
   const forest = new Forest(scene, low);
   const facades = new Facades(scene, low);
   const grime = new Grime(scene, low);
+  benchGrime = grime;
   facades.plaster = grime.plaster;
   const neem = (_s: Scene, x: number, z: number) => forest.plant(R() < 0.2 ? "gulmohar" : "neem", x, z);
 
@@ -367,6 +377,17 @@ export function buildDistrict(scene: Scene, low = false): District {
     // side walls of the shop front so the seller stands in a nook
     for (const zz of [-1, 1]) box(scene, sh.col, 1.6, 3, 0.3, front + dir * 0.8, 0, sh.z + zz * (sh.w / 2 - 0.15), { physics: true });
   }
+  // the forecourt between the footpath and the shop fronts: packed, dusty earth (the counters
+  // stood on the town's meadow grass)
+  {
+    const x0 = MARKET.halfW + WALK_W;
+    const z0 = -(OUTER + WALK_W);
+    for (const side of [-1, 1]) {
+      const fc = strip(PALETTE.earth, 11 - x0 + 0.6, z0 - MARKET.zEnd, side * (x0 + (11 - x0 + 0.6) / 2), (z0 + MARKET.zEnd) / 2, 0.025, 0.02);
+      fc.material = grime.earth;
+      Grime.planarUV(fc, 3);
+    }
+  }
   // market end wall / buildings across the street end
   box(scene, "#e59866", 30, 9, 6, 0, 0, MARKET.zEnd - 4, { physics: true }).isVisible = false;
   facades.building({ x: 0, z: MARKET.zEnd - 4, w: 30, d: 6, h: 9, face: new Vector3(0, 0, 1), colour: "#e59866", ground: "blank", group: "market" });
@@ -462,6 +483,21 @@ export function buildDistrict(scene: Scene, low = false): District {
   // gardens, the avenue of trees round the ring road and the belts of trees round the town
   plantGreenery(scene, forest, grime, low, BEACH_LANE_Z);
   forest.build(cast);
+
+  // wood and stone instead of flat colour on the town's benches, counters, doors and stands
+  // (grain along each plank, mapped in its own space; one shared material per colour)
+  {
+    const swaps = new Map<unknown, { m: StandardMaterial; tile: number }>();
+    for (const hex of WOOD_HEX) swaps.set(mat(scene, hex), { m: grime.wood(hex), tile: 1.2 });
+    for (const hex of STONE_BENCH_HEX) swaps.set(mat(scene, hex), { m: grime.stone(hex), tile: 1 });
+    for (const m of scene.meshes) {
+      if (existing.has(m) || !(m instanceof Mesh) || m.hasThinInstances) continue;
+      const sw = swaps.get(m.material);
+      if (!sw) continue;
+      m.material = sw.m;
+      Grime.localBoxUV(m, sw.tile);
+    }
+  }
 
   for (const m of scene.meshes) {
     if (m.name !== "matka") m.receiveShadows = true;
@@ -672,7 +708,7 @@ function buildTemple(scene: Scene, root: TransformNode, cast: (m: AbstractMesh) 
     const t = i / tiers;
     const w = 8.2 * (1 - 0.7 * Math.pow(t, 1.45));
     const y = baseY + i * tierH;
-    cast(box(scene, i % 2 ? PALETTE.sandstone : PALETTE.sandstoneDark, w, tierH * 0.92, w, 0, y, cz));
+    cast(box(scene, i % 2 ? PALETTE.sandstone : SHIKHARA_TIER, w, tierH * 0.92, w, 0, y, cz));
     // central projection (bhadra) on each face
     box(scene, PALETTE.sandstone, w * 0.42, tierH * 0.92, w + 0.5, 0, y, cz);
     box(scene, PALETTE.sandstone, w + 0.5, tierH * 0.92, w * 0.42, 0, y, cz);
@@ -746,19 +782,37 @@ function buildTemple(scene: Scene, root: TransformNode, cast: (m: AbstractMesh) 
   bench(scene, -16.5, -5, -Math.PI / 2, true);
 
   // tulsi vrindavan in the courtyard
-  box(scene, "#d35400", 1.1, 1.1, 1.1, 9, 0, 0);
-  for (let i = 0; i < 5; i++) sphere(scene, "#27ae60", 0.45, 9 + (i % 2 ? 0.2 : -0.2), 1.3 + i * 0.12, (i % 3) * 0.15 - 0.15, 4);
+  const vrindavan = box(scene, "#b8603a", 1.1, 1.1, 1.1, 9, 0, 0);
+  vrindavan.material = grime.stone("#b8603a");
+  Grime.boxUV(vrindavan, 1);
+  for (let i = 0; i < 5; i++) sphere(scene, "#4f7a36", 0.45, 9 + (i % 2 ? 0.2 : -0.2), 1.3 + i * 0.12, (i % 3) * 0.15 - 0.15, 4);
   collider(scene, 1.1, 1.1, 1.1, 9, 0, 0);
 
   // every sandstone surface of the temple (shikhara tiers, gate, roofs, plinths) in weathered
   // sandstone blocks instead of flat colour
-  for (const hex of [PALETTE.sandstone, PALETTE.sandstoneDark]) {
+  for (const hex of [PALETTE.sandstone, PALETTE.sandstoneDark, SHIKHARA_TIER]) {
     const flat = mat(scene, hex);
     for (const m of scene.meshes) {
       if (before.has(m) || m.material !== flat || !(m instanceof Mesh)) continue;
       m.material = grime.stone(hex);
       Grime.boxUV(m, 2);
     }
+  }
+  // the marble outside the sanctum (the steps up to the jagati, the mandapa pillars) in cream
+  // marble blocks too: flat white boxes glared in the sun. (The sanctum's own floor, z >= gz0, is
+  // left as it is.)
+  {
+    const flat = mat(scene, PALETTE.marble);
+    for (const m of scene.meshes) {
+      if (before.has(m) || m.material !== flat || !(m instanceof Mesh) || m.position.z >= gz0) continue;
+      m.material = grime.stone(MARBLE_OUT);
+      Grime.boxUV(m, 1.2);
+    }
+  }
+  // Nandi in dark basalt, as he is carved in Gujarat's Shiva temples
+  for (const m of nandi.getChildMeshes()) {
+    m.material = grime.stone(m.material === mat(scene, "#566573") ? "#4a4c50" : "#6b6b6b");
+    Grime.localBoxUV(m as Mesh, 0.8);
   }
 
   void root;
@@ -768,6 +822,8 @@ function buildTemple(scene: Scene, root: TransformNode, cast: (m: AbstractMesh) 
 
 /** Every bench in town, for sitting on: centre and facing (the sitter faces rotY + PI). */
 export const BENCHES: { x: number; z: number; rotY: number; y: number }[] = [];
+/** The town's textures, for benches placed after the district is built (Dadi's bench). */
+let benchGrime: Grime | null = null;
 
 /** A bench at (x, z) turned rotY (any angle); y: the ground under it (the tekri's top is 26 m up). */
 export function bench(scene: Scene, x: number, z: number, rotY: number, stone = false, y = 0) {
@@ -776,9 +832,15 @@ export function bench(scene: Scene, x: number, z: number, rotY: number, stone = 
   n.position.set(x, y, z);
   n.rotation.y = rotY;
   const top = stone ? "#b3a796" : "#6d4c41";
-  box(scene, top, 1.8, 0.08, 0.5, 0, 0.45, 0, { parent: n });
-  box(scene, top, 1.8, 0.4, 0.06, 0, 0.55, 0.24, { parent: n });
-  for (const sx of [-0.8, 0.8]) box(scene, stone ? "#9c9080" : "#333", stone ? 0.16 : 0.08, 0.45, 0.45, sx, 0, 0, { parent: n });
+  const g = benchGrime?.getScene() === scene ? benchGrime : null;
+  const dress = (m: Mesh, hex: string) => {
+    if (!g || hex === "#333") return;
+    m.material = stone ? g.stone(hex) : g.wood(hex);
+    Grime.localBoxUV(m, stone ? 1 : 1.2);
+  };
+  dress(box(scene, top, 1.8, 0.08, 0.5, 0, 0.45, 0, { parent: n }), top);
+  dress(box(scene, top, 1.8, 0.4, 0.06, 0, 0.55, 0.24, { parent: n }), top);
+  for (const sx of [-0.8, 0.8]) dress(box(scene, stone ? "#9c9080" : "#333", stone ? 0.16 : 0.08, 0.45, 0.45, sx, 0, 0, { parent: n }), stone ? "#9c9080" : "#333");
   collider(scene, 1.8, 0.6, 0.5, x, y, z, 0, rotY);
 }
 

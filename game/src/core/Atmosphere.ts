@@ -156,13 +156,20 @@ export class Atmosphere {
     this.sunDisc.isVisible = n > 0.5 || elev > -0.03;
     this.sunDisc.scaling.setAll(lerp(1, 0.5, n));
 
-    const sunCol = Color3.Lerp(new Color3(1, 0.86, 0.66), new Color3(1, 0.45, 0.2), p);
+    // midday (the day clock only, the sun above ~20°): the golden-hour palette gives way to a
+    // clear blue sky, near-white sunlight and a thin, pale haze. Mission 1's sun never climbs
+    // past 22°, so its first evening keeps its look.
+    const nd = sun ? Math.max(0, Math.min(1, (sun.elev - 20) / 28)) : 0;
+    const noon = nd * nd * (3 - 2 * nd);
+    const sunCol = Color3.Lerp(Color3.Lerp(new Color3(1, 0.86, 0.66), new Color3(1, 0.45, 0.2), p), new Color3(1, 0.96, 0.9), noon);
     this.sun.diffuse = Color3.Lerp(sunCol, new Color3(0.55, 0.66, 0.95), n);
-    this.sun.intensity = lerp(lerp(2.1, 0.25, Math.pow(p, 1.3)), 0.5, n);
-    this.hemi.diffuse = Color3.Lerp(Color3.Lerp(new Color3(0.75, 0.78, 0.9), new Color3(0.42, 0.38, 0.58), p), new Color3(0.42, 0.5, 0.78), n);
-    this.hemi.groundColor = Color3.Lerp(Color3.Lerp(new Color3(0.45, 0.36, 0.28), new Color3(0.18, 0.12, 0.14), p), new Color3(0.12, 0.12, 0.17), n);
+    this.sun.intensity = lerp(lerp(lerp(2.1, 0.25, Math.pow(p, 1.3)), 1.8, noon), 0.5, n);
+    // the sky's fill: blue by day; at dusk enough of the afterglow that a street in shade still
+    // reads (it fell nearly black), warm bounce off the dusty ground
+    this.hemi.diffuse = Color3.Lerp(Color3.Lerp(Color3.Lerp(new Color3(0.75, 0.78, 0.9), new Color3(0.56, 0.5, 0.66), p), new Color3(0.8, 0.86, 0.98), noon), new Color3(0.42, 0.5, 0.78), n);
+    this.hemi.groundColor = Color3.Lerp(Color3.Lerp(Color3.Lerp(new Color3(0.45, 0.36, 0.28), new Color3(0.26, 0.18, 0.16), p), new Color3(0.5, 0.44, 0.36), noon), new Color3(0.12, 0.12, 0.17), n);
     // night stays readable: a game night, not a black screen
-    this.hemi.intensity = lerp(lerp(0.65, 0.42, p), 0.62, n);
+    this.hemi.intensity = lerp(lerp(lerp(0.65, 0.6, p), 0.7, noon), 0.62, n);
 
     const oc = Math.max(0, Math.min(1, overcast));
     // under cloud the sun's light goes soft and flat: weaker, and its shadows fade
@@ -170,12 +177,13 @@ export class Atmosphere {
     this.hemi.intensity *= 1 - 0.12 * oc;
     this.shadows.darkness = 0.3 + 0.55 * oc;
     const grey = (c: Color3, k = 1) => Color3.Lerp(c, new Color3(0.55, 0.58, 0.62).scale(lerp(1, 0.35, Math.max(p * 0.6, n))), oc * k);
-    const top0 = Color3.Lerp(Color3.Lerp(new Color3(0.36, 0.55, 0.82), new Color3(0.12, 0.12, 0.32), p), new Color3(0.05, 0.08, 0.2), n);
+    const top0 = Color3.Lerp(Color3.Lerp(Color3.Lerp(new Color3(0.36, 0.55, 0.82), new Color3(0.12, 0.12, 0.32), p), new Color3(0.26, 0.48, 0.84), noon), new Color3(0.05, 0.08, 0.2), n);
     const top = grey(top0);
-    const mid0 = Color3.Lerp(Color3.Lerp(new Color3(0.86, 0.75, 0.62), new Color3(0.72, 0.36, 0.38), p), new Color3(0.11, 0.15, 0.3), n);
+    // (the afternoon's middle sky a softer, less brown beige; blue at noon)
+    const mid0 = Color3.Lerp(Color3.Lerp(Color3.Lerp(new Color3(0.8, 0.75, 0.68), new Color3(0.72, 0.36, 0.38), p), new Color3(0.56, 0.7, 0.88), noon), new Color3(0.11, 0.15, 0.3), n);
     // the town's lights leave a faint warm glow on the horizon at night
     const mid = grey(mid0);
-    const horizon0 = Color3.Lerp(Color3.Lerp(new Color3(1, 0.78, 0.5), new Color3(1, 0.5, 0.25), p), new Color3(0.3, 0.26, 0.32), n);
+    const horizon0 = Color3.Lerp(Color3.Lerp(Color3.Lerp(new Color3(1, 0.78, 0.5), new Color3(1, 0.5, 0.25), p), new Color3(0.86, 0.88, 0.88), noon), new Color3(0.3, 0.26, 0.32), n);
     const horizon = grey(horizon0, 0.9);
     this.skyTop = top;
     this.skyHorizon = horizon;
@@ -193,16 +201,18 @@ export class Atmosphere {
     this.stars.setEnabled(n > 0.02);
     this.starMat.alpha = n;
 
-    const fog0 = Color3.Lerp(Color3.Lerp(new Color3(0.93, 0.78, 0.6), new Color3(0.5, 0.33, 0.35), p), new Color3(0.12, 0.14, 0.24), n);
+    // the afternoon haze a little thinner and less orange (the town and the hills were drowned
+    // in it from the tekri); a pale, thin dust haze at noon
+    const fog0 = Color3.Lerp(Color3.Lerp(Color3.Lerp(new Color3(0.9, 0.79, 0.64), new Color3(0.5, 0.33, 0.35), p), new Color3(0.8, 0.83, 0.86), noon), new Color3(0.12, 0.14, 0.24), n);
     const fog = grey(fog0);
     this.scene.fogColor = fog;
-    this.baseFog = lerp(lerp(0.0045, 0.006, p), 0.0075, n) * (1 + oc * 1.4);
+    this.baseFog = lerp(lerp(lerp(0.004, 0.006, p), 0.003, noon), 0.0075, n) * (1 + oc * 1.4);
     this.scene.fogDensity = this.baseFog * this.fogLift;
     // the sun touches the horizon at progress ~0.85 (22° → -4°): the birds go home as it sets
     const dusk = Math.max(0, Math.min(1, (p - 0.8) / 0.12));
     Atmosphere.dark = Math.max(n, dusk * dusk * (3 - 2 * dusk));
     this.scene.clearColor = Color4.FromColor3(fog, 1);
-    const disc = Color3.Lerp(new Color3(1, 0.88, 0.6), new Color3(1, 0.45, 0.2), p);
+    const disc = Color3.Lerp(Color3.Lerp(new Color3(1, 0.88, 0.6), new Color3(1, 0.45, 0.2), p), new Color3(1, 0.97, 0.88), noon);
     (this.sunDisc.material as StandardMaterial).emissiveColor = Color3.Lerp(disc, new Color3(0.92, 0.94, 1), n);
   }
 }

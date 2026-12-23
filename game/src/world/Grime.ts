@@ -85,6 +85,9 @@ export class Grime {
   /** Ashlar blocks and weathering, near white: multiplies over a stone colour (see stone()). */
   readonly stoneTex: Texture;
   private stoneMats = new Map<string, StandardMaterial>();
+  /** Wood grain, near white along u: multiplies over a wood colour (see wood()). */
+  readonly woodTex: Texture;
+  private woodMats = new Map<string, StandardMaterial>();
   /** Multiplies over the facades' vertex colours (averages near white). */
   readonly plaster: Texture;
 
@@ -96,7 +99,8 @@ export class Grime {
     const k = S / 256; // feature scale
 
     const asphalt = make(scene, "gr_asphalt", S, (c, R) => {
-      c.fillStyle = "#57555a";
+      // sun-bleached, dusty grey (it read near black in the evening shade)
+      c.fillStyle = "#615f62";
       c.fillRect(0, 0, S, S);
       // tone variation, worn lighter where wheels run
       for (let i = 0; i < 22; i++) wrap(S, R() * S, R() * S, 60 * k, (x, y) => blob(c, x, y, (18 + R() * 40) * k, `rgba(${R() < 0.5 ? "30,30,34" : "120,116,110"},${0.08 + R() * 0.1})`, R));
@@ -219,8 +223,8 @@ export class Grime {
       const t = S / 2;
       for (let y = 0; y < 2; y++)
         for (let x = 0; x < 2; x++) {
-          const v = 222 + R() * 20;
-          c.fillStyle = `rgb(${v},${v - 6},${v - 18})`;
+          const v = 206 + R() * 22;
+          c.fillStyle = `rgb(${v},${v - 7},${v - 20})`;
           c.fillRect(x * t + 1.2, y * t + 1.2, t - 2.4, t - 2.4);
           // veins: a few soft wandering grey lines in each slab
           for (let n = 0; n < 3; n++) {
@@ -345,6 +349,47 @@ export class Grime {
       speckle(c, S, R, 2000 * k * k, 120, 255, 0.2);
     });
 
+    // wood: planks' grain running along u (see localBoxUV), knots, a darker worn edge; near white
+    // so a colour tints it (teak, sheesham, painted deal)
+    this.woodTex = make(scene, "gr_wood", S, (c, R) => {
+      c.fillStyle = "#ece6dc";
+      c.fillRect(0, 0, S, S);
+      // grain: long wavy streaks across the tile, light and dark
+      for (let i = 0; i < 70; i++) {
+        const y0 = R() * S;
+        const amp = (1 + R() * 3) * k;
+        const ph = R() * 6.28;
+        const dark = R() < 0.65;
+        c.strokeStyle = dark ? `rgba(90,70,50,${0.1 + R() * 0.22})` : `rgba(255,250,240,${0.12 + R() * 0.15})`;
+        c.lineWidth = (0.6 + R() * 1.8) * k + 0.3;
+        for (const dy of [0, -S, S]) {
+          c.beginPath();
+          for (let x = 0; x <= S; x += 4) {
+            const y = y0 + dy + Math.sin((x / S) * Math.PI * 2 * 2 + ph) * amp;
+            if (x === 0) c.moveTo(x, y);
+            else c.lineTo(x, y);
+          }
+          c.stroke();
+        }
+      }
+      // plank joints every quarter, a knot or two
+      for (let r = 1; r <= 4; r++) {
+        c.fillStyle = "rgba(60,45,30,0.35)";
+        c.fillRect(0, (r * S) / 4 - 1, S, 1.2);
+      }
+      for (let i = 0; i < 3; i++) {
+        const x = R() * S, y = R() * S, rr = (2 + R() * 3) * k;
+        wrap(S, x, y, rr * 3, (px, py) => {
+          c.fillStyle = "rgba(80,55,35,0.45)";
+          c.beginPath();
+          c.ellipse(px, py, rr * 2.2, rr, 0, 0, Math.PI * 2);
+          c.fill();
+        });
+      }
+      for (let i = 0; i < 10; i++) wrap(S, R() * S, R() * S, 50 * k, (x, y) => blob(c, x, y, (10 + R() * 30) * k, `rgba(${R() < 0.6 ? "100,85,65" : "255,250,240"},${0.05 + R() * 0.07})`, R));
+      speckle(c, S, R, 900 * k * k, 90, 230, 0.15);
+    });
+
     // grass: many short blades over a mottled green, a few clover patches and worn spots
     const grass = (base: string, bare: number) => (c: Ctx, R: () => number) => {
       c.fillStyle = base;
@@ -355,7 +400,7 @@ export class Grime {
         const x = R() * S;
         const y = R() * S;
         const g = 90 + R() * 90;
-        c.strokeStyle = `rgba(${Math.round(g * 0.55)},${Math.round(g)},${Math.round(g * 0.3)},${0.35 + R() * 0.4})`;
+        c.strokeStyle = `rgba(${Math.round(g * 0.62)},${Math.round(g)},${Math.round(g * 0.36)},${0.35 + R() * 0.4})`;
         c.lineWidth = 1;
         c.beginPath();
         c.moveTo(x, y);
@@ -364,8 +409,9 @@ export class Grime {
       }
       for (let i = 0; i < 10; i++) wrap(S, R() * S, R() * S, 16 * k, (x, y) => blob(c, x, y, (4 + R() * 7) * k, "rgba(70,120,40,0.35)", R));
     };
-    const lawn = make(scene, "gr_lawn", S, grass("#5f8f34", 2));
-    const meadow = make(scene, "gr_meadow", S, grass("#6e8a3c", 14));
+    // (dusty, olive greens: a town lawn in Gujarat, not a golf course)
+    const lawn = make(scene, "gr_lawn", S, grass("#5e8239", 3));
+    const meadow = make(scene, "gr_meadow", S, grass("#6b8240", 16));
     const hedge = make(scene, "gr_hedge", S, (c, R) => {
       c.fillStyle = "#3d6e23";
       c.fillRect(0, 0, S, S);
@@ -391,11 +437,18 @@ export class Grime {
     this.earth = m("grEarth", earth);
     this.lawn = m("grLawn", lawn);
     this.meadow = m("grMeadow", meadow);
+    // a touch darker and drier than the texture: lawns glowed lime in the noon sun
+    this.lawn.diffuseColor = new Color3(0.9, 0.88, 0.8);
+    this.meadow.diffuseColor = new Color3(0.9, 0.88, 0.8);
     this.hedge = m("grHedge", hedge);
     // light through the leaves, as on the trees: a hedge in shade is dark green, not black
     this.hedge.emissiveColor = new Color3(0.1, 0.13, 0.07);
     this.courtyard = m("grCourtyard", courtyard);
     this.plaza = m("grPlaza", plaza);
+  }
+
+  getScene() {
+    return this.scene;
   }
 
   /** A stone material: the ashlar texture tinted by `hex` (one per colour, shared). */
@@ -409,6 +462,43 @@ export class Grime {
       this.stoneMats.set(hex, mt);
     }
     return mt;
+  }
+
+  /** A wood material: the grain texture tinted by `hex` (one per colour, shared). Map with localBoxUV. */
+  wood(hex: string) {
+    let mt = this.woodMats.get(hex);
+    if (!mt) {
+      mt = new StandardMaterial(`grWood${hex}`, this.scene);
+      mt.diffuseTexture = this.woodTex;
+      mt.diffuseColor = Color3.FromHexString(hex);
+      mt.specularColor = new Color3(0.06, 0.06, 0.06);
+      mt.specularPower = 24;
+      this.woodMats.set(hex, mt);
+    }
+    return mt;
+  }
+
+  /**
+   * Box-projected UVs in the mesh's own space, `tile` metres per repeat, with u along the longer
+   * side of each face: grain runs down a plank or a counter whichever way it is turned (world-space
+   * boxUV would turn the grain with the bench).
+   */
+  static localBoxUV(mesh: Mesh, tile: number) {
+    const pos = mesh.getVerticesData(VertexBuffer.PositionKind);
+    const nrm = mesh.getVerticesData(VertexBuffer.NormalKind);
+    if (!pos || !nrm) return;
+    const bb = mesh.getBoundingInfo().boundingBox;
+    const ex = bb.maximum.x - bb.minimum.x, ey = bb.maximum.y - bb.minimum.y, ez = bb.maximum.z - bb.minimum.z;
+    const s = mesh.scaling;
+    const uv: number[] = [];
+    for (let i = 0; i < pos.length; i += 3) {
+      const x = (pos[i] * s.x) / tile, y = (pos[i + 1] * s.y) / tile, z = (pos[i + 2] * s.z) / tile;
+      const nx = Math.abs(nrm[i]), ny = Math.abs(nrm[i + 1]), nz = Math.abs(nrm[i + 2]);
+      if (ny >= nx && ny >= nz) uv.push(...(ex * s.x >= ez * s.z ? [x, z] : [z, x]));
+      else if (nx >= nz) uv.push(...(ez * s.z >= ey * s.y ? [z, y] : [y, z]));
+      else uv.push(...(ex * s.x >= ey * s.y ? [x, y] : [y, x]));
+    }
+    mesh.setVerticesData(VertexBuffer.UVKind, uv);
   }
 
   /** World-space box-projected UVs (each face from the two axes it spans): `tile` metres per repeat,

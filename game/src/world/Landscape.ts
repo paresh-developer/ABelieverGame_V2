@@ -79,18 +79,39 @@ uniform vec3 skyTop;
 uniform vec3 skyHorizon;
 uniform vec3 fogColor;
 uniform float fogDensity;
+float hsh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hsh(i), hsh(i + vec2(1.0, 0.0)), f.x), mix(hsh(i + vec2(0.0, 1.0)), hsh(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 void main() {
   vec3 N = normalize(vN);
   // steep faces are bare rock, gentle ones keep their scrub and soil
   float steep = smoothstep(0.82, 0.55, N.y);
   vec3 base = mix(vCol, vec3(0.47, 0.40, 0.33) * (0.9 + 0.2 * fract(sin(dot(floor(vWorld.xz * 0.15), vec2(12.9, 78.2))) * 43758.5)), steep * 0.75);
+  float dist = length(cameraPos - vWorld);
+  // the flat vertex colours broken up: big patches of scrub and scree on the far ridges, and
+  // close by soil, tufts and stones (faded out with distance before it can shimmer)
+  base *= 0.86 + 0.28 * vn(vWorld.xz * 0.035 + vWorld.y * 0.02);
+  float near = 1.0 - smoothstep(30.0, 140.0, dist);
+  float g = vn(vWorld.xz * 0.8) * 0.5 + vn(vWorld.xz * 3.1) * 0.32 + hsh(floor(vWorld.xz * 8.0)) * 0.18;
+  base *= mix(1.0, 0.8 + 0.4 * g, near);
+  // Ratna Tekri's top terrace: laid sandstone flags in staggered courses, earth in the joints
+  float dc = length(vWorld.xz - vec2(${HILL.x.toFixed(1)}, ${HILL.z.toFixed(1)}));
+  float terr = (1.0 - smoothstep(${(HILL.top - 1.4).toFixed(1)}, ${(HILL.top - 0.3).toFixed(1)}, dc)) * step(${(HILL.h - 1).toFixed(1)}, vWorld.y);
+  vec2 q = vWorld.xz / vec2(1.3, 0.9);
+  q.x += step(1.0, mod(floor(q.y), 2.0)) * 0.5;
+  vec2 fq = fract(q);
+  float joint = smoothstep(0.0, 0.04, fq.x) * smoothstep(1.0, 0.96, fq.x) * smoothstep(0.0, 0.06, fq.y) * smoothstep(1.0, 0.94, fq.y);
+  float flag = 0.86 + 0.2 * hsh(floor(q));
+  base = mix(base, base * mix(0.6, flag, joint), terr);
   // the low evening sun rakes across the ridges: warm lit faces, cool shaded ones
   float diff = max(dot(N, sunDir), 0.0);
   float wrap = max(dot(N, sunDir) * 0.5 + 0.5, 0.0);
   vec3 shade = skyTop * (0.28 + 0.14 * N.y);
   vec3 col = base * (shade + sunColor * (diff * 1.25 + wrap * 0.12));
   // aerial perspective: distant ridges go blue-grey, then dissolve into the evening haze
-  float dist = length(cameraPos - vWorld);
   float air = 1.0 - exp(-max(dist - 150.0, 0.0) * 0.0018);
   col = mix(col, mix(skyTop * 0.8, skyHorizon, 0.4) * 0.72, air * 0.6);
   float fog = exp(-pow(fogDensity * 0.24 * dist, 2.0));
@@ -352,7 +373,7 @@ export class Landscape {
         const earth = [0.58, 0.43, 0.3];
         c = c.map((q, k) => q + (earth[k] - q) * path);
         const top = 1 - smooth(HILL.top - 1, HILL.top + 0.2, dp);
-        const paving = [0.74, 0.68, 0.57];
+        const paving = [0.58, 0.51, 0.41]; // sandstone flags (the shader lights them ~1.4x at noon: they were near white)
         c = c.map((q, k) => q + (paving[k] - q) * top);
         col.push(c[0] * v, c[1] * v, c[2] * v, 1);
       }
