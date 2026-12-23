@@ -249,6 +249,14 @@ const LIMIT_KEYS = Object.keys(LIMITS) as (keyof J)[];
  */
 const RATE: Partial<Record<keyof J, number>> = { hy: 1.6, hz: 1.6, cL: 5, cR: 5, tL: 5, tR: 5, iL: 5, iR: 5, fsL: 6, fsR: 6, skirt: 4 };
 const RATE_ANGLE = 12;
+/**
+ * A joint's target that moves more than this in one frame has jumped (a new pose, a move or habit starting or ending,
+ * an animation handing back to standing), rather than moving as part of a motion: radians, or metres for the hips.
+ */
+const JUMP_ANGLE = 0.12;
+const JUMP_HIPS = 0.02;
+/** After a jump, how long (s) the joint takes to come up to its full blend speed (see apply). */
+const EASE_IN = 0.25;
 /** seated poses: sitting down, getting up and squatting blend over about a second, not in a fifth of one */
 const SEATED: Pose[] = ["sit", "bench", "squat"];
 
@@ -497,6 +505,11 @@ export class PersonModel {
   private seatBlend = 0;
   /** walking or running this frame */
   private moving = false;
+  /** the blend speed, smoothed (apply) */
+  private kNow = -1;
+  /** each joint's target last frame, and how far into its ease-in a joint is after its target jumped (apply) */
+  private lastTarget = new Map<keyof J, number>();
+  private easeT = new Map<keyof J, number>();
   /** A gesture made while sitting cross-legged (the katha's vachak talking, an ahuti at the havan, a pranam
    *  from the durrie): it moves the arms and head only, the legs stay crossed (they used to stand up). */
   private seatGest: "talk" | "give" | "pranam" | null = null;
@@ -2077,11 +2090,39 @@ export class PersonModel {
   private apply(target: J, k: number) {
     const j = this.j ?? target;
     const dt = this.dtNow;
-    if (j === target || k >= 1 || !(dt > 0)) for (const key of KEYS) j[key] = target[key];
-    else {
+    // the blend's own speed changes smoothly too: a pose that blended fast (the leap, k = dt*20) handing over to one
+    // that blends slowly would otherwise halve every joint's speed in one frame
+    // (after a scripted animation that sets the joints outright, k = 1, the next blend starts at its own speed: its
+    // targets jump, so every joint eases in anyway)
+    this.kNow = this.kNow < 0 ? k : this.kNow + (k - this.kNow) * Math.min(1, dt * 10);
+    const kk = Math.min(1, this.kNow);
+    if (j === target || k >= 1 || !(dt > 0)) {
       for (const key of KEYS) {
+        j[key] = target[key];
+        // (remembered, so a jump to the next pose's targets is seen)
+        this.lastTarget.set(key, target[key]);
+      }
+      this.kNow = -1;
+    } else {
+      for (const key of KEYS) {
+        const goal = target[key];
+        // a jump in the target: the joint sets off gently instead of at full speed in the first frame (a smoothed
+        // blend starts at its fastest, which read as a snap whenever a pose, a habit or a warm-up began or ended)
+        const last = this.lastTarget.get(key);
+        if (last !== undefined && Math.abs(goal - last) > (key === "hy" || key === "hz" ? JUMP_HIPS : JUMP_ANGLE)) this.easeT.set(key, 0);
+        this.lastTarget.set(key, goal);
+        let e = this.easeT.get(key);
+        let ke = kk;
+        if (e !== undefined) {
+          e += dt / EASE_IN;
+          if (e >= 1) this.easeT.delete(key);
+          else {
+            this.easeT.set(key, e);
+            ke *= e * e * (3 - 2 * e);
+          }
+        }
         const lim = (RATE[key] ?? RATE_ANGLE) * dt;
-        const d = (target[key] - j[key]) * k;
+        const d = (goal - j[key]) * ke;
         j[key] += d > lim ? lim : d < -lim ? -lim : d;
       }
     }
