@@ -610,6 +610,7 @@ export class Hud {
     const langBtn = this.button(`Dialogue: ${LANG_LABEL[lang()]}`, () => {
       const l = cycleLang();
       if (langBtn.textBlock) langBtn.textBlock.text = `Dialogue: ${LANG_LABEL[l]}`;
+      for (const b of this.guideButtons) if (b.textBlock) b.textBlock.text = tr("Game guide");
     });
     const voiceBtn = this.button(`Voices: ${voiceEnabled() ? "On" : "Off"}`, () => {
       setVoiceEnabled(!voiceEnabled());
@@ -639,6 +640,8 @@ export class Hud {
   }
 
   private nightButtons: Button[] = [];
+  /** The pause menu's "Game guide" button: relabelled when the dialogue language changes. */
+  private guideButtons: Button[] = [];
   /** Keep the menus' Night button in step after the N key. */
   syncNight() {
     for (const b of this.nightButtons) if (b.textBlock) b.textBlock.text = `Night: ${nightEnabled() ? "On" : "Off"}`;
@@ -741,6 +744,10 @@ export class Hud {
     p.addControl(text("Paused", 42, SAFFRON, true));
     p.addControl(this.button("Resume", onResume, true));
     p.addControl(this.button("Restart mission", onRestart));
+    // the illustrated guide (public/guide), in a new tab so the game keeps its place
+    const guideBtn = this.button(tr("Game guide"), () => window.open("guide/index.html", "_blank", "noopener"));
+    this.guideButtons = [guideBtn];
+    p.addControl(guideBtn);
     this.languageButtons(p);
     const ctl = text("Controls", 18, SAFFRON, true);
     ctl.paddingTop = "18px";

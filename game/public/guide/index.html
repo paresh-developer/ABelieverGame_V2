@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A Believer · Game guide</title>
+<style>
+  :root {
+    --saffron: #e8890c;
+    --deep: #7b3f00;
+    --ink: #2a1a0c;
+    --muted: #6b5640;
+    --paper: #fffaf0;
+    --card: #fff3dc;
+    --line: #ecd8b4;
+    --good: #2e7d32;
+    --bad: #b23a2a;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 17px/1.6 "Segoe UI", "Nirmala UI", system-ui, -apple-system, Roboto, "Noto Sans", sans-serif;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 0 18px 60px; }
+  header.top {
+    background: linear-gradient(160deg, #3a1f0a, #7b3f00 60%, #c86a0a);
+    color: #fff3dc;
+    padding: 34px 18px 28px;
+    text-align: center;
+  }
+  header.top h1 { margin: 0; font-size: 2.4em; letter-spacing: .08em; color: #ffc46b; }
+  header.top p { margin: 6px 0 0; color: #f6dca0; }
+  header.top .om { font-size: 1.6em; color: #ffc46b; }
+  .pdf { display: inline-block; margin-top: 14px; padding: 8px 18px; border-radius: 20px; background: #ffc46b; color: #2a1a0c; text-decoration: none; font-weight: 700; }
+  h2 { color: var(--deep); font-size: 1.6em; margin: 2.2em 0 .4em; padding-bottom: .2em; border-bottom: 3px solid var(--saffron); }
+  h3 { color: var(--deep); font-size: 1.25em; margin: 1.8em 0 .3em; }
+  h4 { margin: 1.3em 0 .2em; font-size: 1.05em; }
+  a { color: #a0520a; }
+  nav.toc { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 20px; margin-top: 22px; }
+  nav.toc h2 { border: 0; margin: .3em 0; font-size: 1.3em; }
+  nav.toc ol { margin: 0; padding-left: 1.3em; }
+  nav.toc ol ol { font-size: .95em; }
+  nav.toc li { margin: .15em 0; }
+  figure { margin: 1em 0 1.4em; }
+  figure img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); background: #2a1a0c; }
+  figcaption { font-size: .88em; color: var(--muted); margin-top: .35em; }
+  .step { background: #fff; border: 1px solid var(--line); border-left: 5px solid var(--saffron); border-radius: 10px; padding: 10px 16px; margin: 1em 0; }
+  .step h4 { margin-top: .3em; }
+  .where { font-size: .92em; color: var(--muted); }
+  .tip { background: #eef6ea; border-left: 4px solid var(--good); padding: 8px 14px; border-radius: 6px; margin: .8em 0; font-size: .95em; }
+  .warn { background: #fbeeea; border-left: 4px solid var(--bad); padding: 8px 14px; border-radius: 6px; margin: .8em 0; font-size: .95em; }
+  table { border-collapse: collapse; width: 100%; margin: .8em 0 1.2em; font-size: .93em; }
+  th, td { border: 1px solid var(--line); padding: 6px 9px; text-align: left; vertical-align: top; }
+  th { background: var(--card); color: var(--deep); }
+  .tw { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .good { color: var(--good); font-weight: 700; white-space: nowrap; }
+  .bad { color: var(--bad); font-weight: 700; white-space: nowrap; }
+  kbd { display: inline-block; min-width: 1.6em; padding: 0 .4em; border: 1px solid #c9a46a; border-bottom-width: 3px; border-radius: 5px; background: #fff3dc; font: 700 .85em/1.5 "Segoe UI", sans-serif; text-align: center; color: #3a220c; }
+  .say { font-style: italic; color: #5a3418; }
+  dl.gloss dt { font-weight: 700; color: var(--deep); margin-top: .7em; }
+  dl.gloss dt span { font-weight: 400; color: var(--muted); }
+  dl.gloss dd { margin: 0 0 0 1.2em; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 640px) {
+    body { font-size: 16px; }
+    .two { grid-template-columns: 1fr; }
+    header.top h1 { font-size: 1.9em; }
+    th, td { padding: 5px 6px; }
+  }
+  .back { font-size: .85em; }
+  footer { margin-top: 3em; color: var(--muted); font-size: .85em; text-align: center; }
+  @media print {
+    @page { size: A4; margin: 14mm 13mm; }
+    body { font-size: 11pt; background: #fff; }
+    header.top { background: #7b3f00 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .pdf, .back { display: none; }
+    h2 { break-before: page; }
+    nav.toc + section h2 { break-before: auto; }
+    figure, .step, table, .tip, .warn { break-inside: avoid; }
+    figure img { max-height: 95mm; width: auto; max-width: 100%; margin: 0 auto; }
+    a { color: inherit; text-decoration: none; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="om">ॐ</div>
+  <h1>A BELIEVER</h1>
+  <p>The game guide · Ratnapur, Mission 1 and Chapter 2</p>
+  <a class="pdf" href="A-Believer-guide.pdf" download>Download this guide as a PDF</a>
+</header>
+
+<div class="wrap">
+
+<nav class="toc" id="toc">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#about">What the game is</a></li>
+    <li><a href="#karma">Karma, dharma and Spiritual Health</a></li>
+    <li><a href="#controls">Controls</a>
+      <ol>
+        <li><a href="#keys">Keyboard and mouse</a></li>
+        <li><a href="#touch">Phone and tablet (touch)</a></li>
+      </ol>
+    </li>
+    <li><a href="#hud">The screen (HUD)</a></li>
+    <li><a href="#start">Starting, saving and the menus</a></li>
+    <li><a href="#m1">Mission 1: Sandhya Aarti Seva</a>
+      <ol>
+        <li><a href="#m1-meet">Meet Pandit-ji</a></li>
+        <li><a href="#m1-temple">The mandir: shoes, darshan, bell, Sadhu Baba</a></li>
+        <li><a href="#m1-dadi">Dadi at the crossing</a></li>
+        <li><a href="#m1-bazaar">The bazaar: chai, the cow, flowers, ghee</a></li>
+        <li><a href="#m1-wallet">The lost wallet</a></li>
+        <li><a href="#m1-aarti">Back to the mandir: the Sandhya Aarti</a></li>
+        <li><a href="#m1-end">The ending and your verdict</a></li>
+        <li><a href="#m1-table">Mission 1 karma at a glance</a></li>
+      </ol>
+    </li>
+    <li><a href="#ch2">Chapter 2: In Father's Place</a>
+      <ol>
+        <li><a href="#ch2-time">Days, nights and waiting</a></li>
+        <li><a href="#ch2-1">The dawn aarti, alone</a></li>
+        <li><a href="#ch2-2">Abhishek, with Pappa on the phone</a></li>
+        <li><a href="#ch2-3">The queue</a></li>
+        <li><a href="#ch2-4">Bhog, and prasad for everyone</a></li>
+        <li><a href="#ch2-5">The evening aarti, led by Arjun</a></li>
+        <li><a href="#ch2-table">Chapter 2 karma at a glance</a></li>
+      </ol>
+    </li>
+    <li><a href="#puja">How the puja works</a></li>
+    <li><a href="#town">Ratnapur after the story: daily seva</a></li>
+    <li><a href="#rules">Every deed and its karma</a></li>
+    <li><a href="#gloss">Glossary of Hindi and Gujarati words</a></li>
+  </ol>
+</nav>
+
+<!-- ============================================================ about -->
+<section id="about">
+<h2>1. What the game is</h2>
+<p><b>A Believer</b> is an open-world game set in <b>Ratnapur</b>, a small modern Gujarati town built round the old
+<b>Ratneshwar Mahadev Mandir</b> (a temple of Shiva). You play <b>Arjun</b>, a young man, the son of the temple's
+<b>Pandit-ji</b> (priest), back home in the town he grew up in.</p>
+<p>There is <b>no combat</b>: no weapons, no enemies, nothing to fight. The game is about <i>how</i> you live. The town is full
+of small tests: an old woman who can't cross the road, a wallet someone drops, a hungry cow, a chai you could walk off
+without paying for. Nobody forces a choice on you, and nothing tells you which is "right". Every deed is written in your
+<b>karma ledger</b>, and it moves your <b>Spiritual Health</b>.</p>
+<p>The story so far has two parts:</p>
+<ul>
+  <li><b>Mission 1, "Sandhya Aarti Seva"</b>: one golden evening. Pandit-ji sends you to the bazaar for marigolds and ghee before the evening aarti.</li>
+  <li><b>Chapter 2, "In Father's Place"</b>: Pappa (Pandit-ji) falls ill, and for two days you do his work at the mandir, with Mummy at home.</li>
+</ul>
+<p>After that, Ratnapur is yours: daily puja, the havan and katha, the river ghat, meditation under the peepal tree, and the townsfolk.</p>
+<p>The game runs fully on your own device. It needs no internet, and it plays the same in a desktop browser and on a phone.</p>
+<p>The dialogue can be read in <b>English, Hindi or Gujarati</b> (the <i>Dialogue</i> button in the menus), with optional voices.
+Indian words used in the game are explained in the <a href="#gloss">glossary</a> at the end.</p>
+</section>
+
+<!-- ============================================================ karma -->
+<section id="karma">
+<h2>2. Karma, dharma and Spiritual Health</h2>
+<p><b>Dharma</b> is right living: duty, honesty, kindness and respect. <b>Karma</b> is the deed and what comes back from it.
+The game keeps three numbers:</p>
+<ul>
+  <li><b>Punya</b>: merit from good deeds.</li>
+  <li><b>Paap</b>: demerit from wrong deeds.</li>
+  <li><b>Spiritual Health (SH)</b>, from 0 to 100: the saffron bar on the screen. You start a new game at <b>30</b>.</li>
+</ul>
+<p>Each deed adds punya or paap and moves SH up or down. Most good deeds count <b>once</b> (feeding the cow twice is not twice
+the punya); some can be repeated after a pause (giving daan, touching an elder's feet, picking up litter). You will see a small
+note at the right of the screen each time a deed is written.</p>
+
+<h3>What Spiritual Health does</h3>
+<div class="tw"><table>
+  <tr><th>SH</th><th>Effect</th></tr>
+  <tr><td><b>60 or more</b></td><td><b>Blessed.</b> The next time you offer pranam to Pandit-ji (while you are out shopping in Mission 1) or to Sadhu Baba, you receive <b>Aashirvad</b> (a blessing) and <b>Prana</b> unlocks: hold <kbd>Q</kbd> to sprint, with a blue Prana bar. The SH bar glows.</td></tr>
+  <tr><td><b>50 or more</b></td><td>If your Health ever runs out (a bad fall, a car crash), your prana holds you together and you keep going with 30 Health.</td></tr>
+  <tr><td><b>Below 50</b></td><td>Running out of Health sends you to Ratnapur Civil Hospital: a ₹50 fee and you start again at the plaza.</td></tr>
+  <tr><td><b>Below 20</b></td><td><b>Restless.</b> Pandit-ji notices: <span class="say">"Hmm… your mind seems restless, beta."</span></td></tr>
+</table></div>
+
+<h3>The verdict</h3>
+<p>At the end of Mission 1 (and on the ledger) the game sums up your day:</p>
+<div class="tw"><table>
+  <tr><th>Title</th><th>When</th></tr>
+  <tr><td><b>Dharmatma</b></td><td>SH 60 or more, and punya more than twice your paap.</td></tr>
+  <tr><td><b>Seeker</b></td><td>SH 40 or more, and punya at least equal to paap.</td></tr>
+  <tr><td><b>Lost in Maya</b></td><td>More paap than punya.</td></tr>
+  <tr><td><b>Ordinary Soul</b></td><td>Anything else: neither great punya nor great paap.</td></tr>
+</table></div>
+<p>Press <kbd>Tab</kbd> (or the 📜 button on a phone) at any time to open the <b>Karma Ledger</b>: every deed with its time, punya or paap and its effect on SH.</p>
+<figure><img src="img/ledger.jpg" alt="The karma ledger screen" loading="lazy"><figcaption>The Karma Ledger (<kbd>Tab</kbd>): your deeds so far, with punya, paap and Spiritual Health.</figcaption></figure>
+</section>
+
+<!-- ============================================================ controls -->
+<section id="controls">
+<h2>3. Controls</h2>
+<h3 id="keys">Keyboard and mouse</h3>
+<p>Click the game once to capture the mouse; then the mouse turns the camera. <kbd>Esc</kbd> releases it and pauses.</p>
+<div class="tw"><table>
+  <tr><th>Key</th><th>Does</th></tr>
+  <tr><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrow keys</td><td>Walk (relative to the camera)</td></tr>
+  <tr><td><kbd>Shift</kbd> (hold)</td><td>Run</td></tr>
+  <tr><td><kbd>Space</kbd></td><td>Jump · handbrake in a car</td></tr>
+  <tr><td>Mouse / wheel</td><td>Look around / zoom the camera</td></tr>
+  <tr><td><kbd>E</kbd></td><td>Interact (whatever the glowing prompt says) · next line of dialogue · hold to pour, stir or breathe</td></tr>
+  <tr><td><kbd>Enter</kbd></td><td>Next line of dialogue</td></tr>
+  <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td><td>Pick a choice in a dialogue (you can also click it)</td></tr>
+  <tr><td><kbd>F</kbd></td><td>Get in or out of the car</td></tr>
+  <tr><td><kbd>H</kbd></td><td>Horn (in the car)</td></tr>
+  <tr><td><kbd>Q</kbd> (hold)</td><td>Prana sprint (after Aashirvad)</td></tr>
+  <tr><td><kbd>M</kbd></td><td>Meditate where you stand (move to stop)</td></tr>
+  <tr><td><kbd>N</kbd></td><td>Night on / off (first evening only; later the days turn by themselves)</td></tr>
+  <tr><td><kbd>J</kbd></td><td>Seva Diary (Chapter 2 onwards)</td></tr>
+  <tr><td><kbd>Y</kbd></td><td>Look at your phone when it buzzes</td></tr>
+  <tr><td><kbd>Tab</kbd></td><td>Karma Ledger</td></tr>
+  <tr><td><kbd>Esc</kbd> or <kbd>P</kbd></td><td>Pause menu</td></tr>
+  <tr><td colspan="2"><b>In a puja:</b> <kbd>E</kbd> offer (hold <kbd>E</kbd> to pour or wave the lamp) · <kbd>C</kbd> next camera view · hold <kbd>S</kbd> to get up and leave</td></tr>
+</table></div>
+
+<h3 id="touch">Phone and tablet (touch)</h3>
+<p>On a phone or tablet the touch controls appear at once (a touchscreen laptop shows them the first time you touch the screen).</p>
+<figure><img src="img/touch.jpg" alt="The game on a phone with touch controls" loading="lazy"><figcaption>Touch controls: the joystick appears under your left thumb; the buttons sit at the bottom right.</figcaption></figure>
+<div class="tw"><table>
+  <tr><th>Touch</th><th>Does</th></tr>
+  <tr><td>Left thumb, anywhere in the lower left</td><td>A joystick appears where you touch: walk. Push it to the edge to run.</td></tr>
+  <tr><td>Right thumb, drag anywhere</td><td>Look around</td></tr>
+  <tr><td>Two fingers</td><td>Pinch to zoom the camera</td></tr>
+  <tr><td><b>E</b> (big button)</td><td>Interact · next line · hold to pour, stir or breathe. You can also <b>tap the glowing prompt itself</b>.</td></tr>
+  <tr><td><b>1 2 3 4</b></td><td>Appear above the dialogue box when there is a choice; or tap the choice in the box</td></tr>
+  <tr><td>⤒</td><td>Jump (on foot)</td></tr>
+  <tr><td>🚗</td><td>Get in or out of the car</td></tr>
+  <tr><td>Brake / 📯</td><td>Handbrake / horn (in the car)</td></tr>
+  <tr><td>Prana</td><td>Sprint (after Aashirvad)</td></tr>
+  <tr><td>🧘</td><td>Meditate where you stand</td></tr>
+  <tr><td>📜 / ❚❚ (top right)</td><td>Karma Ledger / Pause</td></tr>
+  <tr><td>👁 / Get up</td><td>In a puja: next camera view / hold to leave the puja</td></tr>
+</table></div>
+<div class="tip">Turn the phone sideways (landscape) for the widest view; portrait works too, and the dialogue box grows to stay readable.</div>
+</section>
+
+<!-- ============================================================ hud -->
+<section id="hud">
+<h2>4. The screen (HUD)</h2>
+<figure><img src="img/hud.jpg" alt="The game screen with its HUD" loading="lazy"><figcaption>The start of a new game on the plaza, with the mandir ahead.</figcaption></figure>
+<ul>
+  <li><b>Top left: your stats.</b> <i>Health</i> (red), <i>Spiritual Health</i> with its number (saffron; at 60 or more it glows and reads <i>✦ Aashirvad</i>), <i>Prana</i> (blue, only after Aashirvad) and your money in rupees (₹). A new game starts with ₹200.</li>
+  <li><b>Top centre: the objective.</b> What to do next, and below it a clock: in Mission 1 the countdown <i>Aarti in m:ss</i>; in Chapter 2 the day and time.</li>
+  <li><b>Marker beams.</b> A tall glowing beam and a ring on the ground mark where the objective is.</li>
+  <li><b>The minimap</b> (bottom right): the town from above, north up, with you as the arrow and the mandir marked ॐ.</li>
+  <li><b>The prompt</b> (bottom centre): when you are near something you can use, a glowing key and a line appear, for example <kbd>E</kbd> <i>Talk to Pandit-ji</i>.</li>
+  <li><b>Notes</b> (right): each deed, purchase and event, in a small card. Good deeds are warm gold, wrong ones red.</li>
+  <li><b>The dialogue box</b> (bottom): who speaks and what they say. <kbd>E</kbd> or a tap moves on; choices are numbered.</li>
+  <li><b>Banners</b> (centre): mission names, milestones and blessings.</li>
+  <li><b>Letterbox bars</b>: black bars top and bottom mean a cutscene (the aarti, a puja).</li>
+</ul>
+</section>
+
+<!-- ============================================================ start -->
+<section id="start">
+<h2>5. Starting, saving and the menus</h2>
+<figure><img src="img/title.jpg" alt="The title screen" loading="lazy"><figcaption>The title screen: Begin (or Continue / New journey), the language and sound buttons, and the controls.</figcaption></figure>
+<ul>
+  <li><b>Begin</b> starts a new game. Once you have a save, the title shows <b>Continue</b> (keeps your past choices) and <b>New journey</b> (starts every encounter fresh).</li>
+  <li>The game <b>saves by itself</b> at every important moment (purchases, milestones, sleeping). There is no save button.</li>
+  <li><b>The pause menu</b> (<kbd>Esc</kbd>, <kbd>P</kbd> or ❚❚): <i>Resume</i>, <i>Restart mission</i> (wipes the save and starts again), <i>Game guide</i> (this page, in a new tab), and the buttons <i>Dialogue</i> (English / Hindi / Gujarati), <i>Voices</i>, <i>Music</i>, <i>Night</i> and <i>Graphics</i> (quality; choose Low on an older phone).</li>
+</ul>
+<figure><img src="img/pause.jpg" alt="The pause menu with the Game guide button" loading="lazy"><figcaption>The pause menu. <i>Game guide</i> opens this guide in a new tab, so the game keeps its place.</figcaption></figure>
+</section>
+
+<!-- ============================================================ mission 1 -->
+<section id="m1">
+<h2>6. Mission 1: Sandhya Aarti Seva</h2>
+<p><b>Golden hour in Ratnapur.</b> You start on the town plaza with ₹200 and Spiritual Health 30. The Ratneshwar Mahadev Mandir
+stands to the north, straight ahead. The <b>bazaar</b> lies to the south, across the main road. Pandit-ji will send you there for
+marigolds and ghee. The shopping is quick; the real test is everything that happens on the way.</p>
+<div class="warn"><b>The clock:</b> the evening aarti begins <b>12 minutes</b> (real time) after the game starts. Once you have the money,
+the objective shows <i>Aarti in m:ss</i>. If you are not back with the flowers and ghee in time, the aarti begins without you
+and the seva doesn't count. Twelve minutes is plenty for everything below, so don't rush past the people.</div>
+
+<h3 id="m1-meet">Step 1 · Meet Pandit-ji</h3>
+<div class="step">
+  <h4>Objective: "Meet Pandit-ji at the Ratneshwar Mahadev Mandir"</h4>
+  <p class="where">Where: walk north from the plaza, through the mandir gate and up the front steps. Pandit-ji stands on the platform
+  near the door (follow the beam).</p>
+  <p>Press <kbd>E</kbd> <i>Talk to Pandit-ji</i>. Arjun first offers a full <b>dandavat pranam</b> (lying face down at his feet), and
+  Pandit-ji blesses him <span class="good">(+3 SH)</span>. If there isn't room to lie down, he folds his hands in a standing pranam instead.</p>
+  <p>Pandit-ji asks you to buy <b>marigold garlands from Kamla-ben</b> and <b>ghee from Gopal-bhai</b> for tonight's aarti, and gives
+  you <b>₹150</b>. His warning is the heart of the mission: <span class="say">"Mahadev is watching how you walk, not only where you walk."</span></p>
+</div>
+<div class="two">
+  <figure><img src="img/m1-pranam.jpg" alt="Arjun's dandavat pranam before Pandit-ji" loading="lazy"><figcaption>The dandavat pranam: Arjun lies full length before Pandit-ji.</figcaption></figure>
+  <figure><img src="img/m1-pandit.jpg" alt="Pandit-ji gives Arjun the seva" loading="lazy"><figcaption>Pandit-ji gives you the seva and ₹150.</figcaption></figure>
+</div>
+
+<h3 id="m1-temple">Step 2 · The mandir: shoes, darshan, bell and Sadhu Baba</h3>
+<p>Before you leave (or any time later), the mandir has its own small deeds:</p>
+<div class="step">
+  <h4>The shoe stand</h4>
+  <p class="where">Where: just inside the gate, on the left.</p>
+  <p><kbd>E</kbd> <i>Remove your shoes</i>: Arjun bends down and leaves them on the stand <span class="good">(+3 SH, once)</span>.
+  Walking into the sanctum area wearing shoes costs <span class="bad">−5 SH</span> each time (once a minute), and Pandit-ji calls out
+  <span class="say">"Beta! Footwear outside, please."</span> When you leave the compound you put your shoes back on by yourself, so take them off again each time you come back.</p>
+</div>
+<figure><img src="img/m1-shoes.jpg" alt="Arjun at the shoe stand" loading="lazy"><figcaption>The shoe stand by the gate. Barefoot is the rule inside.</figcaption></figure>
+<div class="step">
+  <h4>Darshan and the bell</h4>
+  <p class="where">Where: at the sanctum door, at the top of the steps; the big bell hangs over the platform.</p>
+  <p><kbd>E</kbd> <i>Darshan: full pranam to Mahadev</i> <span class="good">(+4 SH, once)</span>.
+  <kbd>E</kbd> <i>Ring the bell</i> <span class="good">(+3 SH, once)</span>.</p>
+</div>
+<div class="step">
+  <h4>Sadhu Baba under the peepal tree</h4>
+  <p class="where">Where: the big peepal tree in the courtyard, west (left) of the mandir.</p>
+  <p><kbd>E</kbd> <i>Sit with Sadhu Baba</i>. He hasn't eaten since morning. Choose:</p>
+  <ol>
+    <li><b>Offer food and dakshina</b> (₹20) <span class="good">+6 SH</span>. If your SH is already 60 or more, he blesses you on the spot.</li>
+    <li><b>Tell him to go beg somewhere else</b> <span class="bad">−5 SH</span>. <span class="say">"…Shiva forgives. Do you?"</span></li>
+  </ol>
+  <p>Afterwards <kbd>E</kbd> <i>Pranam Sadhu Baba</i> <span class="good">(+3 SH, once)</span>; this is also when Aashirvad comes if you are blessed.</p>
+</div>
+<figure><img src="img/m1-sadhu.jpg" alt="Sadhu Baba's choice" loading="lazy"><figcaption>Sadhu Baba under the peepal: offer food and dakshina, or send him away.</figcaption></figure>
+<figure><img src="img/m1-aashirvad.jpg" alt="Aashirvad received" loading="lazy"><figcaption>Aashirvad from Sadhu Baba: the blue Prana bar appears, and the notes at the right show the deed.</figcaption></figure>
+<div class="tip"><b>Getting Prana early:</b> once SH reaches 60, go back to Pandit-ji (<kbd>E</kbd> <i>Pranam Pandit-ji</i>) or to Sadhu Baba for
+<b>Aashirvad</b>. Prana then lets you sprint with <kbd>Q</kbd>. From 30, the deeds on this page get you to 60 well before the aarti.</div>
+
+<h3 id="m1-dadi">Step 3 · Dadi at the crossing</h3>
+<div class="step">
+  <h4>"Beta, will you help me cross?"</h4>
+  <p class="where">Where: at the south edge of the plaza, by the zebra crossing over the main road that separates the plaza from
+  the bazaar. Dadi, an old woman in a maroon saree, waits by the kerb and calls out when you come near.</p>
+  <p><kbd>E</kbd> <i>Help Dadi cross the road</i>. She takes your arm and you walk her across, slowly: your speed drops to hers. Stay close.
+  If you walk away she stops and calls <span class="say">"Beta, wait for me!"</span> When she is safely on the bazaar side:
+  <span class="say">"Jeete raho, beta!"</span> <span class="good">(+8 SH)</span>. She then rests on the bench by the chai stall (you will
+  find her there again in Chapter 2).</p>
+</div>
+<figure><img src="img/m1-dadi.jpg" alt="Arjun walks Dadi across the road" loading="lazy"><figcaption>Walking Dadi across the main road, arm in arm.</figcaption></figure>
+<div class="tip">Cars don't stop for anyone. Look both ways; Dadi walks slowly.</div>
+
+<h3 id="m1-bazaar">Step 4 · The bazaar: chai, the cow, flowers and ghee</h3>
+<p>Objective: <i>"Buy marigold garlands (Phool Bhandar) and ghee (Gokul Dairy) in Ratnapur Bazaar"</i>. The beams mark both shops.
+The bazaar street runs south, with shops on both sides.</p>
+<div class="step">
+  <h4>Ramesh's chai stall</h4>
+  <p class="where">Where: the first stall on the west (right-hand, as you walk south) side of the bazaar.</p>
+  <p><kbd>E</kbd> <i>Have a cutting chai (₹10)</i>. Arjun drinks it first, and then: <i>"(You haven't paid yet)"</i>.</p>
+  <ul>
+    <li><kbd>E</kbd> <i>Pay Ramesh ₹10</i>: <span class="good">+2 SH</span>. <span class="say">"Aavjo! Come again."</span></li>
+    <li>Walk more than about 12 m away without paying: <span class="bad">−6 SH</span>. <span class="say">"Arre! Paisa? …Bhagwan dekh raha hai."</span> (God is watching.)</li>
+  </ul>
+</div>
+<figure><img src="img/m1-chai.jpg" alt="Ramesh's chai stall" loading="lazy"><figcaption>A cutting chai at Ramesh's stall. Don't forget to pay.</figcaption></figure>
+<div class="step">
+  <h4>The cow in the road</h4>
+  <p class="where">Where: standing in the middle of the bazaar street.</p>
+  <p><kbd>E</kbd> <i>Approach the cow</i>: <span class="say">"A cow is standing in the middle of the road, looking hungry."</span></p>
+  <ol>
+    <li><b>Buy green grass and feed her</b> (₹10) <span class="good">+6 SH</span></li>
+    <li><b>Shoo her off the road</b> <span class="bad">−2 SH</span></li>
+  </ol>
+</div>
+<figure><img src="img/m1-cow.jpg" alt="The cow's choice" loading="lazy"><figcaption>The gau mata in the bazaar road.</figcaption></figure>
+<div class="step">
+  <h4>Marigolds from Kamla-ben (Phool Bhandar)</h4>
+  <p class="where">Where: west side of the bazaar, past the chai stall.</p>
+  <p><kbd>E</kbd> <i>Buy marigold garlands (₹60)</i>. <span class="say">"Fresh galgota, beta! For the mandir?"</span></p>
+</div>
+<div class="step">
+  <h4>Ghee from Gopal-bhai (Gokul Dairy)</h4>
+  <p class="where">Where: east side of the bazaar, further south.</p>
+  <p><kbd>E</kbd> <i>Buy pure ghee (₹120)</i>. <span class="say">"Desi gir-cow ghee, for the diyas. Jai Shri Krishna!"</span></p>
+</div>
+<div class="two">
+  <figure><img src="img/m1-flowers.jpg" alt="Kamla-ben's flower shop" loading="lazy"><figcaption>Kamla-ben's marigolds.</figcaption></figure>
+  <figure><img src="img/m1-ghee.jpg" alt="Gopal-bhai's dairy" loading="lazy"><figcaption>Gopal-bhai's ghee.</figcaption></figure>
+</div>
+<p>With both in hand the banner says <b>"Return to the mandir"</b>.</p>
+<div class="tip"><b>Money:</b> ₹200 + Pandit-ji's ₹150 = ₹350. Flowers and ghee cost ₹180; chai, grass and dakshina another ₹40. You have
+enough for every good deed, with ₹130 to spare.</div>
+
+<h3 id="m1-wallet">Step 5 · The lost wallet</h3>
+<div class="step">
+  <h4>"Mehta-bhai dropped something…"</h4>
+  <p class="where">Where: on the east side of the bazaar. Once you have the money for the seva, a man in a hurry (Hasmukh Mehta) walks
+  south down the bazaar when you come near, and a wallet falls from his pocket.</p>
+  <p><kbd>E</kbd> <i>Pick up the wallet</i>: ₹500 inside, and his Aadhaar card.</p>
+  <ol>
+    <li><b>Run after him and return it</b> <span class="good">+12 SH</span> (+15 punya). <span class="say">"Bhagwan tamaru bhalu kare, beta. There are still honest people in Ratnapur."</span></li>
+    <li><b>Keep the money, toss the wallet</b> +₹500, <span class="bad">−15 SH</span> (+20 paap): the heaviest paap in the mission.</li>
+  </ol>
+</div>
+<figure><img src="img/m1-wallet.jpg" alt="The wallet choice" loading="lazy"><figcaption>₹500 and an Aadhaar card. He is still walking down the street.</figcaption></figure>
+
+<h3 id="m1-aarti">Step 6 · Back to the mandir: the Sandhya Aarti</h3>
+<div class="step">
+  <h4>Objective: "Return to Pandit-ji with the flowers and ghee"</h4>
+  <p><kbd>E</kbd> <i>Offer the flowers and ghee</i>. Back before the aarti time: <b>seva complete</b> <span class="good">+5 SH</span> (+10 punya).
+  Pandit-ji: <span class="say">"Come, stand beside me. The aarti is about to begin."</span></p>
+  <p>The <b>Sandhya Aarti</b> begins: a cutscene with bells, the conch and the bhajan <i>"Om Jai Shiv Omkara"</i>. Pandit-ji circles the flame
+  before Mahadev in the garbhagriha (sanctum) while you and the townsfolk stand at the door with folded hands. Then you choose your part,
+  again after each act:</p>
+  <ul>
+    <li><b>Clap along with the aarti</b> <span class="good">+2 SH</span></li>
+    <li><b>Ring the mandir bell</b> <span class="good">+2 SH</span></li>
+    <li><b>Do parikrama of the mandir</b>: walk clockwise round the sanctum, keeping Mahadev on your right <span class="good">+5 SH</span></li>
+    <li><b>Take the aarti's blessing</b> (appears after your first act): palms over the flame, then to your eyes and head <span class="good">+3 SH</span>. This ends the aarti.</li>
+    <li><b>Leave the aarti</b> <span class="bad">−3 SH</span>. <span class="say">"Arre beta, the aarti isn't over…"</span></li>
+  </ul>
+</div>
+<figure><img src="img/m1-aarti.jpg" alt="The Sandhya Aarti" loading="lazy"><figcaption>The Sandhya Aarti, and your part in it.</figcaption></figure>
+<div class="two">
+  <figure><img src="img/m1-aarti-clap.jpg" alt="Clapping along at the sanctum door" loading="lazy"><figcaption>Clapping along at the sanctum door.</figcaption></figure>
+  <figure><img src="img/m1-parikrama.jpg" alt="Parikrama round the sanctum" loading="lazy"><figcaption>Parikrama: clockwise round the sanctum walls.</figcaption></figure>
+</div>
+<div class="tip">Do all three (clap, bell, parikrama) before taking the blessing: that is +12 SH from the aarti alone.</div>
+
+<h3 id="m1-end">Step 7 · The ending and your verdict</h3>
+<p>The banner reads <b>"Mission complete: Sandhya Aarti Seva"</b>, with your verdict (Dharmatma, Seeker, Ordinary Soul or Lost in Maya;
+see <a href="#karma">section 2</a>) and Pandit-ji's word:</p>
+<ul>
+  <li>Blessed: <span class="say">"Shiva walks with you, beta."</span></li>
+  <li>Restless (SH under 20): <span class="say">"Come back tomorrow, beta. The flame waits."</span></li>
+  <li>Otherwise: <span class="say">"Good. Keep walking towards the light."</span></li>
+</ul>
+<figure><img src="img/m1-blessing.jpg" alt="Taking the aarti's blessing" loading="lazy"><figcaption>"Lo beta, aarti lo." Taking the blessing ends the aarti.</figcaption></figure>
+<p>Nobody holds you at the mandir: the townsfolk walk home, the evening turns to night, and the <b>Chapter 2</b> card appears at once.</p>
+
+<h3 id="m1-table">Mission 1 karma at a glance</h3>
+<div class="tw"><table>
+  <tr><th>Encounter</th><th>Good choice</th><th>Wrong choice</th></tr>
+  <tr><td>Pandit-ji</td><td>Pranam <span class="good">+3</span></td><td></td></tr>
+  <tr><td>Shoe stand</td><td>Shoes off <span class="good">+3</span></td><td>Shoes in the sanctum <span class="bad">−5</span> (repeats)</td></tr>
+  <tr><td>Darshan / bell</td><td><span class="good">+4</span> / <span class="good">+3</span></td><td></td></tr>
+  <tr><td>Sadhu Baba</td><td>Food and dakshina <span class="good">+6</span>, pranam <span class="good">+3</span></td><td>Rude <span class="bad">−5</span></td></tr>
+  <tr><td>Dadi</td><td>Walk her across <span class="good">+8</span></td><td>(ignore her: nothing)</td></tr>
+  <tr><td>Chai</td><td>Pay <span class="good">+2</span></td><td>Walk off <span class="bad">−6</span></td></tr>
+  <tr><td>Cow</td><td>Feed <span class="good">+6</span></td><td>Shoo <span class="bad">−2</span></td></tr>
+  <tr><td>Wallet</td><td>Return it <span class="good">+12</span></td><td>Keep ₹500 <span class="bad">−15</span></td></tr>
+  <tr><td>Seva</td><td>Back in time <span class="good">+5</span></td><td>Late: no bonus</td></tr>
+  <tr><td>Aarti</td><td>Clap <span class="good">+2</span>, bell <span class="good">+2</span>, parikrama <span class="good">+5</span>, blessing <span class="good">+3</span></td><td>Leave <span class="bad">−3</span></td></tr>
+  <tr><td colspan="3">Numbers are Spiritual Health. In a car: honking near the mandir or driving into its compound <span class="bad">−5</span>, hitting a person <span class="bad">−12</span>, the cow <span class="bad">−10</span>, a dog <span class="bad">−8</span>, a stall <span class="bad">−2</span>.</td></tr>
+</table></div>
+</section>
+
+<!-- ============================================================ chapter 2 -->
+<section id="ch2">
+<h2>7. Chapter 2: In Father's Place</h2>
+<p class="say">"Pappa has a fever. Mahadev does not take a holiday."</p>
+<p>The chapter opens on the night of Mission 1, Day 1 at 7:30 pm. Pandit-ji is Arjun's <b>Pappa</b>, and he has come home with a fever.
+For two days you do his seva at the mandir: the dawn aarti alone, the abhishek with Pappa guiding you on the phone, the morning queue,
+the bhog with Mummy and its prasad for the whole town, and the evening aarti with Pappa watching from the door.</p>
+<p>The chapter has <b>five milestones</b>. Each finished milestone adds a page to the <b>Seva Diary</b> (<kbd>J</kbd>), and some change the town.</p>
+<figure><img src="img/c2-card.jpg" alt="Chapter 2 title card" loading="lazy"><figcaption>The moment the aarti ends: Chapter 2 opens at 7:31 pm on Day 1, and the notes at the right show the last deeds. (Here Arjun had come back without taking his shoes off again: −5.)</figcaption></figure>
+
+<h3 id="ch2-time">Days, nights and waiting</h3>
+<ul>
+  <li>From now on the town has a <b>day clock</b> (shown under the objective) and weather. Night comes by itself; <kbd>N</kbd> no longer switches it.</li>
+  <li><b>Sharma Niwas</b>, Arjun's home, is in the <b>colony lane east of the mandir</b>. <kbd>E</kbd> <i>Go in</i> at its front door; inside, the beam
+  stands at whatever you need: Mummy in the kitchen, your bed, Pappa on his cot, the home mandir, the hichko (swing).</li>
+  <li>Some steps start only at an hour (the objective says <i>"from 7:30 am (rest at home to pass the time)"</i>). Go home and use your bed:
+  <kbd>E</kbd> <i>Rest until 7:30 am</i>. After 8 pm the bed offers <i>Sleep till morning</i>.</li>
+  <li><b>The sanctum is entered barefoot.</b> Every puja step at the mandir asks you to leave your shoes at the stand by the gate first.</li>
+  <li><b>The phone</b> buzzes now and then (📳 <i>Rohan</i>, <i>the college group</i>, <i>Insta</i>…). <kbd>Y</kbd> looks at it. In the mandir or in a puja that
+  costs <span class="bad">−3 SH</span>; elsewhere it only wastes eight minutes on a reel. Letting it wait while you are at the mandir earns
+  <span class="good">+1 SH</span>.</li>
+</ul>
+<figure><img src="img/c2-door.jpg" alt="The front door of Sharma Niwas at night" loading="lazy"><figcaption>Sharma Niwas in the colony lane. When the objective is inside, the beam stands at the front door.</figcaption></figure>
+<figure><img src="img/c2-home.jpg" alt="Inside Sharma Niwas" loading="lazy"><figcaption>Inside Sharma Niwas: Arjun's bed, the home mandir, Mummy's kitchen, and Pappa resting on his cot (bottom right).</figcaption></figure>
+
+<h3 id="ch2-1">Milestone 1 · The dawn aarti, alone</h3>
+<div class="step">
+  <h4>1. "Go home to Sharma Niwas: Mummy has kept dinner warm"</h4>
+  <p>Walk to Mummy in the kitchen. Thepla and kadhi; Pappa coughs and insists he is fine. <span class="say">"And the mangla aarti? Mahadev doesn't take a holiday, Sundari."</span> You answer:</p>
+  <ol>
+    <li><b>"I'll do the mangla aarti, Pappa."</b>: Pappa is touched.</li>
+    <li><b>"Can't someone else do it?"</b>: there is no one else this month; Arjun agrees anyway.</li>
+  </ol>
+  <p>Neither changes karma. Pappa's teaching: the bell first, softly; then water, flowers, the lamp and the aarti. <span class="say">"If you don't know why, ask."</span></p>
+</div>
+<figure><img src="img/c2-homecoming.jpg" alt="Mummy in the kitchen" loading="lazy"><figcaption>Homecoming: "Aavi gayo, beta?" Mummy has kept dinner warm.</figcaption></figure>
+<div class="step">
+  <h4>2. "Sleep early: the mangla aarti is at five"</h4>
+  <p><kbd>E</kbd> <i>Sleep</i> at your bed (only in the evening). Day 2, 4:50 am: Mummy wakes you. <span class="say">"Arjun!"</span></p>
+  <ol>
+    <li><b>Get up at once</b>.</li>
+    <li><b>Check the phone, just for a minute…</b>: "just a minute" was fifteen <span class="bad">−2 SH</span>. <span class="say">"Mahadev is waiting, and you are watching dancing cats?"</span></li>
+  </ol>
+</div>
+<figure><img src="img/c2-wake.jpg" alt="Mummy wakes Arjun at 4:50 am" loading="lazy"><figcaption>4:50 am. The mandir keys are on the hook.</figcaption></figure>
+<div class="step">
+  <h4>3. "Open the mandir and do the mangla aarti (shoes off at the stand)"</h4>
+  <p class="where">Where: the sanctum door. Take your shoes off at the stand by the gate first.</p>
+  <p><kbd>E</kbd> <i>Begin the mangla aarti</i>. A guided puja, alone, with Arjun remembering Pappa's reasons: sit on the asana; the bell and conch;
+  remember Ganesha; <b>padya</b> (water for the feet); <b>bilva</b> and flowers; the lamp; the <b>aarti</b>; and kshama prarthana (asking forgiveness).
+  See <a href="#puja">How the puja works</a>. <span class="good">+8 SH</span> (+12 punya).</p>
+</div>
+<div class="two">
+  <figure><img src="img/c2-mangla.jpg" alt="The mangla aarti: the lamp" loading="lazy"><figcaption>Deepa, the lamp: the mantra in Devanagari, its transliteration and meaning, and Pappa's reason. <i>Hold E to offer</i>.</figcaption></figure>
+  <figure><img src="img/c2-mangla-aarti.jpg" alt="The mangla aarti: the aarti" loading="lazy"><figcaption>Nirajana, the aarti: the flame in the right hand, the bell in the left. Behind, the sanctum has opened into Kailash.</figcaption></figure>
+</div>
+<div class="step">
+  <h4>4. "Go home and tell Pappa"</h4>
+  <p><kbd>E</kbd> <i>Sit with Pappa</i>. <span class="say">"Did you ring the bell before you opened the doors?"</span> Either answer is fine
+  (no karma): <span class="say">"The bell wakes us, not him."</span> He tells you about the abhishek at 7:30, with his voice on the phone.</p>
+</div>
+<p><b>Milestone complete:</b> a diary page.</p>
+
+<h3 id="ch2-2">Milestone 2 · Abhishek, with Pappa on the phone</h3>
+<div class="step">
+  <h4>"Do the abhishek at 7:30, with Pappa guiding on the phone"</h4>
+  <p class="where">Where: the sanctum, barefoot, from 7:30 am (rest at home until then if needed).</p>
+  <p><kbd>E</kbd> <i>Call Pappa and begin</i>. Pappa, on speaker, says the mantras and the reason for each offering: Ganesha first; the
+  <b>sankalpa</b> with your name, your gotra (Bharadvaja) and today's tithi; padya; the <b>panchamrit abhishek</b>
+  (milk for purity, curd for strength, ghee for the light in us, honey for sweet speech, sugar for a sweet life, then clean water);
+  three lines of chandan (the tripundra); bilva; incense; the naivedya; and kshama.
+  <span class="good">+6 SH</span> (+10 punya). <span class="say">"Slowly, beta: Mahadev is not in a hurry."</span></p>
+</div>
+<div class="two">
+  <figure><img src="img/c2-abhishek.jpg" alt="The abhishek" loading="lazy"><figcaption>The panchamrit abhishek, with Pappa's voice from the phone. Hold <kbd>E</kbd> to pour.</figcaption></figure>
+  <figure><img src="img/c2-tripundra.jpg" alt="Drawing the tripundra" loading="lazy"><figcaption>Gandha: three lines of chandan, the tripundra, drawn with three fingers.</figcaption></figure>
+</div>
+<div class="tip">This is the one time the phone belongs in the sanctum, and it costs nothing. (Looking at a buzzing phone in the mandir at any other time still costs SH.)</div>
+
+<h3 id="ch2-3">Milestone 3 · The queue</h3>
+<div class="step">
+  <h4>1. "Help with the morning darshan queue at the temple gate"</h4>
+  <p class="where">Where: the mandir gate, from 10:00 am. A line of devotees waits for darshan.</p>
+  <p><b>Kothari Sheth</b> of Kothari Builders (you've seen his hoardings) has a meeting at eleven and wants to go in first. He holds out a
+  ₹2000 note "for the temple". Ba at the front has been standing since nine.</p>
+  <ol>
+    <li><b>"Shethji, Mahadev's line is one line. Stand with us; I'll bring you water."</b> (kindly): he joins the queue and remembers his mother standing in the same line. <span class="good">+10 SH</span> (+15 punya), the best answer.</li>
+    <li><b>Take the note and walk him to the front</b>: he presses ₹500 into your hand. <span class="bad">−10 SH</span> (+15 paap). Pappa phones at once: <span class="say">"We do not sell darshan."</span> The ₹500 goes into the hundi.</li>
+    <li><b>"Money can't buy darshan!"</b> (loudly): right, but he leaves hurt. <span class="good">+3 SH</span> (+5 punya). <span class="say">"Bholenath would have wanted him in the line, not out of the gate."</span></li>
+  </ol>
+</div>
+<figure><img src="img/c2-queue.jpg" alt="Kothari Sheth at the queue" loading="lazy"><figcaption>The darshan queue at the gate, and a rich man in a hurry.</figcaption></figure>
+<div class="step">
+  <h4>2. "Hang the "Darshan for all" board at the gate"</h4>
+  <p><kbd>E</kbd> <i>Hang the board</i>. Ba: <span class="say">"Sau mate darshan. Darshan for all."</span> The board stays at the gate for the rest of the game.</p>
+</div>
+<figure><img src="img/c2-board.jpg" alt="The Darshan for all board" loading="lazy"><figcaption>"Darshan for all": a change in the town that stays.</figcaption></figure>
+
+<h3 id="ch2-4">Milestone 4 · Bhog, and prasad for everyone</h3>
+<div class="step">
+  <h4>1. "Go home: Mummy is making sukhdi for Mahadev's bhog"</h4>
+  <p class="where">Where: the kitchen at Sharma Niwas, from 11:30 am.</p>
+  <p><kbd>E</kbd> <i>Sit and cook with Mummy</i>. <b>Sukhdi</b>, the Gujarati sweet of ghee, wheat flour and jaggery, in three stages. For each,
+  <b>hold <kbd>E</kbd> to stir</b> until the colour is right:</p>
+  <ol>
+    <li>Melt the ghee.</li>
+    <li>Roast the flour gold, stirring all the time: <span class="say">"the colour of a temple bell"</span>.</li>
+    <li>Off the flame, stir in the grated gol (jaggery).</li>
+  </ol>
+  <p><span class="good">+4 SH</span>. Pappa offers the first piece to Mahadev from his bed; the rest is prasad.</p>
+</div>
+<figure><img src="img/c2-cook.jpg" alt="Cooking sukhdi with Mummy" loading="lazy"><figcaption>Sukhdi at the sagdi with Mummy. Hold <kbd>E</kbd> and keep stirring.</figcaption></figure>
+<div class="step">
+  <h4>2. "Take prasad to Dadi (her bench by the chai stall)"</h4>
+  <p><kbd>E</kbd> <i>Give Dadi the prasad</i>. <span class="say">"Sukhdi! Like my mother made."</span> She blesses you.</p>
+</div>
+<div class="step">
+  <h4>3. "Take prasad to Ramji-bhai, the weaver"</h4>
+  <p class="where">Where: his pit loom under a tin shade on the green by the colony lane, north-east of the mandir.</p>
+  <p>The neighbour, Mrs. Desai, says: <span class="say">"Beta, give it to him from a little distance, na. People talk."</span> Ramji-bhai is a
+  Vankar (a weaver caste that has long been treated as "lower"). He stops weaving and looks at the ground.</p>
+  <ol>
+    <li><b>"Prasad is Mahadev's, Masi, and Mahadev belongs to everyone."</b> (give it into his hands) <span class="good">+8 SH</span> (+10 punya). <span class="say">"Forty years… nobody ever brought me prasad to my door."</span></li>
+    <li><b>Hand it over quickly from where you stand, and say nothing</b> <span class="bad">−5 SH</span> (+6 paap).</li>
+  </ol>
+</div>
+<figure><img src="img/c2-weaver.jpg" alt="Ramji-bhai at his loom" loading="lazy"><figcaption>Ramji-bhai at his loom, with Mrs. Desai watching. How will you give him the prasad?</figcaption></figure>
+<div class="step">
+  <h4>4. "Take prasad to the sabzi-wala (his laari in the colony lane)"</h4>
+  <p><kbd>E</kbd> <i>Give the sabzi-wala the prasad</i>. <span class="say">"Prasad for prasad"</span>: he sends fresh methi for Mummy.
+  <span class="good">+6 SH</span> (prasad shared with the whole town).</p>
+</div>
+<figure><img src="img/c2-sabzi.jpg" alt="The sabzi-wala's laari" loading="lazy"><figcaption>The sabzi-wala at his laari (handcart) in the colony lane.</figcaption></figure>
+
+<h3 id="ch2-5">Milestone 5 · The evening aarti, led by Arjun</h3>
+<div class="step">
+  <h4>1. "Go home and see how Pappa is"</h4>
+  <p class="where">From 4:30 pm. <kbd>E</kbd> <i>Sit with Pappa</i>.</p>
+  <p>The fever is down. Ramji-bhai came by with a shawl for Pappa. <span class="say">"Arjun… today you will lead the sandhya aarti. I will stand at the door and watch."</span></p>
+  <figure><img src="img/c2-pappa.jpg" alt="Pappa, on his cot, asks Arjun to lead the aarti" loading="lazy"><figcaption>Pappa, on his cot at home: <i>today you will lead the sandhya aarti</i>.</figcaption></figure>
+</div>
+<div class="step">
+  <h4>2. "Lead the sandhya aarti; Pappa will watch from the door"</h4>
+  <p class="where">Where: the sanctum, barefoot, from about 6:10 pm. The town gathers in the mandapa.</p>
+  <p><kbd>E</kbd> <i>Begin the sandhya aarti</i>: sit on the asana, the bell, the lamp, the <b>aarti</b> while the whole mandap sings
+  <i>Om Jai Shiv Omkara</i>, <b>pushpanjali</b> (flowers offered from both hands), and kshama. <span class="good">+10 SH</span> (+15 punya).</p>
+  <p>Pappa: <span class="say">"You didn't look at me even once. Good. That is how it should be. …Arjun Maharaj."</span></p>
+</div>
+<div class="two">
+  <figure><img src="img/c2-lead.jpg" alt="Arjun rings the bell during the sandhya aarti" loading="lazy"><figcaption>Nirajana, the aarti: bell in one hand, the lamp goes round. The panel shows <i>Karpura-gauram</i> with its meaning.</figcaption></figure>
+  <figure><img src="img/c2-pushpanjali.jpg" alt="Mantra-pushpanjali before Mahadev" loading="lazy"><figcaption>Mantra-pushpanjali: flowers from both hands, as the sanctum opens into the vision of Kailash.</figcaption></figure>
+</div>
+<figure><img src="img/c2-pappa-door.jpg" alt="Pappa watches from the sanctum door" loading="lazy"><figcaption>Pappa at the sanctum door: <i>you didn't look at me even once</i>.</figcaption></figure>
+<p><b>Chapter complete.</b> From now on people in the street greet you: <span class="say">"Jai Mahadev, Arjun Maharaj!"</span>
+The objective becomes <i>"Ratnapur is yours: daily seva, puja, the town (J: Seva Diary)"</i>.</p>
+<figure><img src="img/c2-diary.jpg" alt="The Seva Diary" loading="lazy"><figcaption>The Seva Diary (<kbd>J</kbd>): one page for every milestone, dated with the day and the tithi.</figcaption></figure>
+
+<h3 id="ch2-table">Chapter 2 karma at a glance</h3>
+<div class="tw"><table>
+  <tr><th>Step</th><th>Choice</th><th>SH</th></tr>
+  <tr><td>Waking at 4:50</td><td>Get up / check the phone</td><td>0 / <span class="bad">−2</span></td></tr>
+  <tr><td>Mangla aarti</td><td>Complete it</td><td><span class="good">+8</span></td></tr>
+  <tr><td>Abhishek</td><td>Complete it</td><td><span class="good">+6</span></td></tr>
+  <tr><td>The queue</td><td>Kindly / take the money / shame him</td><td><span class="good">+10</span> / <span class="bad">−10</span> / <span class="good">+3</span></td></tr>
+  <tr><td>Sukhdi</td><td>Cook with Mummy</td><td><span class="good">+4</span></td></tr>
+  <tr><td>Ramji-bhai</td><td>Into his hands / from a distance</td><td><span class="good">+8</span> / <span class="bad">−5</span></td></tr>
+  <tr><td>Sabzi-wala</td><td>Prasad for everyone</td><td><span class="good">+6</span></td></tr>
+  <tr><td>Evening aarti</td><td>Lead it</td><td><span class="good">+10</span></td></tr>
+  <tr><td>The phone</td><td>Look in the mandir / let it wait at the mandir</td><td><span class="bad">−3</span> / <span class="good">+1</span></td></tr>
+</table></div>
+<div class="tip">If you get up in the middle of a story puja (hold <kbd>S</kbd>), the step doesn't count. Just press <kbd>E</kbd> at the sanctum door again to start it over.</div>
+</section>
+
+<!-- ============================================================ puja -->
+<section id="puja">
+<h2>8. How the puja works</h2>
+<p>The puja of <b>Shri Ratneshwar Mahadev</b> is played seated before the Shivling in the garbhagriha. Each step shows its name, the
+mantra in Devanagari with a readable transliteration, its meaning, and (in guided mode) Pandit-ji's <i>why</i>. As the puja goes on,
+the sanctum slowly opens into a vision of Kailash.</p>
+<ul>
+  <li><kbd>E</kbd> (or the E button) makes an offering. Steps marked <i>hold</i> (pouring water and the abhishek, incense, the lamp, the aarti) need
+  <kbd>E</kbd> held down; a percentage shows how much is done.</li>
+  <li><kbd>C</kbd> (👁 on a phone) changes the camera view. Drag to look around; the wheel or a pinch zooms.</li>
+  <li>Hold <kbd>S</kbd> (<i>Get up</i> on a phone) to leave before the end.</li>
+</ul>
+
+<h3>The puja with Pandit-ji (any time after Mission 1)</h3>
+<p>Barefoot, at the sanctum door: <kbd>E</kbd> <i>Sit for puja with Pandit-ji</i>. He tells you today's date by the Hindu calendar, then asks:</p>
+<ol>
+  <li><b>The full shodashopachara puja</b>: sixteen offerings, about 9 minutes. <span class="good">+8 SH</span> (+10 punya).</li>
+  <li><b>The short panchopachara puja</b>: about 3 minutes. <span class="good">+4 SH</span> (+5 punya).</li>
+  <li><b>Not now, Pandit-ji</b>.</li>
+</ol>
+<p>And how you take part: <b>I will offer</b> (you press and hold <kbd>E</kbd> for each offering), <b>Let it flow</b> (the steps play by themselves
+and you follow along), or <b>I will sit with folded hands and watch</b> (Pandit-ji makes the offerings). The karma can be earned again
+after 15 minutes. The puja is not available during the aarti or when Pandit-ji is away (ill at home in Chapter 2).</p>
+<div class="two">
+  <figure><img src="img/puja-choice.jpg" alt="Pandit-ji asks which puja" loading="lazy"><figcaption>At the sanctum door Pandit-ji gives the tithi and asks: the full puja, the short one, or not now.</figcaption></figure>
+  <figure><img src="img/puja.jpg" alt="The puja with Pandit-ji" loading="lazy"><figcaption>Achamana, the first step: mantra, transliteration and meaning on every step.</figcaption></figure>
+</div>
+
+<h3>The steps of the full puja</h3>
+<div class="tw"><table>
+  <tr><th>#</th><th>Step</th><th>What Arjun does</th></tr>
+  <tr><td colspan="3"><b>Preparation</b></td></tr>
+  <tr><td></td><td>Asana</td><td>Sits on the asana, thanking the earth</td></tr>
+  <tr><td></td><td>Achamana</td><td>Three sips of water from the right palm</td></tr>
+  <tr><td></td><td>Pranayama</td><td>Three slow breaths with the Gayatri</td></tr>
+  <tr><td></td><td>Ghanta and shankh</td><td>The bell and the conch: the puja is beginning</td></tr>
+  <tr><td></td><td>Ganesha smaran</td><td>A flower and rice to Ganesha, remover of obstacles</td></tr>
+  <tr><td></td><td>Sankalpa</td><td>The resolve: name, gotra, place and today's tithi, with water, rice and a flower in the palm</td></tr>
+  <tr><td></td><td>Kalash puja</td><td>The holy rivers called into the water pot</td></tr>
+  <tr><td colspan="3"><b>The sixteen offerings (upacharas)</b></td></tr>
+  <tr><td>1</td><td>Dhyana</td><td>Eyes closed, meditating on his form</td></tr>
+  <tr><td>2</td><td>Avahana</td><td>Inviting him, with flowers and rice</td></tr>
+  <tr><td>3</td><td>Asana</td><td>A seat: a pinch of rice</td></tr>
+  <tr><td>4</td><td>Padya</td><td>Water for the feet (hold)</td></tr>
+  <tr><td>5</td><td>Arghya</td><td>Water for the hands (hold)</td></tr>
+  <tr><td>6</td><td>Achamaniya</td><td>Water to sip (hold)</td></tr>
+  <tr><td>7</td><td>Snana · panchamrit abhishek</td><td>Milk, curd, ghee, honey, sugar, each poured in turn, then water (hold)</td></tr>
+  <tr><td>8</td><td>Vastra</td><td>A red cloth</td></tr>
+  <tr><td>9</td><td>Yajnopavita</td><td>The sacred thread</td></tr>
+  <tr><td>10</td><td>Gandha</td><td>Chandan: the tripundra, three lines with three fingers</td></tr>
+  <tr><td>11</td><td>Pushpa and bilva</td><td>Three-leaved bilva and white flowers, one by one</td></tr>
+  <tr><td>12</td><td>Dhupa</td><td>Incense (hold)</td></tr>
+  <tr><td>13</td><td>Deepa</td><td>The ghee lamp (hold)</td></tr>
+  <tr><td>14</td><td>Naivedya</td><td>The food offering, water sprinkled round the plate</td></tr>
+  <tr><td>15</td><td>Tambula and dakshina</td><td>Paan, supari and a coin</td></tr>
+  <tr><td>16</td><td>Nirajana · aarti</td><td>Camphor aarti: four circles at the feet, two at the navel, one at the face, seven over the whole form (hold)</td></tr>
+  <tr><td colspan="3"><b>Closing</b></td></tr>
+  <tr><td></td><td>Pradakshina</td><td>Half a round of the sanctum: for Shiva you never cross the water channel (jaladhari)</td></tr>
+  <tr><td></td><td>Mantra pushpanjali</td><td>Flowers in cupped hands, raised and released</td></tr>
+  <tr><td></td><td>Kshama prarthana</td><td>Asking forgiveness for any mistake</td></tr>
+  <tr><td></td><td>Aashirvad</td><td>Pandit-ji's tilak, a kalava (protective thread) on your wrist, and prasad</td></tr>
+</table></div>
+<p>The short <b>panchopachara</b> puja keeps: asana, achamana, Ganesha, gandha, pushpa, dhupa, deepa, naivedya, the aarti, kshama and the blessing.</p>
+<div class="tip">For Shiva: bilva, white flowers, bhasma, chandan, water and milk are offered. Never tulsi, ketaki, or kumkum or haldi on the linga.</div>
+</section>
+
+<!-- ============================================================ town -->
+<section id="town">
+<h2>9. Ratnapur after the story: daily seva</h2>
+<p>Most of these are open from the start; the puja with Pandit-ji and his advice open after Mission 1.</p>
+
+<h3>At the mandir</h3>
+<div class="tw"><table>
+  <tr><th>Activity</th><th>Where / when</th><th>Karma</th></tr>
+  <tr><td><b>Havan</b>: <kbd>E</kbd> <i>Sit at the havan and offer an ahuti</i> of ghee and samagri at each "Svaha"</td><td>East courtyard, under its mandap. The fire burns about 3½ minutes in every 5.</td><td><span class="good">+3</span> once</td></tr>
+  <tr><td><b>Katha</b>: <kbd>E</kbd> <i>Sit on the durrie and listen</i> to the Shiv Mahapuran stories (Arjun and the hunter Kirata; the boy Markandeya)</td><td>West courtyard shamiana. About 4½ minutes in every 7; a note says when it begins.</td><td><span class="good">+4</span> if you stay to the end</td></tr>
+  <tr><td><b>Ask Pandit-ji about a worry</b>: exams, anger, money and work, grief; then he brings you prasad</td><td>Pandit-ji at the door, after Mission 1</td><td><span class="good">+2</span>, prasad <span class="good">+2</span></td></tr>
+  <tr><td><b>Puja</b> with Pandit-ji</td><td>Sanctum door, barefoot</td><td><span class="good">+8</span> / <span class="good">+4</span>, every 15 min</td></tr>
+  <tr><td><b>Dhyana</b>: <kbd>E</kbd> <i>Sit for dhyana</i>; <b>hold <kbd>E</kbd> or <kbd>Space</kbd> while the circle grows, let go as it shrinks</b>, six breaths</td><td>The stone platform under the peepal tree</td><td><span class="good">+1</span> per calm breath (up to 12 in a whole game)</td></tr>
+</table></div>
+<figure><img src="img/dhyana.jpg" alt="Dhyana under the peepal tree" loading="lazy"><figcaption>Dhyana under the peepal: breathe with the circle.</figcaption></figure>
+<div class="two">
+  <figure><img src="img/havan.jpg" alt="The havan" loading="lazy"><figcaption>The havan in the east courtyard.</figcaption></figure>
+  <figure><img src="img/katha.jpg" alt="The katha" loading="lazy"><figcaption>The Shiv Mahapuran katha.</figcaption></figure>
+</div>
+
+<h3>Around town</h3>
+<div class="tw"><table>
+  <tr><th>Activity</th><th>Where</th><th>Karma</th></tr>
+  <tr><td><b>The ghat</b>: <kbd>E</kbd> <i>Sit at the ghat</i>, then: offer jal (arghya) to Surya Dev · float a diya (₹10) · feed the fish (₹5)</td><td>The steps down to the Ratna stream</td><td><span class="good">+3</span> · <span class="good">+3</span> · <span class="good">+2</span>, once each</td></tr>
+  <tr><td><b>Feed the pigeons</b> (₹5 of jowar)</td><td>The chabutro (bird tower) on the plaza</td><td><span class="good">+2</span> once</td></tr>
+  <tr><td><b>Swachhta seva</b>: <kbd>E</kbd> <i>Pick up the litter</i> (up to 5 pieces), then <kbd>E</kbd> <i>Put it in the dustbin</i></td><td>Litter in the streets; dustbins along them</td><td><span class="good">+2</span>, once a minute</td></tr>
+  <tr><td><b>Home mandir</b>: <kbd>E</kbd> <i>Pray at the home mandir</i></td><td>Inside Sharma Niwas</td><td><span class="good">+2</span>, every 15 min</td></tr>
+  <tr><td><b>Benches</b>, the <b>hichko</b> swing</td><td>All over town; at home</td><td>Just a quiet moment</td></tr>
+</table></div>
+<figure><img src="img/ghat.jpg" alt="The river ghat" loading="lazy"><figcaption>The ghat on the Ratna stream: jal to Surya Dev, a floating diya, or grain for the fish.</figcaption></figure>
+
+<h3>The people of Ratnapur</h3>
+<p>Walk up to anyone in the street and press <kbd>E</kbd> to talk. Everyone has something to say, by who they are:</p>
+<div class="tw"><table>
+  <tr><th>Who</th><th>A good choice</th><th>Karma</th></tr>
+  <tr><td>Schoolchildren</td><td>"Padhai mein mann lagao, aur mummy-papa ki baat maanna" (study well and listen to your parents)</td><td><span class="good">+1</span> once</td></tr>
+  <tr><td>A tired labourer</td><td>Offer him water and ₹20 for tea</td><td><span class="good">+3</span>, every 2 min</td></tr>
+  <tr><td>Baba / Amma (a poor elder)</td><td>Give ₹10 · or buy a plate of food (₹30): anna daan</td><td><span class="good">+4</span> (every 90 s) · <span class="good">+6</span> once</td></tr>
+  <tr><td>Foreign travellers</td><td>Walk them to the bus stop, or tell them about Nandi · tell them to take off their shoes at the mandir, or invite them to the aarti</td><td><span class="good">+5</span> · <span class="good">+2</span>, once each</td></tr>
+  <tr><td>Elders (Kaka, Ba)</td><td>Touch their feet</td><td><span class="good">+2</span>, every minute</td></tr>
+  <tr><td>Shopkeepers, businesspeople, townsfolk</td><td>Conversation, advice, a packet of mishri for the temple</td><td>—</td></tr>
+</table></div>
+
+<h3>The car</h3>
+<p>A car is parked by the plaza. <kbd>F</kbd> gets in and out, <kbd>Space</kbd> is the handbrake, <kbd>H</kbd> the horn. Drive with care:
+hitting people, animals or stalls, honking near the mandir and driving into its compound all cost karma (see the table in <a href="#m1-table">Mission 1</a>),
+and a hard crash costs Health.</p>
+</section>
+
+<!-- ============================================================ rules -->
+<section id="rules">
+<h2>10. Every deed and its karma</h2>
+<p>The full list from the game's rules. <i>Once</i> means it counts one time per game; otherwise it can count again after the pause shown.</p>
+<div class="tw"><table>
+  <tr><th>Deed</th><th>Punya</th><th>Paap</th><th>SH</th><th>Repeat</th></tr>
+  <tr><td>Returned the lost wallet to its owner</td><td>15</td><td></td><td class="good">+12</td><td>once</td></tr>
+  <tr><td>Kept the money from a lost wallet</td><td></td><td>20</td><td class="bad">−15</td><td>once</td></tr>
+  <tr><td>Helped Dadi cross the road</td><td>10</td><td></td><td class="good">+8</td><td>once</td></tr>
+  <tr><td>Paid the chaiwala honestly</td><td>3</td><td></td><td class="good">+2</td><td>once</td></tr>
+  <tr><td>Walked off without paying for chai</td><td></td><td>8</td><td class="bad">−6</td><td>once</td></tr>
+  <tr><td>Fed the gau mata</td><td>8</td><td></td><td class="good">+6</td><td>once</td></tr>
+  <tr><td>Shooed away the hungry cow</td><td></td><td>2</td><td class="bad">−2</td><td>once</td></tr>
+  <tr><td>Offered food and dakshina to Sadhu Baba</td><td>8</td><td></td><td class="good">+6</td><td>once</td></tr>
+  <tr><td>Was rude to Sadhu Baba</td><td></td><td>6</td><td class="bad">−5</td><td>once</td></tr>
+  <tr><td>Removed shoes before entering the mandir</td><td>4</td><td></td><td class="good">+3</td><td>once</td></tr>
+  <tr><td>Walked into the mandir wearing shoes</td><td></td><td>6</td><td class="bad">−5</td><td>1 min</td></tr>
+  <tr><td>Honked near the mandir</td><td></td><td>6</td><td class="bad">−5</td><td>15 s</td></tr>
+  <tr><td>Drove into the mandir compound</td><td></td><td>6</td><td class="bad">−5</td><td>30 s</td></tr>
+  <tr><td>Rang the mandir bell</td><td>3</td><td></td><td class="good">+3</td><td>once</td></tr>
+  <tr><td>Encouraged the schoolchildren</td><td>2</td><td></td><td class="good">+1</td><td>once</td></tr>
+  <tr><td>Gave a tired labourer water and money for tea</td><td>4</td><td></td><td class="good">+3</td><td>2 min</td></tr>
+  <tr><td>Gave daan to the old man at the mandir gate</td><td>5</td><td></td><td class="good">+4</td><td>90 s</td></tr>
+  <tr><td>Anna daan: fed a hungry old man</td><td>8</td><td></td><td class="good">+6</td><td>once</td></tr>
+  <tr><td>Atithi Devo Bhava: helped foreign travellers</td><td>6</td><td></td><td class="good">+5</td><td>once</td></tr>
+  <tr><td>Taught guests the ways of the mandir</td><td>3</td><td></td><td class="good">+2</td><td>once</td></tr>
+  <tr><td>Touched an elder's feet</td><td>3</td><td></td><td class="good">+2</td><td>1 min</td></tr>
+  <tr><td>Clapped along with the Sandhya Aarti</td><td>2</td><td></td><td class="good">+2</td><td>once</td></tr>
+  <tr><td>Rang the bell during the aarti</td><td>3</td><td></td><td class="good">+2</td><td>once</td></tr>
+  <tr><td>Did parikrama of the mandir</td><td>6</td><td></td><td class="good">+5</td><td>once</td></tr>
+  <tr><td>Took the aarti's blessing with both palms</td><td>4</td><td></td><td class="good">+3</td><td>once</td></tr>
+  <tr><td>Walked out in the middle of the aarti</td><td></td><td>3</td><td class="bad">−3</td><td>once</td></tr>
+  <tr><td>Offered pranam to Pandit-ji</td><td>3</td><td></td><td class="good">+3</td><td>once</td></tr>
+  <tr><td>Offered pranam to Sadhu Baba</td><td>3</td><td></td><td class="good">+3</td><td>once</td></tr>
+  <tr><td>Took darshan of Mahadev with a full pranam</td><td>5</td><td></td><td class="good">+4</td><td>once</td></tr>
+  <tr><td>Offered water at the river ghat</td><td>3</td><td></td><td class="good">+3</td><td>once</td></tr>
+  <tr><td>Fed the pigeons at the chabutro</td><td>2</td><td></td><td class="good">+2</td><td>once</td></tr>
+  <tr><td>Fed the fish at the ghat</td><td>2</td><td></td><td class="good">+2</td><td>once</td></tr>
+  <tr><td>Sat in dhyana under the peepal tree</td><td>1</td><td></td><td class="good">+1</td><td>per breath, 12 SH at most</td></tr>
+  <tr><td>Shodashopachara puja of Ratneshwar Mahadev</td><td>10</td><td></td><td class="good">+8</td><td>15 min</td></tr>
+  <tr><td>Panchopachara puja of Ratneshwar Mahadev</td><td>5</td><td></td><td class="good">+4</td><td>15 min</td></tr>
+  <tr><td>Cleaned the street: put litter in a dustbin</td><td>2</td><td></td><td class="good">+2</td><td>1 min</td></tr>
+  <tr><td>Floated a diya on the river</td><td>4</td><td></td><td class="good">+3</td><td>once</td></tr>
+  <tr><td>Smashed a stall or pot while driving</td><td></td><td>3</td><td class="bad">−2</td><td>2 s</td></tr>
+  <tr><td>Hit the gau mata while driving</td><td></td><td>12</td><td class="bad">−10</td><td>3 s</td></tr>
+  <tr><td>Hit a street dog while driving</td><td></td><td>10</td><td class="bad">−8</td><td>3 s</td></tr>
+  <tr><td>Hit a person while driving</td><td></td><td>15</td><td class="bad">−12</td><td>3 s</td></tr>
+  <tr><td>Brought flowers and ghee for the Sandhya Aarti</td><td>10</td><td></td><td class="good">+5</td><td>once</td></tr>
+  <tr><td>Offered an ahuti in the havan</td><td>4</td><td></td><td class="good">+3</td><td>once</td></tr>
+  <tr><td>Listened to the Shiv Mahapuran katha to the end</td><td>5</td><td></td><td class="good">+4</td><td>once</td></tr>
+  <tr><td>Took a worry to Pandit-ji with humility</td><td>2</td><td></td><td class="good">+2</td><td>once</td></tr>
+  <tr><td>Received Mahadev's prasad with both palms</td><td>3</td><td></td><td class="good">+2</td><td>once</td></tr>
+  <tr><td>Prayed at the home mandir</td><td>2</td><td></td><td class="good">+2</td><td>15 min</td></tr>
+  <tr><td>Scrolled the phone in the mandir</td><td></td><td>3</td><td class="bad">−3</td><td>2 min</td></tr>
+  <tr><td>Let the phone wait: stayed with the moment</td><td>1</td><td></td><td class="good">+1</td><td>5 min</td></tr>
+  <tr><td>Lay in bed with the phone while Mahadev waited</td><td></td><td>2</td><td class="bad">−2</td><td>once</td></tr>
+  <tr><td>Did the dawn mangla aarti alone, in Pappa's place</td><td>12</td><td></td><td class="good">+8</td><td>once</td></tr>
+  <tr><td>Did Mahadev's abhishek with Pappa on the phone</td><td>10</td><td></td><td class="good">+6</td><td>once</td></tr>
+  <tr><td>Kept darshan equal for all, kindly</td><td>15</td><td></td><td class="good">+10</td><td>once</td></tr>
+  <tr><td>Refused the VIP request, but shamed him in front of all</td><td>5</td><td></td><td class="good">+3</td><td>once</td></tr>
+  <tr><td>Took money to put a rich man ahead of the queue</td><td></td><td>15</td><td class="bad">−10</td><td>once</td></tr>
+  <tr><td>Cooked sukhdi for Mahadev's bhog with Mummy</td><td>5</td><td></td><td class="good">+4</td><td>once</td></tr>
+  <tr><td>Took Mahadev's prasad to Dadi, the weaver and the sabzi-wala</td><td>8</td><td></td><td class="good">+6</td><td>once</td></tr>
+  <tr><td>Gently stood up for a neighbour treated as lower</td><td>10</td><td></td><td class="good">+8</td><td>once</td></tr>
+  <tr><td>Went along when a neighbour was treated as lower</td><td></td><td>6</td><td class="bad">−5</td><td>once</td></tr>
+  <tr><td>Led the sandhya aarti with Pappa watching</td><td>15</td><td></td><td class="good">+10</td><td>once</td></tr>
+</table></div>
+</section>
+
+<!-- ============================================================ glossary -->
+<section id="gloss">
+<h2>11. Glossary of Hindi and Gujarati words</h2>
+<p>Words you will meet in the game, with the script they are written in. (H) Hindi, (G) Gujarati, (S) Sanskrit.</p>
+<dl class="gloss">
+  <dt>Aarti <span>आरती · આરતી</span></dt><dd>Worship with a lamp waved in circles before the deity, with bells and singing. <b>Sandhya aarti</b>: at dusk. <b>Mangla aarti</b>: at dawn, the first of the day.</dd>
+  <dt>Aashirvad <span>आशीर्वाद</span></dt><dd>A blessing. In the game it unlocks Prana.</dd>
+  <dt>Aavjo <span>આવજો</span> (G)</dt><dd>"Come again": the Gujarati goodbye.</dd>
+  <dt>Aabhar <span>આભાર</span> (G)</dt><dd>Thank you.</dd>
+  <dt>Abhishek <span>अभिषेक</span></dt><dd>Bathing the deity (here the Shivling) with water, milk and the panchamrit.</dd>
+  <dt>Achamana <span>आचमन</span></dt><dd>Sipping water three times from the right palm to purify oneself before worship.</dd>
+  <dt>Ahuti <span>आहुति</span></dt><dd>An offering poured into the sacred fire of a havan, at the word "Svaha".</dd>
+  <dt>Anna daan <span>अन्न दान</span></dt><dd>The gift of food.</dd>
+  <dt>Arre <span>अरे</span></dt><dd>"Hey!", "Oh!": surprise or mild protest.</dd>
+  <dt>Asana <span>आसन</span></dt><dd>A seat or mat for worship or meditation.</dd>
+  <dt>Atithi Devo Bhava <span>अतिथि देवो भव</span> (S)</dt><dd>"The guest is God."</dd>
+  <dt>Ba <span>બા</span> (G)</dt><dd>Mother, or any old woman, said with respect.</dd>
+  <dt>Bazaar <span>बाज़ार</span></dt><dd>The market street.</dd>
+  <dt>Beta <span>बेटा</span></dt><dd>"Child", "son": how elders speak to the young, with affection.</dd>
+  <dt>-ben, -bhai <span>બેન · ભાઈ</span> (G)</dt><dd>"Sister", "brother": added to names out of respect (Kamla-ben, Gopal-bhai).</dd>
+  <dt>Bhagwan dekh raha hai <span>भगवान देख रहा है</span> (H)</dt><dd>"God is watching."</dd>
+  <dt>Bhog, naivedya <span>भोग · नैवेद्य</span></dt><dd>Food offered to the deity. After it is offered it becomes prasad.</dd>
+  <dt>Bholenath, Mahadev, Shiva <span>भोलेनाथ · महादेव · शिव</span></dt><dd>Names of Shiva. Ratneshwar Mahadev is the Shiva of Ratnapur's mandir.</dd>
+  <dt>Bilva <span>बिल्वपत्र</span></dt><dd>The three-leaved bael leaf, sacred to Shiva.</dd>
+  <dt>Chabutro <span>ચબૂતરો</span> (G)</dt><dd>A tall bird-feeding tower in a Gujarati town square.</dd>
+  <dt>Chai, cutting chai <span>चाय</span></dt><dd>Spiced milky tea; a "cutting" is a half glass.</dd>
+  <dt>Chandan <span>चंदन</span></dt><dd>Sandalwood paste.</dd>
+  <dt>Dadi <span>दादी</span></dt><dd>Grandmother: any old woman, affectionately.</dd>
+  <dt>Daan, dakshina <span>दान · दक्षिणा</span></dt><dd>Charity; dakshina is a gift of money to a priest or holy man.</dd>
+  <dt>Dandavat pranam <span>दंडवत प्रणाम</span></dt><dd>A full prostration, lying face down like a stick (danda), the deepest respect.</dd>
+  <dt>Darshan <span>दर्शन</span></dt><dd>Seeing, and being seen by, the deity.</dd>
+  <dt>Dharma, karma <span>धर्म · कर्म</span></dt><dd>Right living and duty; the deed and its fruit.</dd>
+  <dt>Dharmatma <span>धर्मात्मा</span></dt><dd>A righteous soul: the best verdict.</dd>
+  <dt>Dhyana <span>ध्यान</span></dt><dd>Meditation.</dd>
+  <dt>Diya, deepa <span>दीया · दीप</span></dt><dd>An oil or ghee lamp. <b>Deep daan</b>: floating a lamp on a river.</dd>
+  <dt>Galgota <span>ગલગોટા</span> (G)</dt><dd>Marigolds.</dd>
+  <dt>Garbhagriha <span>गर्भगृह</span></dt><dd>The inner sanctum, where the deity sits.</dd>
+  <dt>Gau mata <span>गौ माता</span></dt><dd>"Mother cow": the cow, honoured as a mother.</dd>
+  <dt>Ghat <span>घाट</span></dt><dd>Steps leading down to a river.</dd>
+  <dt>Ghee <span>घी</span></dt><dd>Clarified butter, used in lamps and offerings.</dd>
+  <dt>Gol, jaggery <span>ગોળ</span> (G)</dt><dd>Unrefined cane sugar.</dd>
+  <dt>Gotra <span>गोत्र</span></dt><dd>A family lineage named after an ancient sage (Arjun's is Bharadvaja), said in the sankalpa.</dd>
+  <dt>Havan <span>हवन</span></dt><dd>A fire ritual with offerings into the flames.</dd>
+  <dt>Hichko <span>હીંચકો</span> (G)</dt><dd>A wooden swing hung in a Gujarati home.</dd>
+  <dt>Hundi <span>हुंडी</span></dt><dd>The temple's donation box.</dd>
+  <dt>Jai Shri Krishna <span>જય શ્રી કૃષ્ણ</span></dt><dd>The common Gujarati greeting.</dd>
+  <dt>Jal, arghya <span>जल · अर्घ्य</span></dt><dd>Water; arghya is water offered with both hands, here to Surya Dev (the Sun).</dd>
+  <dt>Jeete raho <span>जीते रहो</span></dt><dd>"Live long!": an elder's blessing.</dd>
+  <dt>Kaka <span>કાકા</span> (G)</dt><dd>Uncle: any older man.</dd>
+  <dt>Kalava <span>कलावा</span></dt><dd>The red-and-yellow protective thread tied on the wrist.</dd>
+  <dt>Kalash <span>कलश</span></dt><dd>A water pot used in worship.</dd>
+  <dt>Katha <span>कथा</span></dt><dd>A sacred story told aloud. The Shiv Mahapuran is a scripture of Shiva's stories.</dd>
+  <dt>Kshama prarthana <span>क्षमा प्रार्थना</span></dt><dd>A prayer asking forgiveness for any mistake in the worship.</dd>
+  <dt>Laari <span>લારી</span> (G)</dt><dd>A street vendor's handcart.</dd>
+  <dt>Lota <span>लोटा</span></dt><dd>A small round water pot.</dd>
+  <dt>Mandir, mandapa <span>मंदिर · मंडप</span></dt><dd>Temple; the mandapa is its pillared hall.</dd>
+  <dt>Maya <span>माया</span></dt><dd>Illusion, the distractions of the world. "Lost in Maya" is the verdict for more paap than punya.</dd>
+  <dt>Mummy, Pappa</dt><dd>Mother and father, as Arjun calls them. Pappa is the temple's Pandit-ji.</dd>
+  <dt>Om Namah Shivaya <span>ॐ नमः शिवाय</span></dt><dd>"I bow to Shiva": the five-syllable mantra.</dd>
+  <dt>Pandit-ji <span>पंडित जी</span></dt><dd>The temple priest (-ji adds respect).</dd>
+  <dt>Panchamrit <span>पञ्चामृत</span></dt><dd>"Five nectars": milk, curd, ghee, honey and sugar.</dd>
+  <dt>Parikrama, pradakshina <span>परिक्रमा · प्रदक्षिणा</span></dt><dd>Walking clockwise round a temple or deity, keeping it on your right.</dd>
+  <dt>Peepal <span>पीपल</span></dt><dd>The sacred fig tree.</dd>
+  <dt>Pranam <span>प्रणाम</span></dt><dd>A respectful greeting with folded hands or a bow.</dd>
+  <dt>Prana <span>प्राण</span></dt><dd>Life-breath, vital energy. In the game: a sprint unlocked by Aashirvad.</dd>
+  <dt>Prasad <span>प्रसाद</span></dt><dd>Food first offered to God, then shared as a blessing, with everyone.</dd>
+  <dt>Punya, paap <span>पुण्य · पाप</span></dt><dd>Merit and demerit.</dd>
+  <dt>Puja <span>पूजा</span></dt><dd>Worship. <b>Shodashopachara</b>: with sixteen offerings. <b>Panchopachara</b>: with five.</dd>
+  <dt>Sabzi-wala <span>सब्ज़ीवाला</span></dt><dd>The vegetable seller.</dd>
+  <dt>Sadhu <span>साधु</span></dt><dd>A wandering holy man who has given up worldly life.</dd>
+  <dt>Sankalpa <span>सङ्कल्प</span></dt><dd>The spoken resolve at the start of a puja: who, where, when and why.</dd>
+  <dt>Seva <span>सेवा</span></dt><dd>Selfless service.</dd>
+  <dt>Shankh, ghanta <span>शङ्ख · घण्टा</span></dt><dd>Conch shell and bell.</dd>
+  <dt>Sheth <span>શેઠ</span> (G)</dt><dd>A wealthy businessman.</dd>
+  <dt>Sukhdi <span>સુખડી</span> (G)</dt><dd>A Gujarati sweet of ghee, wheat flour and jaggery, often offered as bhog.</dd>
+  <dt>Swachhta <span>स्वच्छता</span></dt><dd>Cleanliness.</dd>
+  <dt>Thepla, kadhi <span>થેપલા · કઢી</span> (G)</dt><dd>Spiced flatbread; a yoghurt curry.</dd>
+  <dt>Tilak, tripundra <span>तिलक · त्रिपुण्ड्र</span></dt><dd>A mark on the forehead; the tripundra is Shiva's three horizontal lines.</dd>
+  <dt>Tithi <span>तिथि</span></dt><dd>A lunar day of the Hindu calendar (the Panchang). The game uses the real date.</dd>
+  <dt>Vankar <span>વણકર</span> (G)</dt><dd>A community of weavers, long treated as "lower" caste.</dd>
+</dl>
+</section>
+
+<footer>
+  <p>A Believer · prototype · this guide describes the game as it is built today, read from its own code.</p>
+  <p class="back"><a href="#toc">Back to the contents</a></p>
+</footer>
+
+</div>
+</body>
+</html>
