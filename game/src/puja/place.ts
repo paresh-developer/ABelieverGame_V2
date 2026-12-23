@@ -3,10 +3,14 @@ import { TEMPLE } from "../world/layout";
 
 /**
  * Where things are in the garbhagriha for the puja (world metres). The sanctum is built in
- * District.ts (walls z 14–23, inner floor ±3.6 m wide); Mahadev sits at z 21.3 facing the door
- * (−z), with the Shivling in front of him at z 19.75 (ShivaMurti.ts: lingam 1.55 m ahead).
+ * Temple.ts (walls z 14–23, inner floor ±3.6 m wide, three steps below the mandapa); Mahadev
+ * sits at z 21.3 facing the door (−z), with the Shivling in front of him at z 19.75 (ShivaMurti.ts:
+ * lingam 1.55 m ahead).
  */
-export const FLOOR = TEMPLE.platform.h + 0.05;
+/** Where people stand in the mandapa (on the jagati's deck). */
+export const DECK = TEMPLE.platform.h + 0.05;
+/** The garbhagriha's floor, a few steps down from the mandapa. */
+export const FLOOR = DECK - TEMPLE.garbha.drop;
 const MURTI_Z = 23 - 0.6 - 1.1;
 
 export const LINGA = {

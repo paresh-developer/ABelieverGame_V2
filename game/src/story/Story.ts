@@ -15,7 +15,7 @@ import type { PlayerController } from "../player/PlayerController";
 import type { ThirdPersonCamera } from "../player/ThirdPersonCamera";
 import { panchang } from "../puja/Panchang";
 import type { PujaScene } from "../puja/PujaScene";
-import { FLOOR } from "../puja/place";
+import { DECK } from "../puja/place";
 import { PujaRig } from "../puja/PujaRig";
 import type { Hud } from "../ui/Hud";
 import type { Laari } from "../world/Laari";
@@ -58,7 +58,7 @@ export interface StorySave {
   inside: boolean;
 }
 
-const SANCTUM_DOOR = new Vector3(0, FLOOR, 13.35);
+const SANCTUM_DOOR = new Vector3(0, DECK, 13.35);
 const GATE = new Vector3(0, 0, -13.2);
 const WEAVER = new Vector3(24.6, 0, 23.2);
 /** The queue for darshan: inside the gate, up the path to the steps. */
@@ -163,7 +163,7 @@ export class Story {
       p.model.setPose("bench");
     } else if (where === "door") {
       p.frozen = true;
-      p.place(new Vector3(1.15, FLOOR, 12.85), 0);
+      p.place(new Vector3(1.15, DECK, 12.85), 0);
       p.model.setPose("pranam");
     } else {
       p.frozen = false;
@@ -790,7 +790,7 @@ export class Story {
       if (on) {
         n.model.root.setEnabled(true);
         n.frozen = true;
-        n.place(new Vector3(-1.6 + (i % 3) * 1.5, FLOOR, 9.6 - Math.floor(i / 3) * 1.1), 0);
+        n.place(new Vector3(-1.6 + (i % 3) * 1.5, DECK, 9.6 - Math.floor(i / 3) * 1.1), 0);
         n.model.setPose("pranam");
       } else {
         n.model.setPose("none");
