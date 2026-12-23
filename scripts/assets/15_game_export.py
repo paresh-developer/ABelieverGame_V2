@@ -503,6 +503,112 @@ def add_body_helpers():
 add_body_helpers()
 
 
+# ----------------------------------------------------------------------------------------- 2d. dhoti drape weights
+# The dhoti (and the sadhu's lower robe, the same lofted cloth: 13_characters.py loft()) comes from Blender wholly
+# on the pelvis. The game used to share it out to the legs at load time (SkinnedBody.loosenSkirts), and in the old
+# villager's deep ukdu squat it tore open between the thighs (the user): the middle front stayed with the hips while
+# the lap rose with the thighs, so it sank into a pit with its inside showing, long spikes ran across the hem where
+# the shin it followed switched from one leg to the other, and the thighs came through by the knees. Weighted here
+# instead, smoothly everywhere (no switch, never more than 4 bones), so it drapes as one cloth:
+#  - the waistband stays on the hips; below the hip crease the thighs take over, by the knee at the back and sides
+#    (where some stays with the hips, so it hangs loose behind a squat) and by the middle of the thigh over the lap
+#    (all of it, so the thigh never comes through);
+#  - the middle front, the tuck between the legs, follows both thighs evenly and starts higher: it spans the knees
+#    like a hammock in a squat and drapes over the lap seated, instead of dipping to the crotch between them;
+#  - below the knee the shins carry it, blended across the middle as the thighs are;
+#  - the front pleats hang from the waist as one panel (no split down the middle) and lie on the cloth below.
+# The game then leaves it alone (loosenSkirts only touches cloth still wholly on the pelvis below the hips: here no
+# vertex is). The same weights are given again to the decimated vertices (after "decimate to the budget"), and phone
+# bodies decimate the dhoti in a pass of its own, or the long dhotis of Pandit-ji and the sadhu vanished.
+# Tested headless by game/tests/dhoti.test.ts (every edge's stretch in walk, sit, ukdu, the bidi habits...).
+DHOTI = ("Dhoti", "Robe_Lower")
+
+
+def gl(p):  # Blender (z up, -y ahead) -> the game's bind space (y up, +z ahead)
+    return (p.x, p.z, -p.y)
+
+
+def dhoti_weigher():
+    """The drape's weights for one point of the cloth (game bind space), or None without leg bones."""
+    B = rig.data.bones
+    if not all(k in B for k in ("pelvis", "thigh_l", "thigh_r", "calf_l", "calf_r")):
+        return None
+    mw = rig.matrix_world
+
+    hL, hR = gl(mw @ B["thigh_l"].head_local), gl(mw @ B["thigh_r"].head_local)
+    kL, kR = gl(mw @ B["calf_l"].head_local), gl(mw @ B["calf_r"].head_local)
+    half = (hL[0] - hR[0]) / 2
+    hip_y, knee_y, hip_z = (hL[1] + hR[1]) / 2, (kL[1] + kR[1]) / 2, (hL[2] + hR[2]) / 2
+
+    def sstep(a, b, x):
+        t = max(0.0, min(1.0, (x - a) / (b - a)))
+        return t * t * (3 - 2 * t)
+
+    def weigh(p, pleats):
+        x, y, z = (0.0 if pleats else p[0]), p[1], p[2]
+        span = hip_y - knee_y
+        # from one leg to the other across the middle: below the knee over a wider band, twice as wide another
+        # thigh's length down (walking and running, the shins part far more than the knees; Pandit-ji's and the
+        # sadhu's long dhotis stretched 3.8x between the ankles, 2.5x like this)
+        k = 1 + max(0.0, (hip_y - y) / span - 1)
+        sL = sstep(-half * k, half * k, x)  # 1 = all the left leg, 0 = all the right
+        side = abs(2 * sL - 1)  # 0 in the middle .. 1 over a leg
+        fr = sstep(-0.03, 0.08, z - hip_z)  # 0 at the back and sides .. 1 at the front
+        # 0 at the crease below the hip joints .. 1 at the knee; the middle front starts 10 cm higher
+        h = (hip_y - (0.02 - 0.1 * fr * (1 - side) ** 2) - y) / span
+        mid = 1 - 0.15 * fr * (1 - side) ** 2  # the middle front sags a little between the knees
+        most = (0.8 + 0.2 * fr) * mid
+        if pleats:
+            follow = most * sstep(0.2, 1.3, (hip_y - 0.02 - y) / span)
+        else:
+            follow = most * sstep(0.0, 1.0 - 0.4 * fr, h)
+        # below the knee the shins take it over, so it hangs from the knees like a curtain in a squat and lies over
+        # the crossed shins seated (with the thighs still carrying it, it stuck out past the knees and curled under,
+        # inside out to the eye)
+        shin = sstep(0.85, 1.3, h)
+        pel = (1 - follow) * (1 - sstep(0.25, 0.85, h))  # gone before the shins start: at most 4 bones
+        # never wholly the pelvis: the game loosens cloth that is (SkinnedBody.loosenSkirts, for sarees and robes)
+        # and would re-weigh the waist rows and the tops of the pleats its own way
+        pel = min(pel, 0.98)
+        th, ca = (1 - pel) * (1 - shin), (1 - pel) * shin
+        w = {"pelvis": pel, "thigh_l": th * sL, "thigh_r": th * (1 - sL), "calf_l": ca * sL, "calf_r": ca * (1 - sL)}
+        return {k: v for k, v in w.items() if v > 1e-4}
+
+    return weigh
+
+
+def set_weights(o, verts, weights):
+    """verts: vertex indices of o; weights: {group: weight} each. Wholly on those groups from here."""
+    vg = {g.name: g for g in o.vertex_groups}
+    for n in ("pelvis", "thigh_l", "thigh_r", "calf_l", "calf_r"):
+        if n not in vg:
+            vg[n] = o.vertex_groups.new(name=n)
+    for g in list(o.vertex_groups):
+        g.remove(verts)
+    for i, w in zip(verts, weights):
+        for n, wt in w.items():
+            vg[n].add([i], wt, "REPLACE")
+
+
+def dhoti_weights():
+    weigh = dhoti_weigher()
+    if not weigh:
+        return
+    done = {}
+    for o in meshes:
+        if not o.name.startswith(DHOTI):
+            continue
+        pleats = o.name.endswith("_Pleats")
+        mwo = o.matrix_world
+        allv = list(range(len(o.data.vertices)))
+        set_weights(o, allv, [weigh(gl(mwo @ v.co), pleats) for v in o.data.vertices])
+        done[o.name] = len(allv)
+    log("dhoti drape weights:", done)
+
+
+dhoti_weights()
+
+
 def part(key):
     k = key.lower()
     return [o for o in meshes if k in o.name.lower()]
@@ -700,7 +806,14 @@ def is_feature_face(p):
         return False
     mw = low.matrix_world
     return all(any((mw @ low.data.vertices[i].co - c).length < r for c, r in FEAT) for i in p.vertices)
+# phone bodies: the dhoti decimates in a pass of its own, at the same ratio as the rest. In one
+# pass with the body, a long dhoti (Pandit-ji, the sadhu) is broad and flat, so every one of its
+# edges is cheaper to collapse than the body's, and at ~5% it went entirely: phones drew those
+# two with no legs and no dhoti at all.
+cloth_ids = {i for i, o in enumerate(bake_src) if o.name.startswith(DHOTI)} if TARGET < 4000 else set()
 def face_class(p):
+    if _sid[p.index] in cloth_ids:
+        return 3
     return 1 if is_hand_face(p) else 2 if is_feature_face(p) else 0
 is_hand = [is_hand_face(p) for p in low.data.polygons]
 H = sum(len(p.vertices) - 2 for p, h in zip(low.data.polygons, is_hand) if h)  # hand triangles
@@ -731,6 +844,8 @@ if (H or F) and ratio < 1.0 and (TARGET >= 4000 or F):
         dec_sel(1, rh if TARGET >= 4000 else rr)
     if F:
         dec_sel(2, rf)
+    if cloth_ids:
+        dec_sel(3, rr)
     log("hand faces", H, "kept ratio", rh, "eye/mouth faces", F, "kept", rf, "rest ratio", round(rr, 3))
 elif ratio < 1.0:
     d = low.modifiers.new("Decimate", "DECIMATE")
@@ -749,6 +864,24 @@ with ctx(low):
 for p in low.data.polygons:
     p.use_smooth = True
 log("low opaque tris", cur, "->", tris(low))
+
+# the dhoti weighed again on the decimated vertices: the decimation interpolates weights, and a merged vertex carries
+# the blend of the ones it swallowed, off the drape's own at its new place. Around the knee, where the shins take over,
+# that made the hand-off steeper: the squatting dhoti stretched 4.3x there instead of 3x.
+_dw = dhoti_weigher()
+if _dw:
+    _dsid = [0] * len(low.data.polygons)
+    low.data.attributes["srcid"].data.foreach_get("value", _dsid)
+    _cloth = {}  # vertex -> pleats?
+    for p in low.data.polygons:
+        o = bake_src[_dsid[p.index]]
+        if o.name.startswith(DHOTI):
+            for i in p.vertices:
+                _cloth[i] = o.name.endswith("_Pleats")
+    if _cloth:
+        _vs = sorted(_cloth)
+        set_weights(low, _vs, [_dw(gl(low.matrix_world @ low.data.vertices[i].co), _cloth[i]) for i in _vs])
+        log("dhoti weighed again after decimation:", len(_vs), "vertices")
 
 # atlas UVs: smart project, with the head given ~2.5x texel density; the face itself one island of its own
 uv = low.data.uv_layers.new(name="atlas")
