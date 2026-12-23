@@ -88,8 +88,9 @@ export function plantGreenery(scene: Scene, forest: Forest, grime: Grime, low: b
     tree("neem", 25.2, 9);
     tree("amaltas", 25.2, 24);
     for (let z = z0 + 1.2; z < z1 - 0.8; z += 3) if (![-5.5, 9, 24].some((t) => Math.abs(t - z) < 2)) shrub(23.9, z, "kaner");
-    // bougainvillea either side of each house's path
-    for (const zd of [-2, 15, 32]) for (const s of [-1.7, 1.7]) if (zd + s < z1 - 0.5) shrub(26.1, zd + s, "bougainvillea");
+    // bougainvillea either side of each house's path, set back off the lane's edge: the laari's
+    // customers walk the lawn's margin (x 26.35) and wait there (see world/sabziLane.ts)
+    for (const zd of [-2, 15, 32]) for (const s of [-1.7, 1.7]) if (zd + s < z1 - 0.5) shrub(25.0, zd + s, "bougainvillea");
   }
 
   // ---------------------------------------------------------------- south-east garden (beside the parked car)
@@ -103,7 +104,7 @@ export function plantGreenery(scene: Scene, forest: Forest, grime: Grime, low: b
     tree("ashoka", 25.8, -29.5, 0.95);
     hedgeRun("x", -39.8, x0 + 0.4, x1 - 0.4, [[18.6, 20.6]]);
     hedgeRun("z", x0 + 0.4, z0 + 0.6, z1 - 0.4, [[-31, -27.5]]);
-    for (const [x, z] of [[14.6, -17.4], [25.6, -17.4], [19.5, -30], [21.6, -27.6], [17.6, -32.2], [25.4, -38.4], [14.8, -33.5]]) shrub(x, z);
+    for (const [x, z] of [[14.6, -17.4], [24.5, -17.4], [19.5, -30], [21.6, -27.6], [17.6, -32.2], [24.4, -38.4], [14.8, -33.5]]) shrub(x, z);
   }
 
   // ---------------------------------------------------------------- south-west garden (by the chabutro)

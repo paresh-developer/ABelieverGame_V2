@@ -63,7 +63,8 @@ function customerTune(g: Gesture, t: number, kid: boolean): Partial<Joints> {
     case "scan":
       // the phone held up to the QR card, then a look at its screen
       return {
-        sRx: -1.15, sRy: -0.18, sRz: 0.05, eR: -0.75 - 0.25 * ease((t - 1.4) / 0.4), eRz: 0,
+        // (the arm out and in toward the card at chest height, then the elbow bent to bring the screen up to her eyes)
+        sRx: -1.25 + 0.15 * ease((t - 1.5) / 0.5), sRy: -0.45, sRz: 0.05, eR: -0.2 - 0.95 * ease((t - 1.5) / 0.5), eRz: 0,
         cR: 0.72, tR: 0.55, fsR: -0.7, wtR: 0.35, wfR: -0.1, wdR: 0, iR: 0, hd: 0.12,
       };
     case "holdOpen":
@@ -226,6 +227,8 @@ export class Laari {
   private door!: Mesh;
   private doorsOpen = new Map<number, number>();
   private focus = new Vector3();
+  /** where the hand taraazu hangs on the cart's pole (cart-local) */
+  private hook!: Vector3;
   private t = 0;
 
   constructor(
@@ -277,14 +280,11 @@ export class Laari {
     // a shade: four bamboo poles and a faded tarp
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) put(cyl(0.035, 1.0), "#b99a62", sx * (W / 2 - 0.05), deck + 0.5, sz * (L / 2 - 0.08));
     put(box(W + 0.25, 0.02, L + 0.25), "#2f6d8f", 0, deck + 1.02, 0, 0.05);
-    // the taraju: a pole, a beam and two brass pans on strings, plus weights
-    put(cyl(0.03, 0.55), "#3b3b3b", 0.32, deck + 0.38, -L / 2 + 0.2);
-    put(box(0.42, 0.02, 0.02), "#3b3b3b", 0.32, deck + 0.64, -L / 2 + 0.2);
-    for (const sx of [-1, 1]) {
-      put(cyl(0.005, 0.25, 3), "#222222", 0.32 + sx * 0.19, deck + 0.52, -L / 2 + 0.2);
-      put(cyl(0.16, 0.02, 10), "#b88a2e", 0.32 + sx * 0.19, deck + 0.39, -L / 2 + 0.2);
-    }
+    // the taraju's pole with a hook arm (the hand taraazu hangs on it between weighings: see vendorHands), plus weights
+    put(cyl(0.03, 0.84), "#3b3b3b", 0.32, deck + 0.42, -L / 2 + 0.2);
+    put(box(0.12, 0.02, 0.02), "#3b3b3b", 0.27, deck + 0.83, -L / 2 + 0.2);
     put(cyl(0.05, 0.04, 6), "#555555", 0.15, deck + 0.05, -L / 2 + 0.22);
+    this.hook = new Vector3(0.22, deck + 0.82, -L / 2 + 0.2);
     // vegetables in heaps, a section each
     const heap = (hex: string, n: number, d: number, cx: number, cz: number, w: number, depth: number, shape: "ball" | "long" | "egg" = "ball") => {
       const count = low ? Math.ceil(n * 0.5) : n;
@@ -740,7 +740,8 @@ export class Laari {
     }
     if (this.vBubble) {
       this.vBubbleT -= dt;
-      if (this.vBubbleT <= 0) {
+      // (talking with Arjun, the dialogue box speaks for him: a street call still showing goes)
+      if (this.vBubbleT <= 0 || this.lane.playerBusy) {
         this.vBubble.dispose(false, true);
         this.vBubble = null;
       }
@@ -752,8 +753,16 @@ export class Laari {
     const g = this.vG;
     const sc = this.scale;
     const scaleOn = g === "weigh" || g === "pour";
-    sc.root.setEnabled(scaleOn);
-    if (scaleOn) {
+    sc.root.setEnabled(true);
+    if (!scaleOn) {
+      // hung on the pole's hook, still
+      this.root.computeWorldMatrix(true);
+      Vector3.TransformCoordinatesToRef(this.hook, this.root.getWorldMatrix(), sc.root.position);
+      sc.root.rotation.set(0, this.root.rotation.y, 0);
+      sc.beam.rotation.z = 0;
+      sc.pans[0].rotation.z = sc.pans[1].rotation.z = 0;
+      sc.load.setEnabled(false);
+    } else {
       const at = this.vendor.skin?.grip(1);
       if (at) sc.root.position.copyFrom(at.pos);
       else {
@@ -778,7 +787,8 @@ export class Laari {
       this.vendor.palmR.computeWorldMatrix(true);
       this.greens.position.copyFrom(this.vendor.palmR.getAbsolutePosition());
       this.greens.position.y += 0.03;
-      this.greens.rotation.set(Math.PI / 2 - 0.3, this.vYaw, 0);
+      // stems in his fist, the leaves up and leaning toward whoever it is for
+      this.greens.rotation.set(0.45, this.vYaw, 0);
     }
   }
 

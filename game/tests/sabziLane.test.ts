@@ -14,7 +14,7 @@
  *  - far from Arjun nobody comes out at all.
  */
 import { describe, expect, it } from "vitest";
-import { BODY_R, type Body, type CowBody, type Gesture, LANE, type P, SabziLane, type VGesture } from "../src/world/sabziLane";
+import { BODY_R, type Body, type CowBody, type Gesture, LANE, type P, SabziLane, SHRUBS, type VGesture } from "../src/world/sabziLane";
 
 const DT = 1 / 30;
 const CALLS = ["Shaak le lo!", "Sabzi le lo!"];
@@ -154,6 +154,7 @@ describe("the sabzi-wala's lane", () => {
     let worstCart = Infinity;
     let worstPair = Infinity;
     let worstVendor = Infinity;
+    let worstBush = Infinity;
     const since = new Map<string, number>();
     let longest = 0;
     let movedWhileHeld = 0;
@@ -173,6 +174,7 @@ describe("the sabzi-wala's lane", () => {
         prevState.set(c.kind, c.state);
         if (!b.visible) continue;
         worstCart = Math.min(worstCart, lane.footprintDist(b));
+        for (const sh of SHRUBS) worstBush = Math.min(worstBush, Math.hypot(b.x - sh.x, b.z - sh.z));
         if (lane.serveK >= 1 && !b.walking) worstVendor = Math.min(worstVendor, Math.hypot(b.x - lane.vendorX, b.z - lane.vendorZ));
         for (const o of lane.customers) {
           const ob = o.body as Stand;
@@ -185,10 +187,11 @@ describe("the sabzi-wala's lane", () => {
       if (atCart && !Number.isNaN(lastZ) && lane.z !== lastZ) movedWhileHeld++;
       lastZ = lane.z;
     });
-    if (process.env.LANE_STATS) console.log({ worstCart, worstPair, worstVendor, longest, visits: visits.length, bought: visits.filter((v) => v.includes("take")).length, asked: visits.filter((v) => v.includes("leaveAsked")).length, events: w.lane.events.length });
+    if (process.env.LANE_STATS) console.log({ worstCart, worstPair, worstVendor, worstBush, longest, visits: visits.length, bought: visits.filter((v) => v.includes("take")).length, asked: visits.filter((v) => v.includes("leaveAsked")).length, events: w.lane.events.length });
     expect(worstCart, "a customer's middle came this close to the cart").toBeGreaterThanOrEqual(BODY_R - 0.01);
     expect(worstPair, "two people standing at the cart this close").toBeGreaterThanOrEqual(0.55);
     expect(worstVendor, "a customer this close to the vendor").toBeGreaterThanOrEqual(0.55);
+    expect(worstBush, "a customer walked into a garden shrub").toBeGreaterThanOrEqual(1.2);
     expect(movedWhileHeld, "frames the cart rolled with someone at it").toBe(0);
     expect(longest, "the longest visit (s)").toBeLessThan(150);
 
@@ -235,6 +238,7 @@ describe("the sabzi-wala's lane", () => {
     for (let seed = 101; seed <= 112; seed++) {
       let worstCart = Infinity;
       let worstPair = Infinity;
+      let worstBush = Infinity;
       let longest = 0;
       const since = new Map<string, number>();
       let visits = 0;
@@ -247,6 +251,7 @@ describe("the sabzi-wala's lane", () => {
           } else if (since.delete(c.kind)) visits++;
           if (!b.visible) continue;
           worstCart = Math.min(worstCart, lane.footprintDist(b));
+          for (const sh of SHRUBS) worstBush = Math.min(worstBush, Math.hypot(b.x - sh.x, b.z - sh.z));
           for (const o of lane.customers) {
             const ob = o.body as Stand;
             if (o !== c && ob.visible && !b.walking && !ob.walking) worstPair = Math.min(worstPair, Math.hypot(b.x - ob.x, b.z - ob.z));
@@ -255,6 +260,7 @@ describe("the sabzi-wala's lane", () => {
       });
       expect(worstCart, `seed ${seed}: closest to the cart`).toBeGreaterThanOrEqual(BODY_R - 0.01);
       expect(worstPair, `seed ${seed}: two standing people`).toBeGreaterThanOrEqual(0.55);
+      expect(worstBush, `seed ${seed}: closest to a garden shrub`).toBeGreaterThanOrEqual(1.2);
       expect(longest, `seed ${seed}: longest visit (s)`).toBeLessThan(150);
       expect(visits, `seed ${seed}: visits`).toBeGreaterThanOrEqual(5);
     }

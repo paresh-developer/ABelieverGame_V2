@@ -24,9 +24,18 @@ export const BODY_R = 0.3;
 export const DOORS = [-36, -19, -2, 15, 32];
 
 /** Where people stand, relative to the stopped cart (lateral x from the axis, `a` along it, + toward the front):
- *  A the counter beside the vendor, B browsing at the tomatoes, C waiting on the lawn's edge; W the walking line. */
-export const SPOTS = { A: { x: -0.95, a: -0.45 }, B: { x: -0.95, a: 0.42 }, C: { x: -2.2, a: 0.1 } };
+ *  A the counter beside the vendor, B browsing at the tomatoes, C waiting on the lawn's edge (behind A, clear of
+ *  the bougainvillea by each house's path); W the walking line. */
+export const SPOTS = { A: { x: -0.95, a: -0.45 }, B: { x: -0.95, a: 0.42 }, C: { x: -2.2, a: -0.6 } };
 const WALK_X = -1.6;
+/** The garden shrubs beside the lane (world/Greenery.ts: bougainvillea either side of each house's path, two in the
+ *  south-east garden), crowns up to about a metre round: the waiting place keeps a body clear of them. */
+export const SHRUBS: P[] = [
+  ...[-2, 15, 32].flatMap((d) => [d - 1.7, d + 1.7]).filter((z) => z < 33).map((z) => ({ x: 25.0, z })),
+  { x: 24.5, z: -17.4 },
+  { x: 24.4, z: -38.4 },
+];
+const SHRUB_CLEAR = 1.3;
 /** How far past the bed's front and the vendor's back people go round the cart. */
 const FRONT_CLEAR = CART.front + BODY_R + 0.25;
 const BACK_CLEAR = 1.55 + BODY_R + 0.32;
@@ -34,7 +43,7 @@ const BACK_CLEAR = 1.55 + BODY_R + 0.32;
 const VENDOR_SERVE = { x: -0.75, a: -1.3 };
 const VENDOR_PUSH = { x: 0, a: -1.55 };
 /** The doors' stops: the cart halts with the door just past its front, so whoever comes out steps clear of it. */
-const STOP_OFFSET = 1.8;
+const STOP_OFFSET = 2.4;
 
 export type Kind = "ben" | "kaka" | "kid";
 export type Pay = "note" | "coin" | "upi";
@@ -268,6 +277,12 @@ export class SabziLane {
 
   spot(name: SpotName): P {
     const s = SPOTS[name];
+    if (name !== "C") return this.at(s.x, s.a);
+    // the waiting place is on the lawn: wherever the cart stopped, a step along it clear of the shrubs
+    for (const a of [s.a, s.a + 0.7, s.a - 0.7, s.a + 1.4, s.a - 1.4]) {
+      const p = this.at(s.x, a);
+      if (SHRUBS.every((h) => Math.hypot(p.x - h.x, p.z - h.z) >= SHRUB_CLEAR)) return p;
+    }
     return this.at(s.x, s.a);
   }
 
@@ -579,9 +594,11 @@ export class SabziLane {
         // (a child just waits)
         const cyc = c.t % 6.5;
         if (c.kind !== "kid") b.gesture(cyc < 2 ? "pick" : cyc < 4 ? "squeeze" : cyc < 5 ? "putback" : "none");
-        if (!this.lock && !this.playerBusy && this.queue[0] === c) {
+        // served in turn among those at the tomatoes: one who came first but waits behind (C) for the
+        // tomatoes to be free cannot be served from there, so she does not hold up the one at them
+        if (!this.lock && !this.playerBusy && this.queue.find((q) => q.state === "browse") === c) {
           this.lock = c;
-          this.queue.shift();
+          this.queue = this.queue.filter((q) => q !== c);
           c.veg = this.vegHere();
           c.script = this.dealScript(c);
           c.stepT = -1;
