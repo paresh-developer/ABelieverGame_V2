@@ -158,19 +158,9 @@ export class StreetSense {
     const s = this.state.get(w);
     if (s) return this.run(w, s, dt);
     const npc = w.npc;
-    // danger first: a vehicle bearing down on them
-    const danger = this.danger(npc.position);
-    if (danger) {
-      const across = new Vector3(Math.cos(danger.yaw), 0, -Math.sin(danger.yaw));
-      const rel = npc.position.subtract(danger.pos);
-      let side = Math.sign(Vector3.Dot(rel, across)) || 1;
-      // prefer jumping away from the road if they are right in the middle of its path
-      if (Math.abs(Vector3.Dot(rel, across)) < 0.3) side = roadDist(npc.position.add(across)) > roadDist(npc.position) ? 1 : -1;
-      const to = npc.position.add(across.scale(side * (danger.halfW + 1.3 - Math.abs(Vector3.Dot(rel, across)))));
-      to.y = npc.position.y;
-      this.state.set(w, { mode: "dodge", pts: [to], i: 0, t: 0, resume: 0, onRoad: false, pace: npc.walkSpeed });
-      this.remark(w, "dodge", near, 2);
-      npc.walkTo(to);
+    // danger first: the Npc leaps clear of a car coming at them by itself; the route waits until they have landed
+    if (npc.leaping) {
+      this.state.set(w, { mode: "dodge", pts: [], i: 0, t: 0, resume: 0, onRoad: false, pace: npc.walkSpeed });
       return true;
     }
     if (!near) return false; // far off: nobody sees them, the route's own sidestepping will do
@@ -344,18 +334,13 @@ export class StreetSense {
         if (s.t > 30) return this.giveUp(w);
         return true;
       case "dodge":
-        // a quick few steps clear, then stand and watch it go
-        npc.walkSpeed = Math.max(s.pace ?? 1.2, 2.6);
-        if (!npc.target || s.t > 1.6) {
-          npc.walkSpeed = s.pace ?? 1.2;
-          npc.target = null;
-          if (s.t > 2.6) {
-            this.state.delete(w);
-            this.stuck.delete(w);
-            return false;
-          }
-        }
-        return true;
+        // leaping clear (Npc.leapStep), then a moment to watch it go before the route goes on
+        if (npc.leaping) return true;
+        npc.target = null;
+        if (s.t < 2.2) return true;
+        this.state.delete(w);
+        this.stuck.delete(w);
+        return false;
       case "help": {
         const o = s.who!;
         if (npc.target && s.t < 6) return true;
@@ -395,20 +380,6 @@ export class StreetSense {
   }
 
   // ------------------------------------------------------------------ traffic
-
-  /** A moving vehicle about to run into this spot (within ~1.5 s, or 9 m). */
-  private danger(p: Vector3): StreetVehicle | null {
-    for (const v of this.cars) {
-      if (v.speed < 2) continue;
-      const rel = p.subtract(v.pos);
-      if (Math.abs(rel.x) > 14 || Math.abs(rel.z) > 14) continue;
-      const along = rel.x * Math.sin(v.yaw) + rel.z * Math.cos(v.yaw);
-      const across = rel.x * Math.cos(v.yaw) - rel.z * Math.sin(v.yaw);
-      const reach = Math.min(9, v.speed * 1.5) + v.halfL;
-      if (along > v.halfL * 0.5 && along < reach && Math.abs(across) < v.halfW + 0.55) return v;
-    }
-    return null;
-  }
 
   /** Is anything coming that would reach this spot on the road in the next few seconds? */
   private traffic(p: Vector3) {

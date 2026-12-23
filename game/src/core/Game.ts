@@ -51,6 +51,7 @@ import type { EngineSource } from "../audio/VehicleAudio";
 import { TouchControls } from "../ui/TouchControls";
 import { dist2D, mat, setSignResolution } from "./helpers";
 import type { GameCtx } from "./types";
+import { CharacterLight } from "./CharacterLight";
 
 type State = "start" | "play" | "paused" | "ledger" | "dead" | "end";
 
@@ -74,6 +75,8 @@ export class Game implements GameCtx {
   district!: District;
   interactions = new Interactions();
   atmosphere!: Atmosphere;
+  /** the soft fill on the people that comes up as the daylight goes */
+  charLight!: CharacterLight;
   traffic!: Traffic;
   peds!: Pedestrians;
   dhyana!: Dhyana;
@@ -151,6 +154,7 @@ export class Game implements GameCtx {
   private build() {
     const scene = this.scene;
     this.atmosphere = new Atmosphere(scene);
+    this.charLight = new CharacterLight(scene);
     const choice = savedChoice();
     const lowGfx = (choice === "auto" ? detectQuality(this.engine) : choice) === "low";
     setSignResolution(lowGfx ? 0.5 : 1);
@@ -177,7 +181,7 @@ export class Game implements GameCtx {
 
     this.cam = new ThirdPersonCamera(scene, this.input);
     this.player = new PlayerController(scene, this.input, this.cam, POI.spawn, POI.spawnYaw);
-    // idle antics: left alone, Arjun hums, squats, meditates, warms up...
+    // idle antics: left alone, Arjun hums, meditates, warms up...
     this.player.model.onAntic = (cue) => {
       if (cue === "hum") this.audio.hum(11);
       else if (cue === "hum-end") this.audio.stopHum();
@@ -198,10 +202,13 @@ export class Game implements GameCtx {
     };
     this.peds = new Pedestrians(scene, lowGfx);
     // what people on foot keep clear of: Arjun's car (parked or driven) and the traffic
+    // (yaw: the way each one is moving, so a car reversing at someone is seen coming too)
     StreetSense.vehicles = () => [
-      { pos: this.car.position, yaw: this.car.yaw, halfL: 1.9, halfW: 0.88, speed: Math.abs(this.car.speed) },
-      ...this.traffic.cars.map((c) => ({ pos: c.collider.position, yaw: c.yaw, halfL: c.model.length / 2, halfW: c.model.width / 2, speed: Math.abs(c.speed) })),
+      { pos: this.car.position, yaw: this.car.yaw + (this.car.speed < 0 ? Math.PI : 0), halfL: 1.9, halfW: 0.88, speed: Math.abs(this.car.speed) },
+      ...this.traffic.cars.map((c) => ({ pos: c.collider.position, yaw: c.yaw + (c.speed < 0 ? Math.PI : 0), halfL: c.model.length / 2, halfW: c.model.width / 2, speed: Math.abs(c.speed) })),
     ];
+    // ...and everyone on foot leaps out of the way of one coming at them
+    Npc.vehicles = StreetSense.vehicles;
 
     this.mission = new SandhyaAarti(this);
     this.mission.spawn();
@@ -517,6 +524,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
         const k = this.story.skyState();
         this.nightMix = k.night;
         this.atmosphere.set(k.p, k.night, k.sun, k.overcast);
+        this.charLight.setSky(k.p, k.night, k.overcast);
         const dark = Atmosphere.dark;
         for (const l of this.district.lamps) l.intensity = 0.6 + dark * 1.4;
         this.district.streetLights.setLevel(dark * dark * (3 - 2 * dark));
@@ -532,6 +540,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     if (fading || this.atmoTimer <= 0) {
       this.atmoTimer = 1;
       this.atmosphere.set(p, this.nightMix);
+      this.charLight.setSky(p, this.nightMix);
       for (const l of this.district.lamps) l.intensity = 0.6 + Math.max(p, this.nightMix) * 1.4;
       // street lamps: on at night, and coming on through the aarti dusk
       const dusk = Math.min(1, Math.max(0, (p - 0.7) / 0.3));
@@ -689,6 +698,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
       elder: ["Kaka", "Ba"],
       towns: ["Bhai", "Ben"],
       shopkeeper: ["Kaka", "Ben"],
+      villager: ["Kaka", "Ba"],
     };
     const PROMPT: Record<Role, string> = {
       kid: "[E] Talk to the schoolchildren",
@@ -699,6 +709,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
       elder: "[E] Talk to the elder",
       towns: "[E] Talk",
       shopkeeper: "[E] Talk to the shopkeeper",
+      villager: "[E] Talk to Kaka",
     };
     this.interactions.add({
       id: "talk",
@@ -1104,10 +1115,9 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
         this.flags.forceExit = false;
         this.exitCar(true);
       }
-      // meditation and desi squats only when asked for (M / C); moving ends them
+      // meditation only when asked for (M); moving ends it
       if (this.player.enabled && !this.player.inVehicle && !this.player.seated && !this.hud.dialogueActive) {
         if (input.pressed("meditate")) this.player.model.doAntic("meditate");
-        else if (input.pressed("squat")) this.player.model.doAntic("squat");
       }
       if (input.pressed("night") && this.story.running) {
         this.hud.toast("The days go round by themselves now: sleep at home to pass the night", true);
@@ -1198,6 +1208,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     const f = this.focus();
     this.minimap.update(f, this.player.inVehicle ? this.car.yaw : this.player.yaw);
     this.atmosphere.follow(f);
+    this.charLight.update();
   }
 
   private spiritualVisuals(dt: number) {

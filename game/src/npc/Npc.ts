@@ -23,6 +23,18 @@ const BUMP_LINES: [string, string][] = [
   ["Dekh ke chalo, bhai!", "Haan haan, sorry."],
 ];
 
+/** Shouted on landing after leaping clear of a car (the street lines, which have recorded voices). */
+const LEAP_LINES = ["Arre! Dhyaan se chalao!", "Arre baap re! Aankhen kahan hain?"];
+
+/** A moving vehicle as people on foot see it: where, which way it is moving, its half size, how fast (m/s). */
+export interface Mover {
+  pos: Vector3;
+  yaw: number;
+  halfL: number;
+  halfW: number;
+  speed: number;
+}
+
 /**
  * A townsperson: stand-in model + kinematic capsule so the car can hit them.
  * Movement is script-driven (walkTo / follow / path).
@@ -59,6 +71,21 @@ export class Npc {
   pauseT = 0;
   moving = false;
   private bumpCd = 0;
+  /** Set by the game: the cars and Arjun's car, to leap clear of (read once a frame for everyone). */
+  static vehicles: () => Mover[] = () => [];
+  private static moverCache: Mover[] = [];
+  private static moverFrame = -1;
+  /** One remark for the whole street at a time. */
+  private static leapSaidAt = -99;
+  /** Leaping clear of a car: seconds in (-1 = not), from where, to where, and what to go back to after. */
+  private leapT = -1;
+  private leapFrom = new Vector3();
+  private leapTo = new Vector3();
+  private leapBase = 0;
+  private leapYaw = 0;
+  private leapResume: { target: Vector3 | null; onArrive: (() => void) | null; yaw: number } | null = null;
+  /** Clear of any car's way: no new leap until this has run out (a car circling back is still seen). */
+  private leapCd = 0;
 
   constructor(private scene: Scene, spec: PersonSpec, pos: Vector3, yaw = 0) {
     this.model = new PersonModel(scene, spec);
@@ -115,6 +142,98 @@ export class Npc {
     this.model.fall(push ?? Vector3.Zero());
   }
 
+  /** Leaping clear of a car right now. */
+  get leaping() {
+    return this.leapT >= 0;
+  }
+
+  /** A car that will reach this spot in the next ~1.2 s (and not so soon that there is no time to jump). */
+  private carComing(): Mover | null {
+    const frame = this.scene.getFrameId();
+    if (Npc.moverFrame !== frame) {
+      Npc.moverFrame = frame;
+      Npc.moverCache = Npc.vehicles().filter((v) => v.speed > 3);
+    }
+    const p = this.position;
+    for (const v of Npc.moverCache) {
+      const rx = p.x - v.pos.x, rz = p.z - v.pos.z;
+      if (Math.abs(rx) > 20 || Math.abs(rz) > 20) continue;
+      const s = Math.sin(v.yaw), c = Math.cos(v.yaw);
+      const along = rx * s + rz * c;
+      const across = rx * c - rz * s;
+      if (along < v.halfL * 0.3 || Math.abs(across) > v.halfW + 0.5) continue;
+      const tti = (along - v.halfL) / v.speed; // seconds until the bumper is here
+      if (tti > 0.14 && tti < 1.2) return v;
+    }
+    return null;
+  }
+
+  /** Spring sideways out of the car's path, away from the road if they stand dead in its middle. */
+  private startLeap(v: Mover) {
+    const p = this.position;
+    const right = new Vector3(Math.cos(v.yaw), 0, -Math.sin(v.yaw));
+    const across = (p.x - v.pos.x) * right.x + (p.z - v.pos.z) * right.z;
+    let side = Math.sign(across);
+    if (Math.abs(across) < 0.25 || side === 0) {
+      // dead ahead: the side further from the car's line of travel through the town (the nearer kerb), or a guess
+      side = Math.random() < 0.5 ? -1 : 1;
+    }
+    const dist = Math.max(1.3, Math.min(2.6, v.halfW + 1.3 - Math.abs(across)));
+    this.leapFrom.copyFrom(p);
+    this.leapTo.copyFrom(p).addInPlace(right.scale(side * dist));
+    this.leapTo.y = p.y;
+    this.leapBase = p.y;
+    this.leapYaw = Math.atan2(this.leapTo.x - p.x, this.leapTo.z - p.z);
+    // walking somewhere: carry on after; standing or sitting: back to the spot
+    this.leapResume = { target: this.target, onArrive: this.onArrive, yaw: this.yaw };
+    this.target = null;
+    this.onArrive = null;
+    this.wantYaw = null;
+    this.leapT = 0;
+    this.model.setPose("leap");
+    this.model.express("surprised", 1.4);
+  }
+
+  private leapStep(dt: number) {
+    this.leapT += dt;
+    const t = this.leapT;
+    const ss = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+    // a quick turn to face the way out while crouching, the push and flight carry most of the distance, a short
+    // skid as the feet land
+    this.yaw += angleDiff(this.yaw, this.leapYaw) * Math.min(1, dt * 22);
+    const u = 0.9 * ss((t - 0.12) / 0.5) + 0.1 * ss((t - 0.6) / 0.22);
+    Vector3.LerpToRef(this.leapFrom, this.leapTo, u, this.position);
+    const air = (t - 0.2) / 0.44;
+    this.position.y = this.leapBase + (air > 0 && air < 1 ? 0.32 * Math.sin(air * Math.PI) : 0);
+    this.model.look = 0;
+    this.sync();
+    this.anim(dt, 0);
+    if (t > 0.75 && t - dt <= 0.75 && Npc.player && dist2D(this.position, Npc.player) < 22) {
+      const now = performance.now() / 1000;
+      if (now - Npc.leapSaidAt > 2.5) {
+        Npc.leapSaidAt = now;
+        this.say(LEAP_LINES[Math.floor(Math.random() * LEAP_LINES.length)], 2.4);
+        this.model.express("angry", 2.2);
+      }
+    }
+    if (t < 1.6) return;
+    // landed and caught their breath: on their way again, or back to where they were
+    this.leapT = -1;
+    this.leapCd = 1.5;
+    const r = this.leapResume;
+    this.leapResume = null;
+    if (this.model.pose === "leap") this.model.setPose("none");
+    if (r?.target) this.walkTo(r.target, r.onArrive ?? undefined);
+    else if (r) {
+      const back = this.leapFrom.clone();
+      const yaw = r.yaw;
+      this.walkTo(back, () => {
+        this.yaw = yaw;
+        r.onArrive?.();
+      });
+    }
+  }
+
   /** Floating speech bubble above the head. */
   say(english: string, seconds = 3) {
     const text = tr(english);
@@ -168,6 +287,20 @@ export class Npc {
       if (this.fallenTimer <= 0) this.model.setPose("none");
       this.anim(dt, 0);
       return;
+    }
+    if (this.leapCd > 0) this.leapCd -= dt;
+    if (this.leapT >= 0) {
+      this.leapStep(dt);
+      return;
+    }
+    // a car coming at them: leap clear (not while led across by the hand, held in a scene, or lying in dandavat)
+    if (!this.frozen && !this.led && this.leapCd <= 0 && this.model.pose !== "dandavat" && this.model.root.isEnabled()) {
+      const v = this.carComing();
+      if (v) {
+        this.startLeap(v);
+        this.leapStep(dt);
+        return;
+      }
     }
     if (this.led) {
       // arm in arm: stay at the given spot beside the leader, no sidestepping round him

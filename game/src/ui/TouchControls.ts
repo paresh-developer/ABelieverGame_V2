@@ -164,9 +164,8 @@ export class TouchControls {
     this.button("🚗", "KeyF", ["foot", "car"], { r: 26, b: 26, s: 60 });
     this.button("Prana", "KeyQ", ["foot"], { r: 118, b: 112, s: 54 }, () => this.extra.prana());
     this.button("📯", "KeyH", ["car"], { r: 118, b: 112, s: 54 }); // horn
-    // meditate and squats, by the prana button (left of it)
+    // meditate, by the prana button (left of it)
     this.button("🧘", "KeyM", ["foot"], { r: 182, b: 112, s: 50 });
-    this.button("🧎", "KeyC", ["foot"], { r: 182, b: 46, s: 50 });
     // top bar: ledger and pause (small)
     this.button("📜", "Tab", ["foot", "car"], { r: 64, t: 12, s: 42 }, undefined, true);
     this.button("❚❚", "Escape", ["foot", "car"], { r: 12, t: 12, s: 42 }, undefined, true);

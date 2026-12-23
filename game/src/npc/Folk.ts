@@ -6,7 +6,7 @@ import { skinTone } from "./PersonModel";
  * businessmen between appointments, labourers and the poor, and foreign travellers passing
  * through on their way to Agra or the temples of Bengaluru. Each has a look and something to say.
  */
-export type Role = "towns" | "elder" | "kid" | "business" | "labourer" | "poor" | "tourist" | "shopkeeper";
+export type Role = "towns" | "elder" | "kid" | "business" | "labourer" | "poor" | "tourist" | "shopkeeper" | "villager";
 
 type R = () => number;
 const pick = <T,>(R: R, a: T[]) => a[Math.floor(R() * a.length)];
@@ -112,6 +112,30 @@ export function poorElder(R: R, i: number): PersonSpec {
     stoop: 0.1,
     accent: "#7b5e3b",
     extras: ["gamcha", "tilak"],
+  };
+}
+
+/** An old man in from his village for the market, resting on his heels (ukdu) by the chai stall with a bidi. */
+export function villageElder(R: R, i: number): PersonSpec {
+  return {
+    name: `Villager${i}`,
+    // the old man's body (white beard, dhoti, gamcha): already loaded for the man by the mandir gate, so he costs
+    // phones nothing more; he sits far from there, by the chai stall
+    glb: "poor_elder",
+    skin: skinTone(0.7 + R() * 0.25, R() - 0.5),
+    top: "#d8d2c2",
+    face: face(R),
+    build: 0.8,
+    lower: "#d8cfb8",
+    lowerStyle: "dhoti",
+    hair: "short",
+    hairColour: "#b8b3ab",
+    beard: "#c9c5bd",
+    beardStyle: "stubble",
+    height: 1.6,
+    stoop: 0.08,
+    accent: "#a04000",
+    extras: ["gamcha"],
   };
 }
 
@@ -263,6 +287,21 @@ export function talkFor(role: Role, female: boolean, flavour = Math.random()): T
               { label: "Bye, have a safe trip!", reply: "Bye! Dhanyavaad!" },
             ],
           };
+    case "villager":
+      return {
+        lines: [
+          any([
+            "Ram Ram, beta. Gaon se mandi aaya tha, bas zara saans le raha hoon.",
+            "Is saal kapas achhi hui hai, Mahadev ki daya se. Ab daam bhi achha mile toh baat bane.",
+            "Hamare gaon mein abhi bhi chaupal pe baithte hain. Shehar mein sab bhaag rahe hain, beta.",
+          ]),
+        ],
+        options: [
+          { label: "Touch his feet", reply: "Jeete raho, beta. Khush raho.", deed: "elder_feet" },
+          { label: "Kaka, the bidi is bad for your chest…", reply: "Haan beta, sab yahi kehte hain. Pachaas saal ki aadat hai… kal se kam karunga. Pakka.", },
+          { label: "Ram Ram, kaka", reply: "Ram Ram, beta." },
+        ],
+      };
     case "elder":
       return {
         lines: [

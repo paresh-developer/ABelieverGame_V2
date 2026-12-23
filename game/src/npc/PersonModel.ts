@@ -1,6 +1,7 @@
 import { SkinnedBody, isLowTextures, type FacePose, type PersonRig } from "./SkinnedBody";
 import { BodyContact } from "./BodyContact";
 import { Ragdoll } from "./Ragdoll";
+import { CharacterLight } from "../core/CharacterLight";
 import { Wind } from "../world/Wind";
 import { adminSettings } from "../admin/settings";
 import { AbstractMesh, Bone, BoundingInfo, Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, type Node, Quaternion, Scene, Skeleton, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
@@ -88,12 +89,13 @@ const AARTI_ORDER: [number, number][] = [
   [-0.85, 1.7], [-0.85, 1.7], [-0.85, 1.7], [-0.85, 1.7], // the whole form
 ];
 
-export type Antic = "hum" | "squat" | "meditate" | "armCircles" | "sideBend" | "toeTouch" | "twist" | "neckRoll" | "stretch" | "kneeLift" | "garba";
-/** Who sits doing what while seated cross-legged (pose "sit"): the sadhu under the peepal, the poor
- *  man by the mandir gate. Each move: its length range in seconds. */
-export type SitIdle = "sadhu" | "poor";
+export type Antic = "hum" | "meditate" | "armCircles" | "sideBend" | "toeTouch" | "twist" | "neckRoll" | "stretch" | "kneeLift" | "garba";
+/** Who sits doing what while seated (pose "sit" cross-legged, or "squat"): the sadhu under the peepal, the poor
+ *  man by the mandir gate, the old villager squatting with his bidi. Each move: its length range in seconds. */
+export type SitIdle = "sadhu" | "poor" | "smoker";
 const SIT_MOVES: Record<SitIdle, [string, number, number][]> = {
   sadhu: [["jap", 8, 14], ["bless", 3, 4], ["beard", 3, 4.5], ["dhyana", 8, 12], ["look", 4, 6], ["shoulders", 2.5, 3]],
+  smoker: [["smoke", 2.6, 3.6], ["flick", 1.6, 2.2], ["look", 4, 6], ["smoke", 2.6, 3.6], ["cough", 1.8, 2.4], ["scratch", 2, 3], ["spit", 1.6, 2]],
   poor: [["beg", 3, 5], ["namaste", 2.5, 3.5], ["scratch", 2, 3], ["rubKnee", 3, 4], ["bowl", 2.5, 3.5], ["cough", 1.8, 2.4], ["look", 4, 6], ["wipe", 2, 3]],
 };
 
@@ -163,16 +165,16 @@ const FACE_KEYS: (keyof Face)[] = ["lidL", "lidR", "jaw", "smile", "brow", "brow
 const FACE_REST: Face = { lidL: 0.06, lidR: 0.06, jaw: 0, smile: 0, brow: 0, browIn: 0, browSide: 0, smileSide: 0, cheek: 0, lipUp: 0, oh: 0 };
 
 export const ANTIC_LEN: Record<Antic, number> = {
-  hum: 11, squat: 13, meditate: 16, armCircles: 6, sideBend: 7, toeTouch: 5.5, twist: 6, neckRoll: 6.5, stretch: 4.5, kneeLift: 6, garba: 9,
+  hum: 11, meditate: 16, armCircles: 6, sideBend: 7, toeTouch: 5.5, twist: 6, neckRoll: 6.5, stretch: 4.5, kneeLift: 6, garba: 9,
 };
-/** Antics that come by themselves when he stands still; meditation and squats only on request
+/** Antics that come by themselves when he stands still; meditation only on request
  *  (the meditation brings its tanpura drone, and both read as odd when nobody asked). */
 // (garba is left out for now: its steps and claps need more work)
 /** How long each idle gesture lasts: weight shift, hands clasped, looking round, hand to the neck. */
 const IDLE_LEN = [5, 7, 5, 6.5];
-const ANTICS: Antic[] = (Object.keys(ANTIC_LEN) as Antic[]).filter((a) => a !== "meditate" && a !== "squat" && a !== "garba");
+const ANTICS: Antic[] = (Object.keys(ANTIC_LEN) as Antic[]).filter((a) => a !== "meditate" && a !== "garba");
 
-export type Pose = "none" | "pranam" | "clap" | "dandavat" | "bless" | "aarti" | "sit" | "talk" | "wave" | "give" | "fallen" | "shoes" | "bench" | "push" | "call";
+export type Pose = "none" | "pranam" | "clap" | "dandavat" | "bless" | "aarti" | "sit" | "talk" | "wave" | "give" | "fallen" | "shoes" | "bench" | "push" | "call" | "squat" | "leap";
 
 /** Joint angles of one frame. Angles in radians, hy/hz in metres. */
 interface J {
@@ -238,6 +240,18 @@ const LIMITS: Partial<Record<keyof J, [number, number]>> = {
 };
 const LIMIT_KEYS = Object.keys(LIMITS) as (keyof J)[];
 
+/**
+ * How fast each joint may move while it blends toward a new pose (per second): angles in radians, the hips in metres,
+ * the hand's curl / thumb / index / spread in their own units. A pose change used to start at full speed: the
+ * first frame of a pranam, a wave or the end of a warm-up turned a forearm or the fingers 35-40° at once, a visible
+ * snap (tests/bones.test.ts measures it). Faster than any of the game's own movements (a running arm peaks ~11 rad/s
+ * at the elbow's far end, ~7 rad/s at the shoulder), so cycles keep their swing.
+ */
+const RATE: Partial<Record<keyof J, number>> = { hy: 1.6, hz: 1.6, cL: 5, cR: 5, tL: 5, tR: 5, iL: 5, iR: 5, fsL: 6, fsR: 6, skirt: 4 };
+const RATE_ANGLE = 12;
+/** seated poses: sitting down, getting up and squatting blend over about a second, not in a fifth of one */
+const SEATED: Pose[] = ["sit", "bench", "squat"];
+
 /** Hold the joints in their human ranges (the elbow can only bend sideways once it is bent: it is a hinge). */
 function limitJoints(j: J) {
   for (const k of LIMIT_KEYS) {
@@ -252,6 +266,8 @@ function limitJoints(j: J) {
   j.eRz = Math.max(-zr, Math.min(zr, j.eRz));
 }
 
+/** Leaping clear of a car (the Npc carries the body along its arc), in seconds. */
+const LEAP_LEN = 1.2;
 /** Sashtang dandavat pranam timeline, in seconds. */
 const DANDAVAT_LEN = 8.35;
 /** how much the shoulders turn back against the dandavat's breathing (spine bend), lying with the arms out: solved on
@@ -265,6 +281,7 @@ function personMat(scene: Scene) {
   sharedMat.diffuseColor = Color3.White();
   sharedMat.specularColor = new Color3(0.07, 0.07, 0.07);
   sharedMat.specularPower = 24;
+  CharacterLight.rim(sharedMat);
   return sharedMat;
 }
 
@@ -369,6 +386,7 @@ class PartBuilder {
     // poses (lying in dandavat, sitting) move far from the rest pose: a fixed, generous box for culling
     body.setBoundingInfo(new BoundingInfo(new Vector3(-1.3, -0.3, -1.4), new Vector3(1.3, 2.3, 1.4)));
     owner.body = body;
+    CharacterLight.add([body]);
   }
 }
 
@@ -402,7 +420,7 @@ export class PersonModel {
   private blinkT = -1;
   /** Walk or run on the spot at this speed (m/s) whatever the body really does (admin page). */
   forceSpeed: number | null = null;
-  /** Seated idle moves (only in pose "sit"): set for the sadhu and the poor man. */
+  /** Seated idle moves (in pose "sit" or "squat"): set for the sadhu, the poor man and the old smoker. */
   sitIdle: SitIdle | null = null;
   private sitAct: { kind: string; t: number; len: number } | null = null;
   private sitWait = 2 + Math.random() * 4;
@@ -417,8 +435,7 @@ export class PersonModel {
   /** frames until the parts are measured from the worn body (it needs a frame drawn first) */
   private measureIn = -1;
   private dtNow = 0;
-  /** Idle antics (the player): after standing still a while he hums, squats desi-style,
-   *  sits in meditation, warms up... Any movement ends it at once. */
+  /** Idle antics (the player): after standing still a while he hums, warms up, stretches... Any movement ends it at once. */
   antics = false;
   /** Sound cues from the antics ("hum", "hum-end", "clap", "om", "om-end"). */
   onAntic: ((cue: string) => void) | null = null;
@@ -476,6 +493,10 @@ export class PersonModel {
   private j: J;
   private phase = 0;
   private poseT = 0;
+  /** seconds left of a slow blend into or out of a seated pose */
+  private seatBlend = 0;
+  /** walking or running this frame */
+  private moving = false;
   /** A gesture made while sitting cross-legged (the katha's vachak talking, an ahuti at the havan, a pranam
    *  from the durrie): it moves the arms and head only, the legs stay crossed (they used to stand up). */
   private seatGest: "talk" | "give" | "pranam" | null = null;
@@ -1211,8 +1232,18 @@ export class PersonModel {
       }
     }
 
+    if (this.pose === "leap") {
+      if (t >= LEAP_LEN) this.setPose("none");
+      else {
+        this.apply(this.leapAt(t), Math.min(1, dt * 20));
+        this.animateMouth(dt);
+        return;
+      }
+    }
+
     const j = this.standing();
-    const moving = speed > 0.15 && this.pose !== "fallen" && this.pose !== "sit" && this.pose !== "bench";
+    const moving = speed > 0.15 && this.pose !== "fallen" && this.pose !== "sit" && this.pose !== "bench" && this.pose !== "squat";
+    this.moving = moving;
     // r: 0 = walking, 1 = running. Between 2.2 and 3.8 m/s the walk turns into a run.
     const r = moving ? Math.max(0, Math.min(1, (speed - 2.2) / 1.6)) : 0;
     if (moving) this.phase += dt * (3.2 + Math.min(speed, 4.5) * 1.7 - r * 1.2);
@@ -1490,10 +1521,17 @@ export class PersonModel {
         if (this.sitIdle && this.breath < 0 && !this.seatGest) this.seatedIdle(j, dt);
         if (this.seatGest) this.seatedGesture(j, dt);
         break;
+      case "squat":
+        // ukdu: on the heels, forearms on the knees (an old villager's rest), with his own habits
+        Object.assign(j, this.squatJ());
+        j.sp = 0.55 + Math.sin(this.t * 1.3) * 0.012;
+        if (this.sitIdle && !this.seatGest) this.seatedIdle(j, dt);
+        break;
       case "fallen":
         // as the fall left them (a ragdoll's), or the scripted heap
         if (this.fallJ) Object.assign(j, this.fallJ);
-        else Object.assign(j, { hy: 0.13, hz: -0.5, hx: Math.PI / 2, sp: 0, hd: -0.3, sLz: -1.3, sRz: 1.3, sLx: -0.4, sRx: -0.4, eL: -0.6, eR: -0.6, tLy: -0.15, tRy: 0.15, kL: 0.4, kR: 0.1, cL: 0.15, cR: 0.15, wtL: -1.2, wtR: -1.2, wfL: -0.4, wfR: -0.4 });
+        // (face down, the arms out on the ground: they swung "forward", into the floor, the hands 24 cm under it)
+        else Object.assign(j, { hy: 0.13, hz: -0.5, hx: Math.PI / 2, sp: 0, hd: -0.3, sLz: -1.3, sRz: 1.3, sLx: 0.35, sRx: 0.35, eL: -0.15, eR: -0.15, tLy: -0.15, tRy: 0.15, kL: 0.4, kR: 0.1, cL: 0.15, cR: 0.15, wtL: -1.2, wtR: -1.2, wfL: -0.4, wfR: -0.4 });
         break;
     }
     if (this.talking && this.pose === "none") {
@@ -1527,7 +1565,15 @@ export class PersonModel {
     }
     // development: joint values to try live from the console, e.g. game.player.model.tune = { wfR: 0.5 }
     if (this.tune) Object.assign(j, this.tune);
-    this.apply(j, Math.min(1, dt * (this.pose === "fallen" ? 6 : 11)));
+    // sitting down cross-legged: the shins fold across only as the thighs come up, the left a little before the right
+    // (folded at once, both shins swung in under the body while it still stood, and passed through each other)
+    if (this.j && (j.kLz > 0.3 || j.kRz < -0.3)) {
+      const lift = Math.min(1, Math.max(0, -this.j.tLx / 1.3));
+      const l = lift * lift * (3 - 2 * lift), r = l * l * l;
+      j.kLz *= l; j.aLz *= l; j.kRz *= r; j.aRz *= r;
+    }
+    this.seatBlend = Math.max(0, this.seatBlend - dt);
+    this.apply(j, Math.min(1, dt * (this.pose === "fallen" ? 6 : this.seatBlend > 0 ? 4 : 11)));
     this.animateCloth(moving ? speed : 0, swing, sw);
     this.animateMouth(dt);
   }
@@ -1551,6 +1597,7 @@ export class PersonModel {
     else if (this.pose === "aarti") set({ lidL: 0.25, lidR: 0.25, smile: 0.25, brow: 0.15 });
     else if (this.pose === "clap") set({ smile: 0.55 });
     else if (this.pose === "fallen") set(EXPRESSIONS.pain);
+    else if (this.pose === "leap") set({ lidL: -0.4, lidR: -0.4, brow: 0.8, jaw: 0.35, oh: 0.5 });
     else if (this.pose === "sit" && this.breath >= 0) set({ lidL: 0.92, lidR: 0.92, smile: 0.15, browIn: -0.1 });
     if (sit === "jap" || sit === "dhyana") set({ lidL: 0.85, lidR: 0.85, smile: 0.2 });
     else if (sit === "bless") set({ smile: 0.5 });
@@ -1559,6 +1606,8 @@ export class PersonModel {
     else if (sit === "cough") set({ lidL: 0.7, lidR: 0.7, browIn: 0.5, jaw: 0.3 });
     else if (sit === "scratch" || sit === "rubKnee") set({ browIn: 0.35, lidL: 0.25, lidR: 0.25 });
     else if (sit === "wipe") set({ lidL: 0.5, lidR: 0.5, browIn: 0.3 });
+    else if (sit === "smoke") set({ lidL: 0.45, lidR: 0.5, oh: 0.6, jaw: 0.02, browIn: 0.2 });
+    else if (sit === "spit") set({ oh: 0.8, jaw: 0.08, lidL: 0.3, lidR: 0.3 });
     // speaking: the jaw moves with the syllables, the brows lift on the stressed words
     if (this.talking) {
       f.jaw = 0.12 + 0.45 * Math.abs(Math.sin(this.t * 13) * Math.sin(this.t * 7.3 + 1));
@@ -1682,6 +1731,18 @@ export class PersonModel {
       }
       case "wipe": // wipes the sweat from his brow with his forearm
         return { sRx: -1.35, sRz: 0.35, sRy: -0.3 + 0.35 * S(t * 2), eR: -2.3, hd: -0.05, cR: 0.3 };
+      // ---- the old smoker (squatting)
+      case "smoke": { // the bidi to his lips, a long drag (the chest swells), eyes narrowed; the smoke comes after
+        const drag = Math.min(1, t / (len * 0.7));
+        return {
+          sRx: -1.05, sRy: -0.32, sRz: 0.1, eR: -2.3, wtR: 0.7, wfR: -0.15, wdR: 0.1, cR: 0.4, iR: 0.4, tR: 0.3,
+          hd: j.hd + 0.12, hdy: j.hdy * 0.3, sp: j.sp - 0.04 * drag,
+        };
+      }
+      case "flick": // taps the ash off with the thumb, the hand out beside the knee
+        return { sRx: -0.95, sRz: 0.35, eR: -0.75, wfR: 0.3, cR: 0.4, iR: 0.4, tR: 0.2 + 0.5 * Math.max(0, S(t * 16)), hd: j.hd + 0.15, hdy: j.hdy + 0.3 };
+      case "spit": // turns his head aside and spits into the dust (an old habit)
+        return { hdy: j.hdy - 0.75, hd: j.hd + 0.2 + 0.08 * Math.max(0, S(t * 6)), sp: j.sp + 0.05 };
       // ---- both
       case "look": // watches the street: a slow turn one way, then the other
         return { hdy: j.hdy + 0.6 * S(t * 0.7), sp: j.sp - 0.02 };
@@ -1689,7 +1750,6 @@ export class PersonModel {
     return {};
   }
 
-  /** Start (or, pressed again, end) meditation or a set of squats where he stands. */
   /** The warm-up (or other antic) playing now, if any. */
   get anticKind(): Antic | null {
     return this.antic?.kind ?? null;
@@ -1709,7 +1769,7 @@ export class PersonModel {
     if (!this.antics) return;
     if (this.antic?.kind === kind) return this.stopAntic();
     this.stopAntic();
-    // sits in meditation until he moves (or ~5 minutes); squats: one set
+    // sits in meditation until he moves (or ~5 minutes)
     this.antic = { kind, t: 0, len: kind === "meditate" ? 300 : ANTIC_LEN[kind], cues: 0 };
     this.lastAntic = kind;
     if (kind === "meditate") this.onAntic?.("om");
@@ -1747,7 +1807,7 @@ export class PersonModel {
     }
     const t = a.t;
     // in and out of the antic over ~0.8 s (1.4 s for the low ones)
-    const ramp = a.kind === "squat" || a.kind === "meditate" ? 1.4 : 0.8;
+    const ramp = a.kind === "meditate" ? 1.4 : 0.8;
     const k = Math.min(1, t / ramp, (a.len - t) / ramp);
     const e = k * k * (3 - 2 * k);
     const to = this.anticPose(a, t, j);
@@ -1755,9 +1815,74 @@ export class PersonModel {
     return true;
   }
 
+  /**
+   * The leap out of a car's way, facing where they jump to: a quick crouch with the arms swung back, a push off the
+   * back foot with the arms flung up and out (fingers spread: fright), knees tucked in the air, the touchdown taken
+   * in the knees with the arms out for balance, then up again. The Npc moves the body along its arc (leapStep).
+   */
+  private leapAt(t: number): J {
+    const S = this.standing();
+    const h = this.hipY, s = this.s;
+    const key = (o: Partial<J>): J => Object.assign({ ...S }, o);
+    const flat = (th: number, kn: number) => -(th + kn); // the ankle that keeps a planted foot flat
+    const keys: [number, J][] = [
+      [0, S],
+      [0.12, key({ hy: h - 0.12 * s, tLx: -0.55, tRx: -0.55, kL: 1.0, kR: 1.0, aL: flat(-0.55, 1.0), aR: flat(-0.55, 1.0), sp: 0.3, hd: -0.15,
+        sLx: 0.55, sRx: 0.55, eL: -0.5, eR: -0.5, cL: 0.3, cR: 0.3 })],
+      [0.24, key({ hy: h + 0.01 * s, tLx: -0.9, kL: 1.1, aL: 0.2, tRx: 0.35, kR: 0.25, aR: 0.6, toeR: 0.5, sp: 0.35, hd: -0.25,
+        sLx: -1.6, sRx: -1.25, sLz: -0.35, sRz: 0.35, eL: -0.35, eR: -0.5, cL: -0.1, cR: -0.1, tL: 0, tR: 0, fsL: 0.7, fsR: 0.7 })],
+      [0.44, key({ hy: h - 0.04 * s, tLx: -1.1, kL: 1.5, aL: 0.3, tRx: -0.45, kR: 1.4, aR: 0.4, sp: 0.3, hd: -0.2,
+        sLx: -1.9, sRx: -1.7, sLz: -0.6, sRz: 0.6, eL: -0.3, eR: -0.3, cL: -0.1, cR: -0.1, fsL: 0.8, fsR: 0.8 })],
+      [0.62, key({ hy: h - 0.03 * s, tLx: -0.5, kL: 0.5, aL: 0, tRx: -0.2, kR: 0.6, aR: 0.2, sp: 0.25, hd: -0.1,
+        sLx: -1.2, sRx: -1.0, sLz: -0.7, sRz: 0.7, eL: -0.4, eR: -0.4, fsL: 0.5, fsR: 0.5 })],
+      [0.76, key({ hy: h - 0.15 * s, tLx: -0.85, kL: 1.3, aL: flat(-0.85, 1.3), tRx: -0.75, kR: 1.35, aR: flat(-0.75, 1.35), sp: 0.45, hd: -0.2,
+        sLx: -0.9, sRx: -0.8, sLz: -0.45, sRz: 0.45, eL: -0.6, eR: -0.6, cL: 0.2, cR: 0.2, fsL: 0.3, fsR: 0.3 })],
+      [1.1, S],
+      [LEAP_LEN, S],
+    ];
+    let i = 0;
+    while (i < keys.length - 2 && t > keys[i + 1][0]) i++;
+    const [ta, a] = keys[i], [tb, b] = keys[i + 1];
+    const x = Math.max(0, Math.min(1, (t - ta) / (tb - ta)));
+    const k = x * x * (3 - 2 * x);
+    const out = { ...a };
+    for (const key of KEYS) out[key] = a[key] + (b[key] - a[key]) * k;
+    return out;
+  }
+
+  /** Ukdu, the desi squat: heels flat, knees wide, forearms resting on the knees, hands hanging loose between
+   *  them (once Arjun's idle antic, now an old villager's way of resting). */
+  private squatJ(): Partial<J> {
+    const S = this.hipY;
+    const T = 0.42 * (S / 0.92), th = 1.95, kn = 2.5;
+    const drop = T * (Math.cos(th) + Math.cos(th - kn));
+    return {
+      hy: S - T * 2 + drop, hz: -T * (Math.sin(th) + Math.sin(th - kn)) * 0.9, sp: 0.55, hd: -0.35,
+      // heels flat: the foot level again (its pitch undoes the thigh's and the knee's). It was kn - th - 0.1, the sign
+      // turned round: the toes pointed down a radian and sank 7.7 cm into the ground (tests/bones.test.ts)
+      tLx: -th, tRx: -th, tLy: -0.38, tRy: 0.38, kL: kn, kR: kn, aL: th - kn, aR: th - kn, toeL: 0.1, toeR: 0.1,
+      sLx: -0.75, sLz: -0.12, eL: -0.9, cL: 0.45, wfL: 0.4,
+      // the right forearm across the right knee, the hand hanging off its outer side with the bidi between the first
+      // two fingers (held in the middle it was hidden between the knees), the others loosely curled
+      sRx: -0.8, sRz: 0.4, eR: -0.75, cR: 0.4, iR: 0.4, tR: 0.35, wfR: 0.2,
+      skirt: 0.5,
+    };
+  }
+
+  /** Between the lips, in world space (the bidi's smoke comes out here). */
+  mouthPoint(out: Vector3): Vector3 {
+    const h = this.head;
+    h.computeWorldMatrix(true);
+    return Vector3.TransformCoordinatesFromFloatsToRef(0, 0.075 * this.s, 0.115 * this.s, h.getWorldMatrix(), out);
+  }
+
+  /** The seated move playing now (sadhu, poor man, smoker), for props that follow it (the bidi's smoke). */
+  get sitMoveNow(): { kind: string; t: number; len: number } | null {
+    return this.sitAct;
+  }
+
   /** The target joints of an antic at time t (blended over the standing pose by the caller). */
   private anticPose(a: { kind: Antic; t: number; len: number; cues: number }, t: number, j: J): Partial<J> {
-    const S = this.hipY;
     switch (a.kind) {
       case "hum": {
         // humming a tune: head sways with it, weight rocks, fingers tap the beat on the thigh,
@@ -1769,21 +1894,6 @@ export class PersonModel {
           sp: j.sp - 0.03, sRx: -0.05, eR: -0.25, cR: REST_HAND.c + Math.max(0, Math.sin(beat)) * 0.4,
           wfR: Math.max(0, Math.sin(beat)) * 0.3, toeR: Math.max(0, Math.sin(beat)) * 0.35,
           sLx: 0.05, eL: -0.3, cL: REST_HAND.c,
-        };
-      }
-      case "squat": {
-        // desi squat: heels flat, knees wide, forearms resting on the knees, looking about;
-        // now and then the right hand idly draws in the dust
-        const T = 0.42 * (S / 0.92), th = 1.95, kn = 2.5;
-        const drop = T * (Math.cos(th) + Math.cos(th - kn));
-        const draw = Math.max(0, Math.sin(t * 0.7 - 1.5));
-        return {
-          hy: S - T * 2 + drop, hz: -T * (Math.sin(th) + Math.sin(th - kn)) * 0.9, sp: 0.55, hd: -0.35 + Math.sin(t * 0.5) * 0.1,
-          hdy: Math.sin(t * 0.37) * 0.5,
-          tLx: -th, tRx: -th, tLy: -0.38, tRy: 0.38, kL: kn, kR: kn, aL: kn - th - 0.1, aR: kn - th - 0.1,
-          sLx: -0.75, sLz: -0.12, eL: -0.9, cL: 0.45, wfL: 0.4,
-          sRx: -0.75 - draw * 0.35, sRz: 0.12, eR: -0.9 + draw * 0.55, cR: 0.45 - draw * 0.2, iR: draw * 0.9, wfR: 0.4 + draw * 0.3,
-          skirt: 0.5,
         };
       }
       case "meditate": {
@@ -1966,10 +2076,35 @@ export class PersonModel {
 
   private apply(target: J, k: number) {
     const j = this.j ?? target;
-    for (const key of KEYS) j[key] = j === target ? target[key] : j[key] + (target[key] - j[key]) * k;
+    const dt = this.dtNow;
+    if (j === target || k >= 1 || !(dt > 0)) for (const key of KEYS) j[key] = target[key];
+    else {
+      for (const key of KEYS) {
+        const lim = (RATE[key] ?? RATE_ANGLE) * dt;
+        const d = (target[key] - j[key]) * k;
+        j[key] += d > lim ? lim : d < -lim ? -lim : d;
+      }
+    }
     limitJoints(j);
     this.j = j;
-    this.hips.position.set(0, j.hy, j.hz);
+    this.place(j);
+    // while a pose blends in, the feet can pass under the floor on the way (the hips drop faster than the legs fold):
+    // the hips are lifted so the soles stay on it. The dandavat is left alone (knees and hands on the floor).
+    // (a scripted fall only while it tips over: lying, the toes rest on the ground)
+    if (j !== target && k < 1 && this.pose !== "dandavat" && !(this.pose === "fallen" && this.poseT > 1)) {
+      const low = this.soleLow();
+      // (every pose's own soles rest at or above -1.3 cm: measured on the steady poses, the squat the lowest)
+      if (low < -0.02) {
+        j.hy += -0.02 - low;
+        this.place(j);
+      }
+    }
+    this.afterPlace(j);
+  }
+
+  /** Each joint node set from the joint angles. */
+  private place(j: J) {
+    this.hips.position.set(0, j.hy + this.footLift, j.hz);
     this.hips.rotation.set(j.hx, j.py, j.pr);
     this.spine.rotation.set(j.sp, j.tw, j.sz);
     this.head.rotation.set(j.hd, j.hdy, 0);
@@ -1986,6 +2121,27 @@ export class PersonModel {
     this.knR.rotation.set(j.kR, 0, j.kRz);
     this.anL.rotation.set(j.aL, 0, j.aLz);
     this.anR.rotation.set(j.aR, 0, j.aRz);
+  }
+
+  private soleTmp = new Vector3();
+  private rootInvTmp = new Matrix();
+  /** The lowest point of either sole (heel or toe) above the ground, as the joint nodes are now. */
+  private soleLow(): number {
+    this.root.computeWorldMatrix(true).invertToRef(this.rootInvTmp);
+    const s = this.s;
+    let low = Infinity;
+    for (const [th, kn, an] of [[this.thL, this.knL, this.anL], [this.thR, this.knR, this.anR]]) {
+      this.hips.computeWorldMatrix(true);
+      th.computeWorldMatrix(true);
+      kn.computeWorldMatrix(true);
+      const w = an.computeWorldMatrix(true).multiply(this.rootInvTmp);
+      for (const z of [-0.05, 0.17]) low = Math.min(low, Vector3.TransformCoordinatesFromFloatsToRef(0, -0.07 * s, z * s, w, this.soleTmp).y);
+    }
+    return low;
+  }
+
+  /** The rest of a frame once the joints are placed: cloth, the arms against the body, the worn skin. */
+  private afterPlace(j: J) {
     this.skirtNode.scaling.set(1 + (1 - j.skirt) * 0.9, j.skirt, 1 + (1 - j.skirt) * 0.9);
     // cloth carried by the legs (less of it once seated: then the skirt is squashed instead)
     const f = Math.max(0, (j.skirt - 0.3) / 0.7);
@@ -2017,6 +2173,7 @@ export class PersonModel {
       this.contact.solve(this.dtNow);
     }
     this.skin?.update(this.shoesOn, this.j, this.face, Wind.gust, this.dtNow);
+    this.keepFeetUp();
     this.heartEyes();
     // where the hands really are, wrists bent, for next frame's contacts
     if (this.skin) {
@@ -2031,6 +2188,29 @@ export class PersonModel {
   }
   private palmTmp = new Vector3();
   private invTmp = new Matrix();
+  /** metres the hips are raised so this body's own feet rest on the ground, not in it (keepFeetUp) */
+  private footLift = 0;
+  private footInv = new Matrix();
+  /**
+   * Each body's feet are its own (longer, flatter, a woman's or a child's): a pose tuned on Arjun can press another
+   * body's toes into the ground (the squat sank most bodies' toes 3-5 cm, tests/bones.test.ts). While standing still,
+   * sitting or squatting, the worn body's own foot bones are measured and the hips lifted (from the next frame) until
+   * they rest on it; the lift eases off again when it isn't needed. Not while walking (the stride is its own) nor lying.
+   */
+  private keepFeetUp() {
+    const skin = this.skin;
+    const dt = this.dtNow;
+    const off = !skin || this.pose === "dandavat" || this.pose === "fallen" || this.moving || !(dt > 0);
+    if (off) {
+      this.footLift = Math.max(0, this.footLift - 0.3 * (dt || 0));
+      return;
+    }
+    this.root.computeWorldMatrix(true).invertToRef(this.footInv);
+    const low = skin.footLow(this.footInv);
+    if (!isFinite(low)) return;
+    if (low < -0.01) this.footLift = Math.min(0.15, this.footLift + (-0.01 - low));
+    else if (this.footLift > 0 && low > 0.004) this.footLift = Math.max(0, this.footLift - Math.min(low - 0.004, 0.3 * dt));
+  }
 
   /** A fall under physics, while it lasts; then the pose it ended in (the joints as the pose system holds them). */
   private rag: Ragdoll | null = null;
@@ -2173,6 +2353,7 @@ export class PersonModel {
         this.poseDone = null;
         done();
       }
+      if (SEATED.includes(p) || SEATED.includes(this.pose)) this.seatBlend = 1.3;
       this.pose = p;
       this.poseT = 0;
       this.putStick();

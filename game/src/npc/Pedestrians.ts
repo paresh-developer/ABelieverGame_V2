@@ -1,6 +1,7 @@
 import { Color3, type Engine, MeshBuilder, Scene, StandardMaterial, Vector3 } from "@babylonjs/core";
 import { type QualityLevel, buildLevel } from "../core/Quality";
-import { type Role, businessman, labourer, poorElder, schoolKid, tourist } from "./Folk";
+import { type Role, businessman, labourer, poorElder, schoolKid, tourist, villageElder } from "./Folk";
+import { Bidi } from "./Bidi";
 import type { PersonSpec } from "./PersonModel";
 import { dist2D, rng } from "../core/helpers";
 import { BUS, BUS_STAND, INNER, LoopSampler, MARKET, OUTER, POI, WALK_W, loopPath } from "../world/layout";
@@ -32,7 +33,7 @@ export interface Walker {
   /** Sits in one place (the old man by the mandir gate). */
   seated: boolean;
   /** The pose a stationary person rests in ("sit" by default; shopkeepers stand). */
-  rest?: "sit" | "none" | "bench";
+  rest?: "sit" | "none" | "bench" | "squat";
   /** Seconds left of a gesture (talking in a group) before the rest pose comes back. */
   gestureT?: number;
   /** Waiting at the bus stand: where they wait, and whether they are walking to the bus, riding it, or getting off. */
@@ -181,6 +182,18 @@ export class Pedestrians {
       bowl.position.set(at.x, 0.1, at.z - 0.55);
       bowl.isPickable = false;
       this.walkers.push({ ...this.base(npc, spec), role: "poor", seated: true, route: [at, at], d: 0, dir: 1 });
+    }
+    // an old villager in for the market, resting on his heels (ukdu) beside the chai stall with his bidi
+    {
+      const spec = villageElder(F, n++);
+      const at = new Vector3(-10.1, 0.06, POI.chai.z + 5.2);
+      const npc = new Npc(scene, spec, at, Math.PI / 2);
+      npc.rank = 1;
+      npc.model.setPose("squat");
+      npc.model.sitIdle = "smoker";
+      npc.model.mood = { smile: 0.1, lidL: 0.25, lidR: 0.25 };
+      new Bidi(scene, npc.model);
+      this.walkers.push({ ...this.base(npc, spec), role: "villager", seated: true, rest: "squat", route: [at, at], d: 0, dir: 1 });
     }
     this.standers(scene, level, dress, i);
   }
@@ -428,7 +441,8 @@ export class Pedestrians {
       if (w.seated) {
         const rest = w.rest ?? "sit";
         if (w.gestureT !== undefined && w.gestureT > 0) w.gestureT -= dt;
-        else if (this.talking !== w && npc.model.pose !== rest) npc.model.setPose(rest);
+        // (not while leaping clear of a car, or walking back to their place after)
+        else if (this.talking !== w && npc.model.pose !== rest && !npc.leaping && !npc.target) npc.model.setPose(rest);
         npc.update(dt);
         continue;
       }

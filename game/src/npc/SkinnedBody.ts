@@ -18,6 +18,7 @@ import {
 import { adminSettings } from "../admin/settings";
 import { gpuTexture } from "../core/ktx2";
 import { retintAtlas } from "../admin/skinShift";
+import { CharacterLight } from "../core/CharacterLight";
 
 /**
  * A Blender character (MPFB body, baked to one atlas, ~8k triangles) worn over a PersonModel.
@@ -81,6 +82,8 @@ interface Bend {
 
 /** Per finger segment: how far (rad) it bends at full curl (base, middle, tip). */
 const SEG = [1.15, 1.45, 0.95];
+/** The most a finger's knuckle bends (rad), whatever the curl and the little finger's cascade ask. */
+const KNUCKLE_MAX = 1.25;
 /** Index .. pinky: how far (rad) each finger's hinge is tilted so it draws in toward the middle
  *  finger as it curls (none for the middle finger; signed by which side of it the finger lies). */
 const CONVERGE = [0.17, 0, 0.11, 0.2];
@@ -146,12 +149,18 @@ export const isLowTextures = () => lowTextures;
 const file = (id: string) => (lowTextures ? `${id}_lo` : id);
 
 const containers = new Map<string, Promise<AssetContainer>>();
+/** Tests (tests/bones.test.ts): read the bodies from somewhere other than the server, and leave their textures
+ *  out (a headless engine has no GPU). Never set in the game. */
+export const bodySource: { load: ((scene: Scene, file: string) => Promise<AssetContainer>) | null; noTextures: boolean } = {
+  load: null,
+  noTextures: false,
+};
 const materials = new Map<string, { atlas: StandardMaterial; detail: StandardMaterial }>();
 
 function load(scene: Scene, id: string) {
   let p = containers.get(id);
   if (!p) {
-    p = LoadAssetContainerAsync(`assets/characters/${file(id)}.glb`, scene).then((c) => {
+    p = (bodySource.load ? bodySource.load(scene, file(id)) : LoadAssetContainerAsync(`assets/characters/${file(id)}.glb`, scene)).then((c) => {
       loosenSkirts(c.meshes.filter((m): m is Mesh => m instanceof Mesh));
       return c;
     });
@@ -290,6 +299,11 @@ function mats(scene: Scene, id: string) {
   let m = materials.get(id);
   if (m) return m;
   const atlas = new StandardMaterial(`${id}_atlas`, scene);
+  if (bodySource.noTextures) {
+    m = { atlas, detail: new StandardMaterial(`${id}_detail`, scene) };
+    materials.set(id, m);
+    return m;
+  }
   atlas.diffuseTexture = gpuTexture(`assets/characters/${file(id)}_atlas${lowTextures ? "_512" : ""}.jpg`, scene);
   atlas.specularColor = new Color3(0.07, 0.07, 0.07);
   atlas.specularPower = 24;
@@ -303,6 +317,8 @@ function mats(scene: Scene, id: string) {
   detail.alphaCutOff = 0.45;
   detail.specularColor = new Color3(0.12, 0.12, 0.12);
   detail.backFaceCulling = false;
+  CharacterLight.rim(atlas);
+  CharacterLight.rim(detail);
   m = { atlas, detail };
   materials.set(id, m);
   // the player's skin tone as set on the admin page (nothing to do unless it was changed)
@@ -331,6 +347,8 @@ export class SkinnedBody {
   private clock = 0;
   private readonly seed = Math.random() * 10;
   private toes: Bend[] = [];
+  /** The feet's ankle and ball-of-the-foot bones, to keep them on the ground (footLow). */
+  private feet: TransformNode[] = [];
   /** Face bones (bodies exported with a face rig): lids, jaw, brows and mouth corners [l, r]. */
   private face: { lid: Bend[]; jaw: Bend; brow: Bend[]; mouth: Bend[]; cheek: Bend[]; lip: Bend | null } | null = null;
   /** The hair bone and its spring (swing fore-aft, side to side; angle and speed of each). */
@@ -388,6 +406,7 @@ export class SkinnedBody {
       mesh.setBoundingInfo(new BoundingInfo(new Vector3(-1.6, -0.6, -1.6), new Vector3(1.6, 2.4, 1.6)));
       body.meshes.push(mesh);
     }
+    CharacterLight.add(body.meshes);
     root.parent = rig.root;
     root.position.setAll(0);
     try {
@@ -438,6 +457,7 @@ export class SkinnedBody {
       this.driven.push({ node, joint, full, offset, restPos: node.position.clone(), chain });
       mapped.add(node);
     }
+    this.feet = ["foot_l", "foot_r", "ball_l", "ball_r"].map(byBone).filter((n): n is TransformNode => !!n);
     try {
       this.bindFace(byBone);
     } catch (e) {
@@ -806,6 +826,17 @@ export class SkinnedBody {
     return { pos, axis };
   }
 
+  /** Where something thin is held between the index and middle fingers (a bidi), side 0 left, 1 right: between
+   *  their middle segments, and the way across the fingers toward the thumb side. Null without finger bones. */
+  between(side: number): { pos: Vector3; axis: Vector3 } | null {
+    const H = this.hands[side];
+    if (!H) return null;
+    const at = (b: Bend) => (b.node.computeWorldMatrix(true), b.node.getAbsolutePosition());
+    const pos = at(H.fingers[0][1]).add(at(H.fingers[1][1])).scaleInPlace(0.5);
+    const axis = at(H.fingers[0][0]).subtract(at(H.fingers[3][0])).normalize();
+    return { pos, axis };
+  }
+
   /** Where a hand pinches the rim of a plate (side 0 left, 1 right): between the thumb's pad and
    *  the index finger, and the way the fingers point, level. Null without finger bones. */
   pinch(side: number): { pos: Vector3; dir: Vector3 } | null {
@@ -856,7 +887,8 @@ export class SkinnedBody {
         const cf = (f === 0 ? (ix >= 0 ? c * (1 - ix) : c + (1 - c) * -ix * 0.9) : c) * cascade;
         const drift = life * Math.sin(this.clock * (1.1 + f * 0.23) + f * 1.7 + side * 2.3 + this.seed);
         const segs = H.fingers[f];
-        this.pose(segs[0], [(cf + drift) * SEG[0], fanAt(f, sp) - H.restFan[f]]);
+        // (the knuckle stops at a fist's ~95°: the little finger's extra cascade took it past 105°, measured)
+        this.pose(segs[0], [Math.min(KNUCKLE_MAX, (cf + drift) * SEG[0]), fanAt(f, sp) - H.restFan[f]]);
         for (let k = 1; k < 3; k++) this.pose(segs[k], [(cf + drift) * SEG[k]]);
       }
       this.pose(H.thumb[0], [t * 0.35, Math.max(0, sp) * 0.45 * (1 - 0.6 * Math.max(0, t))]);
@@ -931,6 +963,19 @@ export class SkinnedBody {
       }
     }
     for (const m of this.shoes) m.setEnabled(shoesOn);
+  }
+
+  private footTmp = new Vector3();
+  /** How high the lowest foot bone (ankle or ball of the foot) is above the person's ground, as posed now: standing,
+   *  the ball of the foot is ~1 cm up (its joint sits just above the sole). Infinity without feet. */
+  footLow(rootInv: Matrix): number {
+    let low = Infinity;
+    for (const n of this.feet) {
+      n.computeWorldMatrix(true);
+      Vector3.TransformCoordinatesToRef(n.getAbsolutePosition(), rootInv, this.footTmp);
+      if (this.footTmp.y < low) low = this.footTmp.y;
+    }
+    return low;
   }
 
   /** The middle of the palm (0 left, 1 right) as the skin is posed now, wrist bend included; null without hands. */
