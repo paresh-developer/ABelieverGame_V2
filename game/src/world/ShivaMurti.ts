@@ -265,25 +265,128 @@ export function buildShivaMurti(scene: Scene, pos: Vector3, rotY: number) {
   }
 
   // ---------------------------------------------------------------- Shiva lingam in front
+  // The Shivling on its jaladhari (yoni-pitha): moulded black stone, wet and oiled from abhishek,
+  // the spout (pranala) to Mahadev's left (+x here, which is -x in the temple) carrying the water
+  // away. Bhasma tripundra and a chandan dot on the linga (kumkum is not offered to Shiva), bilva
+  // on its crown and white aak flowers at its foot.
   const lz = 1.55;
-  cy("#3b3b3b", 0.3, 0.7, 0.8, [0, 0.15, lz], 20, 0.15); // base
-  const yoni = add(MeshBuilder.CreateCylinder("murti", { height: 0.12, diameter: 0.95, tessellation: 24 }, scene), "#2f2f2f", 0.15, 0.4);
-  yoni.position.set(0, 0.36, lz);
-  bx("#2f2f2f", 0.18, 0.08, 0.4, [0.55, 0.36, lz], [0, 0, -0.08], 0.15); // spout (jalaadhari)
-  const linga = add(MeshBuilder.CreateCapsule("murti", { height: 0.62, radius: 0.16, tessellation: 18, capSubdivisions: 6 }, scene), "#1f1f1f", 0.15, 0.5);
+  const STONE = "#262423";
+  const pitha = add(
+    MeshBuilder.CreateLathe(
+      "murti",
+      {
+        shape: [
+          [0, 0],
+          [0.43, 0],
+          [0.44, 0.05],
+          [0.38, 0.09],
+          [0.35, 0.2],
+          [0.4, 0.24],
+          [0.475, 0.29],
+          [0.48, 0.38],
+          [0.465, 0.42],
+          [0.38, 0.425],
+          [0.2, 0.395],
+          [0, 0.39],
+        ].map(([r, h]) => new Vector3(r, h, 0)),
+        tessellation: 28,
+      },
+      scene,
+    ),
+    STONE,
+    0.12,
+    0.45,
+  );
+  pitha.position.set(0, 0, lz);
+  // the spout: a tapering channel out to x 0.66, its groove dark with water
+  bx(STONE, 0.28, 0.08, 0.2, [0.53, 0.35, lz], [0, 0, -0.06], 0.12);
+  bx(STONE, 0.1, 0.06, 0.13, [0.66, 0.345, lz], [0, 0, -0.06], 0.12);
+  bx("#141313", 0.3, 0.012, 0.07, [0.53, 0.393, lz], [0, 0, -0.06], 0.1);
+  const linga = add(MeshBuilder.CreateCapsule("murti", { height: 0.62, radius: 0.16, tessellation: 18, capSubdivisions: 6 }, scene), "#1b1a1a", 0.12, 0.75);
   linga.position.set(0, 0.62, lz);
   for (let i = 0; i < 3; i++) bx(ASH, 0.24, 0.016, 0.02, [0, 0.66 + i * 0.03, lz + 0.155], [0, 0, 0], 0.6);
-  sph("#c0392b", 0.03, [0, 0.715, lz + 0.165], [1, 1, 0.5], 0.6);
-  // bilva leaves and flowers on top
+  sph("#e9c77d", 0.03, [0, 0.715, lz + 0.165], [1, 1, 0.5], 0.55); // chandan
+  // bilva (three leaves to a stalk) on the crown, more on the pitha
   for (let i = 0; i < 3; i++) {
     const leaf = sph("#3f8f3a", 0.09, [Math.cos(i * 2.1) * 0.05, 0.93, lz + Math.sin(i * 2.1) * 0.05], [1, 0.25, 1.8], 0.3);
     leaf.rotation.y = i * 2.1;
   }
-  sph("#f1c40f", 0.07, [0.18, 0.44, lz + 0.25], [1, 1, 1], 0.45);
-  sph("#e67e22", 0.07, [-0.2, 0.44, lz + 0.2], [1, 1, 1], 0.45);
-  // copper jaladhara (kalash) hanging above, dripping water
-  cy("#b87333", 0.22, 0.12, 0.2, [0, 2.75, lz], 14, 0.35);
-  for (const x of [-0.08, 0.08]) limb("#7a5230", [x, 2.87, lz], [x * 3, 3.9, lz], 0.006);
+  for (const [a, r] of [
+    [2.3, 0.3],
+    [3.6, 0.33],
+    [4.4, 0.29],
+  ] as [number, number][]) {
+    for (let i = 0; i < 3; i++) {
+      const leaf = sph("#3b8636", 0.08, [Math.cos(a) * r + Math.cos(a + i * 2.1) * 0.04, 0.435, lz + Math.sin(a) * r + Math.sin(a + i * 2.1) * 0.04], [1, 0.2, 1.8], 0.28);
+      leaf.rotation.y = a + i * 2.1;
+    }
+  }
+  // white aak (arka) flowers and a strand of mogra round the pitha's rim
+  for (const [a, r] of [
+    [0.9, 0.3],
+    [1.6, 0.34],
+    [5.3, 0.31],
+  ] as [number, number][]) {
+    sph("#f4f1e8", 0.07, [Math.cos(a) * r, 0.44, lz + Math.sin(a) * r], [1, 0.7, 1], 0.5);
+    sph("#d9cfa8", 0.025, [Math.cos(a) * r, 0.47, lz + Math.sin(a) * r], [1, 1, 1], 0.5);
+  }
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2;
+    if (Math.abs(a) < 0.35 || a > Math.PI * 2 - 0.35) continue; // not over the spout
+    sph("#f8f6ee", 0.035, [Math.cos(a) * 0.47, 0.4, lz + Math.sin(a) * 0.47], [1, 1, 1], 0.5);
+  }
+  // a brass naga coiled behind the linga, his five hoods raised over it from behind
+  const BRASS = "#c39a3a";
+  const nagaCoil: Vector3[] = [];
+  for (let i = 0; i <= 24; i++) {
+    const a = Math.PI * 0.15 + (i / 24) * Math.PI * 0.7;
+    nagaCoil.push(new Vector3(Math.cos(a) * 0.41, 0.44 + (i / 24) * 0.02, lz - Math.sin(a) * 0.41));
+  }
+  const up: Vector3[] = [];
+  for (let i = 0; i <= 10; i++) {
+    const u = i / 10;
+    up.push(new Vector3(Math.sin(u * 3) * 0.02, 0.46 + u * 0.62, lz - 0.41 + u * 0.11));
+  }
+  tube(BRASS, nagaCoil, (i) => 0.035 - i * 0.0004, 0.2);
+  tube(BRASS, up, (i) => 0.034 - i * 0.0012, 0.2);
+  for (let k = -2; k <= 2; k++) {
+    const hood = sph(BRASS, 0.17, [k * 0.09, 1.13 - Math.abs(k) * 0.04, lz - 0.28 + Math.abs(k) * 0.012], [0.8, 1, 0.35], 0.24);
+    hood.rotation.z = -k * 0.22;
+    hood.rotation.x = 0.35;
+  }
+  for (const mx of [-0.025, 0.025]) sph("#7a1010", 0.014, [mx, 1.15, lz - 0.22], [1, 1, 1], 0.4);
+  // the abhishek kalash (galantika): a copper pot on three chains from the ceiling, dripping
+  const pot = add(
+    MeshBuilder.CreateLathe(
+      "murti",
+      {
+        shape: [
+          [0, 0],
+          [0.035, 0.0],
+          [0.09, 0.04],
+          [0.16, 0.13],
+          [0.17, 0.2],
+          [0.13, 0.28],
+          [0.1, 0.31],
+          [0.13, 0.34],
+          [0.11, 0.36],
+          [0, 0.36],
+        ].map(([r, h]) => new Vector3(r, h, 0)),
+        tessellation: 16,
+      },
+      scene,
+    ),
+    "#b0602f",
+    0.3,
+    0.55,
+  );
+  pot.position.set(0, 2.62, lz);
+  cy("#c99a3a", 0.03, 0.026, 0.015, [0, 2.61, lz], 8, 0.3); // the nozzle
+  for (let k = 0; k < 3; k++) {
+    const a = (k / 3) * Math.PI * 2;
+    limb("#8a6a3a", [Math.cos(a) * 0.12, 2.96, lz + Math.sin(a) * 0.12], [0, 4.6, lz], 0.006);
+  }
+  limb("#8a6a3a", [0, 4.6, lz], [0, 4.95, lz], 0.008);
   const drop = add(MeshBuilder.CreateSphere("murtiDrop", { diameter: 0.03, segments: 6 }, scene), "#bfe9ff", 0.8);
   drop.position.set(0, 2.6, lz);
   drop.scaling.y = 1.6;

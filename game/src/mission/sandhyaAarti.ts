@@ -6,6 +6,7 @@ import { Cow } from "../npc/Cow";
 import { Npc } from "../npc/Npc";
 import { CAST } from "../npc/PersonModel";
 import { POI, TEMPLE, inRect } from "../world/layout";
+import { FLOOR } from "../puja/place";
 import { tr } from "../i18n/lang";
 import { bench } from "../world/District";
 
@@ -530,7 +531,7 @@ export class SandhyaAarti {
     // Arjun and the townsfolk stand at the threshold rail (z 14) with folded hands
     g.player.teleport(new Vector3(-0.55, TEMPLE.platform.h + 0.05, 12.9), 0);
     // a little to the left of centre, so the flame in his right hand is seen from the door
-    this.priest.place(new Vector3(-0.45, TEMPLE.platform.h + 0.05, 18.7), 0);
+    this.priest.place(new Vector3(-0.45, FLOOR, 18.7), 0); // on the sanctum floor, steps below the door
     this.priest.model.setPose("aarti");
     g.player.model.setPose("pranam");
     // townsfolk gather
@@ -684,7 +685,7 @@ export class SandhyaAarti {
       void this.wait(0.6 + i * 0.9).then(() => {
         if (n === this.priest) {
           // out of the garbhagriha and back to his place by the door
-          this.walkChain(n, [new Vector3(-0.45, h + 0.05, 15.2), at], back);
+          this.walkChain(n, [new Vector3(-0.45, FLOOR, 15.4), new Vector3(-0.45, h + 0.05, 14.2), at], back);
           return;
         }
         // across the mandapa, down the front steps, out through the gate and home

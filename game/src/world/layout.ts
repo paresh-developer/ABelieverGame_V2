@@ -24,6 +24,9 @@ export const TEMPLE = {
   compound: { x0: -22, x1: 22, z0: -14, z1: 34 },
   gateHalf: 4,
   platform: { x0: -7, x1: 7, z0: 4, z1: 26, h: 1.2 },
+  /** The garbhagriha: walls z0..z1 (outer faces), w wide, walls `wall` thick; its floor lies
+   *  `drop` m below the mandapa's (three steps down from the threshold). */
+  garbha: { z0: 14, z1: 23, w: 8.4, wall: 0.6, drop: 0.45 },
   /** Sanctum zone where shoes matter. */
   sanctum: { x0: -7, x1: 7, z0: 1.5, z1: 26 },
 };

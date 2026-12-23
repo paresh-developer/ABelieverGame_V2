@@ -3,7 +3,6 @@ import { plantGreenery } from "./Greenery";
 import { Facades } from "./Facades";
 import {
   AbstractMesh,
-  Color3,
   Mesh,
   MeshBuilder,
   PhysicsAggregate,
@@ -20,9 +19,9 @@ import { buildBusStand, buildTekri, buildTowers, onBusStand, onWestLane, parkBus
 
 /** Where the lane from the ring road to the beach runs (z). */
 export const BEACH_LANE_Z = 4;
-import { INNER, MARKET, OUTER, POI, RING, ROAD_W, TEMPLE, WALK_W, WORLD } from "./layout";
+import { INNER, MARKET, OUTER, POI, RING, ROAD_W, WALK_W, WORLD } from "./layout";
 import { type LampSpot, StreetLights, streetBulbMaterial } from "./StreetLights";
-import { buildShivaMurti } from "./ShivaMurti";
+import { buildTemple as buildMandir } from "./Temple";
 import { Grime } from "./Grime";
 import type { Texture } from "@babylonjs/core";
 
@@ -191,7 +190,7 @@ export function buildDistrict(scene: Scene, low = false): District {
   Grime.planarUV(parkGrass, 5);
 
   // ------------------------------------------------------------------ temple
-  buildTemple(scene, root, cast, diyas, lamps, grime);
+  buildTemple(scene, cast, diyas, lamps, grime, low);
 
   // ------------------------------------------------------------------ peepal tree + chabutro
   const pp = POI.peepal;
@@ -529,239 +528,24 @@ function mergeStatics(scene: Scene, existing: Set<AbstractMesh>, casters: Set<Ab
 
 // -------------------------------------------------------------------------- temple
 
-function buildTemple(scene: Scene, root: TransformNode, cast: (m: AbstractMesh) => AbstractMesh, diyas: Mesh[], lamps: PointLight[], grime: Grime) {
-  const before = new Set(scene.meshes);
-  const C = TEMPLE.compound;
-  const P = TEMPLE.platform;
-  const wallH = 1.5;
-  const wallCol = "#e6cfa7";
-  const gh = TEMPLE.gateHalf;
-  // compound wall with a gap for the gate on the south (sandstone blocks, weathered)
-  const stone = (m: Mesh) => {
-    m.material = grime.stone(wallCol);
-    Grime.boxUV(m, 2);
-    return cast(m);
-  };
-  stone(box(scene, wallCol, C.x1 - C.x0, wallH, 0.5, 0, 0, C.z1, { physics: true }));
-  stone(box(scene, wallCol, 0.5, wallH, C.z1 - C.z0, C.x0, 0, (C.z0 + C.z1) / 2, { physics: true }));
-  stone(box(scene, wallCol, 0.5, wallH, C.z1 - C.z0, C.x1, 0, (C.z0 + C.z1) / 2, { physics: true }));
-  const sideW = (C.x1 - C.x0) / 2 - gh;
-  stone(box(scene, wallCol, sideW, wallH, 0.5, C.x0 + sideW / 2, 0, C.z0, { physics: true }));
-  stone(box(scene, wallCol, sideW, wallH, 0.5, C.x1 - sideW / 2, 0, C.z0, { physics: true }));
-  // wall caps in saffron
-  box(scene, "#e67e22", C.x1 - C.x0 + 0.4, 0.15, 0.7, 0, wallH, C.z1);
-  // gate (toran)
-  cast(box(scene, PALETTE.sandstoneDark, 0.9, 5, 0.9, -gh - 0.45, 0, C.z0, { physics: true }));
-  cast(box(scene, PALETTE.sandstoneDark, 0.9, 5, 0.9, gh + 0.45, 0, C.z0, { physics: true }));
-  cast(box(scene, PALETTE.sandstone, 2 * gh + 2.4, 0.9, 1.2, 0, 5, C.z0));
-  cast(cyl(scene, PALETTE.sandstone, 0, 2.2, 1.6, 0, 5.9, C.z0, 4));
-  sign(scene, ["શ્રી રત્નેશ્વર મહાદેવ", "Shri Ratneshwar Mahadev Mandir"], 7.5, 1.3, new Vector3(0, 4.3, C.z0 - 0.47), 0, "#a04000");
-  // marigold toran garland across the gate
-  for (let i = 0; i <= 12; i++) {
-    const x = -gh + (i / 12) * 2 * gh;
-    const sag = Math.sin((i / 12) * Math.PI) * 0.5;
-    sphere(scene, i % 2 ? "#f39c12" : "#f1c40f", 0.28, x, 4.4 - sag, C.z0 - 0.5, 4);
-  }
-
-  // courtyard paving
-  const pav = MeshBuilder.CreateBox("courtyard", { width: C.x1 - C.x0 - 0.6, height: 0.04, depth: C.z1 - C.z0 - 0.6 }, scene);
-  pav.position.set(0, 0.04, (C.z0 + C.z1) / 2);
-  pav.material = grime.courtyard; // worn marble slabs, petals, oil and kumkum
-  Grime.planarUV(pav, 3);
-
-  // platform (jagati) + steps with a hidden ramp collider
-  const jagati = box(scene, PALETTE.sandstone, P.x1 - P.x0, P.h, P.z1 - P.z0, 0, 0, (P.z0 + P.z1) / 2, { physics: true });
-  jagati.material = grime.stone(PALETTE.sandstone);
-  Grime.boxUV(jagati, 2);
-  cast(jagati);
-  box(scene, "#c0392b", P.x1 - P.x0 + 0.1, 0.12, P.z1 - P.z0 + 0.1, 0, P.h - 0.2, (P.z0 + P.z1) / 2);
-  const steps = 4;
-  for (let i = 0; i < steps; i++) {
-    const sh = (P.h / steps) * (i + 1);
-    box(scene, PALETTE.marble, 5, sh, 0.6, 0, 0, P.z0 - 0.6 * (steps - i) + 0.3);
-  }
-  const rampLen = 0.6 * steps + 0.4;
-  const angle = Math.atan2(P.h, rampLen);
-  const ramp = collider(scene, 5, 0.2, Math.hypot(rampLen, P.h), 0, P.h / 2 - 0.15, P.z0 - rampLen / 2, -angle);
-  ramp.name = "templeRamp";
-
-  // mandapa: 8 pillars + roof + small dome
-  const mz0 = 5.5;
-  const mz1 = 13;
-  for (const x of [-4.6, 4.6]) {
-    for (const z of [mz0, (mz0 * 2 + mz1) / 3, (mz0 + mz1 * 2) / 3, mz1]) {
-      cast(cyl(scene, PALETTE.marble, 0.55, 0.65, 3.6, x, P.h, z, 8, { physics: true }));
-      box(scene, PALETTE.sandstoneDark, 0.9, 0.3, 0.9, x, P.h, z);
-    }
-  }
-  const roofY = P.h + 3.6;
-  cast(box(scene, PALETTE.sandstone, 10.6, 0.5, mz1 - mz0 + 1.4, 0, roofY, (mz0 + mz1) / 2));
-  const dome = MeshBuilder.CreateSphere("mandapaDome", { diameter: 5, segments: 8, slice: 0.5 }, scene);
-  dome.position.set(0, roofY + 0.5, (mz0 + mz1) / 2);
-  dome.material = mat(scene, PALETTE.sandstone);
-  cast(dome);
-  cast(sphere(scene, PALETTE.gold, 0.5, 0, roofY + 3.2, (mz0 + mz1) / 2, 6));
-
-  // Nandi facing the sanctum
-  const nandi = new TransformNode("nandi", scene);
-  nandi.position.set(0, P.h, 9.0);
-  const body = box(scene, "#7f8c8d", 1.0, 0.8, 1.6, 0, 0, 0, { parent: nandi });
-  body.position.y = 0.4;
-  const head = box(scene, "#7f8c8d", 0.55, 0.55, 0.6, 0, 0.6, 0.85, { parent: nandi });
-  head.position.y = 0.9;
-  box(scene, "#566573", 0.6, 0.35, 0.3, 0, 0.8, 0.2, { parent: nandi }).position.y = 1.0;
-  collider(scene, 1.1, 1.2, 2, 0, P.h, 9.2);
-
-  // garbhagriha (sanctum): stone walls, an open doorway, and Mahadev seated inside
-  const gz0 = 14;
-  const gz1 = 23;
-  const gW = 8.4;
-  const wallT = 0.6;
-  const doorW = 2.4;
-  const doorH = 3.3;
-  const gH = 5;
-  cast(box(scene, PALETTE.sandstone, gW, gH, wallT, 0, P.h, gz1 - wallT / 2, { physics: true })); // back
-  for (const sx of [-1, 1]) {
-    cast(box(scene, PALETTE.sandstone, wallT, gH, gz1 - gz0, sx * (gW / 2 - wallT / 2), P.h, (gz0 + gz1) / 2, { physics: true }));
-    const segW = (gW - doorW) / 2;
-    cast(box(scene, PALETTE.sandstone, segW, gH, wallT, sx * (doorW / 2 + segW / 2), P.h, gz0 + wallT / 2, { physics: true }));
-    // carved door jambs
-    box(scene, PALETTE.sandstoneDark, 0.35, doorH, wallT + 0.2, sx * (doorW / 2 + 0.17), P.h, gz0 + wallT / 2);
-    for (let k = 0; k < 4; k++) box(scene, PALETTE.gold, 0.4, 0.08, wallT + 0.24, sx * (doorW / 2 + 0.17), P.h + 0.6 + k * 0.8, gz0 + wallT / 2);
-  }
-  cast(box(scene, PALETTE.sandstone, doorW, gH - doorH, wallT, 0, P.h + doorH, gz0 + wallT / 2)); // lintel wall
-  box(scene, PALETTE.gold, doorW + 0.9, 0.35, wallT + 0.25, 0, P.h + doorH, gz0 + wallT / 2); // golden lintel
-  // small Ganesha-sthapana disc above the door (lalata bimba)
-  const lalata = MeshBuilder.CreateCylinder("lalata", { diameter: 0.7, height: 0.08, tessellation: 16 }, scene);
-  lalata.rotation.x = Math.PI / 2;
-  lalata.position.set(0, P.h + doorH + 0.75, gz0 - 0.05);
-  lalata.material = mat(scene, "#e67e22", { emissive: 0.3 });
-  box(scene, PALETTE.sandstone, gW, 0.4, gz1 - gz0, 0, P.h + gH - 0.4, (gz0 + gz1) / 2); // roof slab
-  // inner chamber: marble floor, warm walls, diyas
-  box(scene, PALETTE.marble, gW - 2 * wallT, 0.05, gz1 - gz0 - 2 * wallT, 0, P.h, (gz0 + gz1) / 2);
-  const inner = MeshBuilder.CreateBox("sanctumInner", { width: gW - 2 * wallT - 0.02, height: gH - 0.45, depth: gz1 - gz0 - 2 * wallT - 0.02, sideOrientation: Mesh.BACKSIDE }, scene);
-  inner.position.set(0, P.h + (gH - 0.45) / 2, (gz0 + gz1) / 2);
-  inner.material = mat(scene, "#b8743a", { emissive: 0.18 });
-  // threshold rail: devotees take darshan from the door; only the priest goes inside
-  box(scene, PALETTE.gold, doorW, 0.06, 0.08, 0, P.h + 0.95, gz0 - 0.05);
-  for (const x of [-doorW / 2 + 0.05, 0, doorW / 2 - 0.05]) box(scene, PALETTE.gold, 0.06, 0.95, 0.06, x, P.h, gz0 - 0.05);
-  collider(scene, doorW, 1.6, 0.3, 0, P.h, gz0 + 0.1);
-  buildShivaMurti(scene, new Vector3(0, P.h + 0.05, gz1 - wallT - 1.1), Math.PI);
-  for (const sx of [-1, 1]) {
-    for (const dz of [0, 2.2]) {
-      cyl(scene, "#8e4b1e", 0.22, 0.14, 0.08, sx * 2.6, P.h + 0.05, gz0 + 2.2 + dz, 8);
-      const d = MeshBuilder.CreateSphere("diya", { diameter: 0.14, segments: 4 }, scene);
-      d.scaling.y = 1.6;
-      d.position.set(sx * 2.6, P.h + 0.2, gz0 + 2.2 + dz);
-      d.material = mat(scene, "#ffb000", { emissive: 1.8 });
-      diyas.push(d);
-    }
-  }
-  const doorLight = new PointLight("sanctumLight", new Vector3(0, P.h + 2.9, gz0 + 2.6), scene);
-  doorLight.diffuse = new Color3(1, 0.7, 0.35);
-  doorLight.intensity = 1.1;
-  doorLight.range = 8;
-  lamps.push(doorLight);
-
-  // shikhara (Nagara curvilinear tower) from stacked tiers with rathas
-  const baseY = P.h + 5;
-  const cz = (gz0 + gz1) / 2;
-  const tiers = 10;
-  const tierH = 1.25;
-  for (let i = 0; i < tiers; i++) {
-    const t = i / tiers;
-    const w = 8.2 * (1 - 0.7 * Math.pow(t, 1.45));
-    const y = baseY + i * tierH;
-    cast(box(scene, i % 2 ? PALETTE.sandstone : PALETTE.sandstoneDark, w, tierH * 0.92, w, 0, y, cz));
-    // central projection (bhadra) on each face
-    box(scene, PALETTE.sandstone, w * 0.42, tierH * 0.92, w + 0.5, 0, y, cz);
-    box(scene, PALETTE.sandstone, w + 0.5, tierH * 0.92, w * 0.42, 0, y, cz);
-    // corner mini-shikharas (urushringa) on the lower tiers
-    if (i < 4) {
-      for (const sx of [-1, 1]) {
-        for (const sz of [-1, 1]) {
-          cyl(scene, PALETTE.sandstoneDark, 0, w * 0.22, tierH * 1.3, (sx * w) / 2.6, y + tierH * 0.7, cz + (sz * w) / 2.6, 4);
-        }
-      }
-    }
-  }
-  const topY = baseY + tiers * tierH;
-  const amalaka = cyl(scene, PALETTE.sandstone, 3.2, 3.2, 0.8, 0, topY, cz, 20);
-  amalaka.scaling.y = 1;
-  cast(amalaka);
-  cast(cyl(scene, PALETTE.gold, 0.5, 1.2, 0.5, 0, topY + 0.8, cz, 10));
-  cast(sphere(scene, PALETTE.gold, 1.1, 0, topY + 1.8, cz, 8));
-  cast(cyl(scene, PALETTE.gold, 0, 0.5, 0.9, 0, topY + 2.2, cz, 8));
-  // flag (dhvaja)
-  cyl(scene, "#5d4037", 0.08, 0.08, 4.2, 0.7, topY + 0.8, cz, 5);
-  const flag = MeshBuilder.CreateDisc("dhvaja", { radius: 1.1, tessellation: 3, sideOrientation: Mesh.DOUBLESIDE }, scene);
-  flag.position.set(1.6, topY + 4.3, cz);
-  flag.rotation.set(0, Math.PI / 2, 0);
-  flag.scaling.set(1, 0.6, 1);
-  flag.material = mat(scene, PALETTE.saffron, { emissive: 0.25 });
-  flag.name = "dhvaja";
-
-  // bell at mandapa entrance
-  const bellBeam = box(scene, PALETTE.wood, 2.2, 0.15, 0.15, 0, P.h + 3.25, 5.2);
-  bellBeam.name = "bellBeam";
-  const bell = MeshBuilder.CreateCylinder("templeBell", { diameterTop: 0.18, diameterBottom: 0.55, height: 0.55, tessellation: 12 }, scene);
-  bell.setPivotPoint(new Vector3(0, 0.3, 0));
-  bell.position.set(0, P.h + 2.85, 5.2);
-  bell.material = mat(scene, PALETTE.gold, { spec: 0.6 });
-  cast(bell);
-
-  // aarti plate flame (hidden until aarti)
-  const flame = MeshBuilder.CreateSphere("aartiFlame", { diameter: 0.22, segments: 6 }, scene);
-  flame.scaling.y = 1.6;
-  flame.material = mat(scene, "#ffcc33", { emissive: 1.8 });
-  flame.isVisible = false;
-
-  // diyas along the platform edge
-  for (let i = 0; i < 14; i++) {
-    const side = i % 2 ? 1 : -1;
-    const z = P.z0 + 0.5 + Math.floor(i / 2) * 2.2;
-    const d = MeshBuilder.CreateSphere("diya", { diameter: 0.16, segments: 4 }, scene);
-    d.scaling.y = 1.5;
-    d.position.set(side * (P.x1 - 0.3), P.h + 0.12, z);
-    d.material = mat(scene, "#ffb000", { emissive: 1 });
-    diyas.push(d);
-    cyl(scene, "#8e4b1e", 0.22, 0.14, 0.08, side * (P.x1 - 0.3), P.h, z, 8);
-  }
-
-  // shoe stand by the gate (inside)
-  const ss = POI.shoeStand;
-  box(scene, PALETTE.wood, 3.2, 0.1, 0.9, ss.x, 0.35, ss.z);
-  box(scene, PALETTE.wood, 3.2, 0.1, 0.9, ss.x, 0.85, ss.z);
-  for (const x of [-1.55, 1.55]) box(scene, PALETTE.wood, 0.1, 1, 0.9, ss.x + x, 0, ss.z);
-  const shoeCols = ["#2c3e50", "#7b241c", "#d4ac0d", "#1a5276", "#6e2c00"];
-  for (let i = 0; i < 6; i++) {
-    box(scene, shoeCols[i % shoeCols.length], 0.22, 0.12, 0.32, ss.x - 1.2 + (i % 3) * 1.1, i < 3 ? 0.45 : 0.95, ss.z);
-  }
-  collider(scene, 3.2, 1, 0.9, ss.x, 0, ss.z);
-  sign(scene, ["Remove footwear here", "પગરખાં અહીં ઉતારો · जूते यहाँ उतारें"], 3.4, 0.8, new Vector3(ss.x, 1.7, ss.z - 0.3), 0, "#6e2c00");
+/** The mandir (world/Temple.ts), then the courtyard's benches and tulsi. */
+function buildTemple(scene: Scene, cast: (m: AbstractMesh) => AbstractMesh, diyas: Mesh[], lamps: PointLight[], grime: Grime, low: boolean) {
+  buildMandir(scene, { cast, diyas, lamps, grime, low });
 
   // stone benches in the courtyard, for those who come to sit a while with Mahadev
   bench(scene, 15, -6, Math.PI / 2, true);
   bench(scene, 15, -1.5, Math.PI / 2, true);
   bench(scene, -16.5, -5, -Math.PI / 2, true);
 
-  // tulsi vrindavan in the courtyard
-  box(scene, "#d35400", 1.1, 1.1, 1.1, 9, 0, 0);
-  for (let i = 0; i < 5; i++) sphere(scene, "#27ae60", 0.45, 9 + (i % 2 ? 0.2 : -0.2), 1.3 + i * 0.12, (i % 3) * 0.15 - 0.15, 4);
+  // tulsi vrindavan in the courtyard: a stepped, lime-washed planter with a lamp niche
+  const vr = box(scene, "#c8693c", 1.1, 0.9, 1.1, 9, 0, 0);
+  vr.material = grime.stone("#c8693c");
+  Grime.boxUV(vr, 1);
+  box(scene, "#e9e1cf", 1.25, 0.14, 1.25, 9, 0.9, 0);
+  box(scene, "#e9e1cf", 1.25, 0.12, 1.25, 9, 0, 0);
+  box(scene, "#3a2a1c", 0.3, 0.32, 0.05, 9, 0.3, -0.56);
+  for (let i = 0; i < 5; i++) sphere(scene, "#4f7a36", 0.45, 9 + (i % 2 ? 0.2 : -0.2), 1.3 + i * 0.12, (i % 3) * 0.15 - 0.15, 4);
   collider(scene, 1.1, 1.1, 1.1, 9, 0, 0);
-
-  // every sandstone surface of the temple (shikhara tiers, gate, roofs, plinths) in weathered
-  // sandstone blocks instead of flat colour
-  for (const hex of [PALETTE.sandstone, PALETTE.sandstoneDark]) {
-    const flat = mat(scene, hex);
-    for (const m of scene.meshes) {
-      if (before.has(m) || m.material !== flat || !(m instanceof Mesh)) continue;
-      m.material = grime.stone(hex);
-      Grime.boxUV(m, 2);
-    }
-  }
-
-  void root;
 }
 
 // -------------------------------------------------------------------------- props

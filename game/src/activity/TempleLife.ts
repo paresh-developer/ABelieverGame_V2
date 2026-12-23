@@ -6,6 +6,7 @@ import { Npc } from "../npc/Npc";
 import { randomTownsperson, type PersonSpec } from "../npc/PersonModel";
 import { STEP, type SandhyaAarti } from "../mission/sandhyaAarti";
 import { POI, TEMPLE } from "../world/layout";
+import { FLOOR } from "../puja/place";
 
 /** The havan kund under its mandap, in the east courtyard (centre of the kund, on the paving). */
 const HAVAN = new Vector3(14, 0.04, 15);
@@ -373,8 +374,8 @@ export class TempleLife {
     // in through the door to the murti, a bilva leaf and a flower from Mahadev's feet, and back
     const h = TEMPLE.platform.h;
     const flower = this.prasadProp();
-    await this.walk(p, [new Vector3(0.7, h, 12.6), new Vector3(0.45, h + 0.05, 15.2), new Vector3(0.3, h + 0.05, 19.4)]);
-    p.face(new Vector3(0, h, 22));
+    await this.walk(p, [new Vector3(0.7, h, 12.6), new Vector3(0.5, h + 0.05, 14.3), new Vector3(0.45, FLOOR, 15.4), new Vector3(0.3, FLOOR, 19.4)]);
+    p.face(new Vector3(0, FLOOR, 22));
     p.model.setPose("pranam");
     await this.sleep(1.6);
     p.model.setPose("give");
@@ -384,7 +385,7 @@ export class TempleLife {
     flower.setEnabled(true);
     p.model.setPose("none");
     const me = g.player.feet();
-    await this.walk(p, [new Vector3(0.45, h + 0.05, 15.2), new Vector3(0.7, h, 12.6)]);
+    await this.walk(p, [new Vector3(0.45, FLOOR, 15.4), new Vector3(0.5, h + 0.05, 14.3), new Vector3(0.7, h, 12.6)]);
     // to Arjun, wherever he waits (a step short of him)
     const now = g.player.feet();
     const to = now.subtract(p.position);

@@ -17,7 +17,7 @@ import { PujaFx } from "./PujaFx";
 import { PujaKit, hump, smooth, span } from "./PujaKit";
 import { type HandProp, PujaProps } from "./PujaProps";
 import { PujaRig } from "./PujaRig";
-import { FLOOR, KALASH, GANESHA, LINGA, MURTI, PANDIT, PANDIT_YAW, SEAT, SEAT_YAW, THALI } from "./place";
+import { DECK, FLOOR, KALASH, GANESHA, LINGA, MURTI, PANDIT, PANDIT_YAW, SEAT, SEAT_YAW, THALI } from "./place";
 
 export interface PujaDeps {
   hud: Hud;
@@ -62,7 +62,7 @@ export interface CustomPuja {
 type Shot = "over" | "linga" | "faces" | "wide" | "lok" | "flame";
 
 const FONT = '"Nirmala UI", "Segoe UI", sans-serif';
-const DOOR = new Vector3(0, FLOOR, 13.35);
+const DOOR = new Vector3(0, DECK, 13.35);
 const WATER = new Color3(0.78, 0.9, 1.0);
 
 /**
