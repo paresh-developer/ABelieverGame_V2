@@ -27,6 +27,8 @@ export class TouchControls {
   private static readonly R = 58;
   private static readonly CHOICE = 70;
   private choiceBtns: HTMLDivElement[] = [];
+  private eBtn!: HTMLDivElement;
+  private eAboveBox = false;
 
   constructor(
     private input: Input,
@@ -151,6 +153,7 @@ export class TouchControls {
     // right-hand cluster (bottom-right): big E, jump / brake, car, prana / horn
     // E does nothing while a choice is asked, so it gives way to the numbered buttons
     this.button("E", "KeyE", ["foot", "car", "talk"], { r: 26, b: 112, s: 78 }, () => this.mode !== "talk" || this.extra.choices() === 0);
+    this.eBtn = this.buttons[this.buttons.length - 1].el;
     // choices: big round 1, 2, 3, 4 (same look as E), placed above the dialogue box each frame
     for (let i = 1; i <= 4; i++) {
       this.button(String(i), `Digit${i}`, ["talk"], { r: 0, b: 0, s: TouchControls.CHOICE }, () => this.extra.choices() >= i);
@@ -250,6 +253,7 @@ export class TouchControls {
    * (the box spans the width): a row centred just above the box.
    */
   private placeChoices() {
+    this.placeE();
     const n = this.mode === "talk" ? this.extra.choices() : 0;
     if (!n) return;
     const s = TouchControls.CHOICE;
@@ -277,6 +281,21 @@ export class TouchControls {
       el.style.left = `${Math.round(left0 + i * (s + gap))}px`;
       el.style.bottom = `${Math.round(bottom)}px`;
     });
+  }
+
+  /**
+   * Portrait, while a line is read: the box spans the width and its scaled-up text reaches the E button's usual
+   * place, so E moves to just above the box's top-right corner. Back to its place when the box closes.
+   */
+  private placeE() {
+    const a = this.mode === "talk" && innerWidth <= innerHeight ? this.extra.choiceAnchor() : null;
+    if (a) {
+      this.eBtn.style.bottom = `${Math.round(innerHeight - a.top + 10)}px`;
+      this.eAboveBox = true;
+    } else if (this.eAboveBox) {
+      this.eBtn.style.bottom = "112px";
+      this.eAboveBox = false;
+    }
   }
 
   private restBase() {

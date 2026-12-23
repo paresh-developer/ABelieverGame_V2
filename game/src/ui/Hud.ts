@@ -110,6 +110,16 @@ export class Hud {
   private dlgInner!: StackPanel;
   private objBox!: Rectangle;
   private resolver: ((choice: number) => void) | null = null;
+  private promptRow!: StackPanel;
+  private hintRow!: StackPanel;
+  /** Text scale of the dialogue box and of the [E] prompt: 1 on desktop, larger on phones (see fitDialogue). */
+  private fs = 1;
+  private pfs = 1;
+  /** The box's distance above the bottom edge (GUI units), before the cutscene bars push it up. */
+  private dlgBase = 30;
+  private barsH = 0;
+  /** Set by the game: a tap on the [E] / [F] prompt presses that key (phones). */
+  onPromptTap: ((key: string) => void) | null = null;
 
   constructor(scene: Scene) {
     this.ui = AdvancedDynamicTexture.CreateFullscreenUI("hud", true, scene);
@@ -189,6 +199,7 @@ export class Hud {
     this.promptText.paddingLeft = "10px";
     this.promptText.paddingRight = "22px";
     const prow = new StackPanel("promptRow");
+    this.promptRow = prow;
     prow.isVertical = false;
     prow.height = "44px";
     this.promptKeys = new StackPanel("promptKeys");
@@ -199,6 +210,13 @@ export class Hud {
     prow.addControl(this.promptText);
     this.prompt.addControl(prow);
     this.prompt.isVisible = false;
+    // phones: the prompt is a button too (the E button is a thumb's stretch away, and the prompt is what the eye is on)
+    this.prompt.isPointerBlocker = true;
+    this.prompt.onPointerUpObservable.add(() => {
+      if (!this.touch || !this.prompt.isVisible) return;
+      const m = /^\[(\w+)\]/.exec(this.promptShown);
+      this.onPromptTap?.(m ? m[1] : "E");
+    });
     this.ui.addControl(this.prompt);
 
     // karma toasts (right)
@@ -248,6 +266,7 @@ export class Hud {
     this.dlgHint.textWrapping = false;
     this.dlgHint.paddingLeft = "10px";
     const hrow = new StackPanel("hintRow");
+    this.hintRow = hrow;
     hrow.isVertical = false;
     hrow.height = "42px";
     hrow.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
@@ -262,6 +281,11 @@ export class Hud {
     dsp.addControl(this.dlgChoices);
     dsp.addControl(hrow);
     this.dlg.addControl(dsp);
+    // phones: a tap anywhere on the box reads on (as the E button does); a choice still needs its own button
+    this.dlg.isPointerBlocker = true;
+    this.dlg.onPointerUpObservable.add(() => {
+      if (this.touch) this.dialogueInput(true, -1);
+    });
     this.dlg.isVisible = false;
     this.ui.addControl(this.dlg);
     this.fitDialogue();
@@ -320,7 +344,7 @@ export class Hud {
     if (!t || t === this.promptShown) return;
     this.promptShown = t;
     const m = /^\[(\w+)\]\s*(.*)$/.exec(t);
-    this.setKeys(this.promptKeys, m ? [m[1]] : [], 30);
+    this.setKeys(this.promptKeys, m ? [m[1]] : [], Math.round(30 * this.pfs));
     this.promptText.text = m ? m[2] : t;
   }
 
@@ -372,19 +396,68 @@ export class Hud {
     return Math.min(this.ui.idealWidth ? cv.clientWidth / this.ui.idealWidth : Infinity, cv.clientHeight / (this.ui.idealHeight || 900));
   }
 
-  /** The box is 760 wide, or the whole screen width less a margin on a narrow (portrait) phone. */
+  /**
+   * The box is 760 wide on a desktop. Phones: the HUD is scaled to fit the screen's narrow side (0.4 to 0.55 CSS px a
+   * GUI unit), which left the lines 8 to 11 CSS px tall, too small to read in landscape; there the text is scaled up to
+   * about 15 CSS px. Portrait: the box spans the width. Landscape: it sits bottom-left, wide, and clear of the E and
+   * choice buttons at the right thumb. It is lifted a little above the bottom edge (home indicator, gesture bar).
+   */
   private fitDialogue() {
     const cv = this.ui.getScene()?.getEngine().getRenderingCanvas();
-    const avail = cv?.clientWidth ? cv.clientWidth / this.guiScale() - 24 : 760;
-    const w = Math.round(Math.min(760, avail));
+    const k = this.guiScale();
+    const cw = cv?.clientWidth ?? 0;
+    const ch = cv?.clientHeight ?? 0;
+    const avail = cw ? cw / k - 24 : 760;
+    const phone = this.touch && cw > 0;
+    const landscape = phone && cw > ch;
+    const f = phone ? Math.max(1, 15 / (20 * k)) : 1;
+    this.fs = f;
+    let w = Math.min(760, avail);
+    if (landscape) w = Math.min(avail, Math.max(760, (cw - 212) / k));
+    w = Math.round(w);
     this.dlg.width = `${w}px`;
     this.dlgInner.width = `${w - 48}px`;
+    this.dlg.horizontalAlignment = landscape ? Control.HORIZONTAL_ALIGNMENT_LEFT : Control.HORIZONTAL_ALIGNMENT_CENTER;
+    this.dlg.left = landscape ? `${Math.round(12 / k)}px` : "0px";
+    this.dlgBase = phone ? 30 + Math.round(14 / k) : 30;
+    this.dlg.top = `${-this.dlgBase - this.barsH * 9}px`;
+    this.dlgSpeaker.fontSize = Math.round(18 * f);
+    this.dlgText.fontSize = Math.round(20 * f);
+    this.dlgHint.fontSize = Math.round(17 * f);
+    this.hintRow.height = `${Math.round(42 * f)}px`;
+    this.dlgKeys.height = `${Math.round(34 * f)}px`;
+    for (const c of this.dlgChoices.children) this.sizeChoice(c as Button);
+    if (this.dialogueActive) this.renderHint();
+    // the [E] prompt: at least ~14 CSS px on a phone
+    const pf = phone ? Math.max(1, 14 / (19 * k)) : 1;
+    if (pf !== this.pfs) {
+      this.pfs = pf;
+      this.promptShown = ""; // rebuilds its key cap at the new size
+    }
+    const ph = `${Math.round(44 * pf)}px`;
+    this.prompt.height = ph;
+    this.prompt.cornerRadius = Math.round(22 * pf);
+    this.promptRow.height = ph;
+    this.promptKeys.height = ph;
+    this.promptText.fontSize = Math.round(19 * pf);
     // narrow (portrait) screens: the top row has no room between the stats panel and the minimap,
     // so the objective sits below both instead of on top of them
     const narrow = avail + 24 < 1000;
     this.objBox.top = narrow ? "285px" : "16px";
     // narrow touch screens: the [E] prompt goes above the joystick / E / jump cluster (~200 CSS px tall)
-    this.prompt.top = narrow && this.touch ? `-${Math.ceil(205 / this.guiScale())}px` : "-150px";
+    this.prompt.top = narrow && this.touch ? `-${Math.ceil(205 / k)}px` : "-150px";
+  }
+
+  /** A choice button's size follows the box's text scale. */
+  private sizeChoice(b: Button) {
+    const f = this.fs;
+    b.height = `${Math.round(40 * f)}px`;
+    b.fontSize = Math.round(18 * f);
+    b.paddingBottom = `${Math.round(6 * f)}px`;
+    if (b.textBlock) {
+      b.textBlock.fontSize = Math.round(18 * f); // the label keeps its own size, not the button's
+      b.textBlock.paddingLeft = `${Math.round(12 * f)}px`;
+    }
   }
 
   /** How many numbered choices are on screen right now (0 while lines are still being read). */
@@ -428,26 +501,32 @@ export class Hud {
     if (last && this.choices.length) {
       this.choices.forEach((c, i) => {
         const b = Button.CreateSimpleButton(`choice${i}`, `${i + 1}.  ${tr(c.label)}${c.hint ? `   (${c.hint})` : ""}`);
-        b.height = "40px";
         b.color = CREAM;
         b.background = "rgba(243,156,18,0.18)";
         b.thickness = 1;
         b.cornerRadius = 6;
-        b.paddingBottom = "6px";
         b.fontFamily = FONT;
-        b.fontSize = 18;
         if (b.textBlock) b.textBlock.textHorizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
-        if (b.textBlock) b.textBlock.paddingLeft = "12px";
+        this.sizeChoice(b);
         b.onPointerUpObservable.add(() => this.choose(i));
         this.dlgChoices.addControl(b);
       });
+    }
+    this.renderHint();
+  }
+
+  /** The key caps and the "Press / Tap ..." line under the text. */
+  private renderHint() {
+    const last = this.lineIdx === this.lines.length - 1;
+    const size = Math.round(30 * this.fs);
+    if (last && this.choices.length) {
       const keys = this.choices.map((_, i) => String(i + 1));
-      this.setKeys(this.dlgKeys, keys, 30);
+      this.setKeys(this.dlgKeys, keys, size);
       const verb = this.touch ? "Tap" : "Press";
       this.dlgHint.text = tr(`${verb} ${keys.slice(0, -1).join(", ")} or ${keys[keys.length - 1]} to choose`);
     } else {
-      this.setKeys(this.dlgKeys, ["E"], 30);
-      this.dlgHint.text = tr(this.touch ? (last ? "Tap E to close" : "Tap E to continue") : last ? "Press E to close" : "Press E to continue");
+      this.setKeys(this.dlgKeys, ["E"], size);
+      this.dlgHint.text = tr(this.touch ? (last ? "Tap here or E to close" : "Tap here or E to continue") : last ? "Press E to close" : "Press E to continue");
     }
   }
 
@@ -593,7 +672,8 @@ export class Hud {
         h += Math.sign(want - h) * Math.min(Math.abs(want - h), dt * 14);
         for (const b of this.bars) b.height = `${h}%`;
         // keep the dialogue (aarti choices) above the bottom bar (GUI is 900 units tall)
-        this.dlg.top = `${-30 - h * 9}px`;
+        this.barsH = h;
+        this.dlg.top = `${-this.dlgBase - h * 9}px`;
       });
     }
   }

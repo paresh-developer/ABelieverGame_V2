@@ -101,30 +101,45 @@ export class Voice {
     const load = () => (this.voices = speechSynthesis.getVoices());
     load();
     speechSynthesis.addEventListener("voiceschanged", load);
-    // phones (iOS Safari above all) only let speech start from a tap: say nothing, quietly, on the
-    // first touch or click, which unlocks it for the lines that come from the game loop later
-    const unlock = () => {
-      window.removeEventListener("pointerdown", unlock, true);
-      window.removeEventListener("touchend", unlock, true);
-      window.removeEventListener("keydown", unlock, true);
-      try {
-        const u = new SpeechSynthesisUtterance(" ");
-        u.volume = 0;
-        speechSynthesis.speak(u);
-      } catch {
-        /* no speech here */
-      }
-      // the same for recorded lines: an element that has played once from a tap may play later
-      if (this.clip && !this.clipEnd) {
-        this.clip.src = silence();
-        this.clip.volume = 0;
-        void this.clip.play().catch(() => {});
-      }
-      if (this.ok) load();
+    // phones (iOS Safari above all) only let speech and sound start from a tap: say nothing, quietly,
+    // and play a moment of silence on the recorded lines' element, which unlocks both for the lines
+    // that come from the game loop later.
+    // A finger's pointerdown is NOT a tap to the browser (only touchend / pointerup / click are): the
+    // unlock used to run there, was refused (NotAllowedError) and never tried again, so on an iPhone
+    // every recorded line (all the Hindi and Gujarati dialogue) was blocked. It now runs on the
+    // finger's lift and keeps trying until the element has really played.
+    const EVENTS = ["pointerdown", "pointerup", "touchend", "click", "keydown"] as const;
+    let spoke = false;
+    let blank = "";
+    let trying = false; // one try at a time (pointerup, touchend and click all come from the same tap)
+    const done = () => {
+      for (const t of EVENTS) window.removeEventListener(t, unlock, true);
     };
-    window.addEventListener("pointerdown", unlock, true);
-    window.addEventListener("touchend", unlock, true);
-    window.addEventListener("keydown", unlock, true);
+    const unlock = (e: Event) => {
+      if (e.type === "pointerdown" && (e as PointerEvent).pointerType !== "mouse") return;
+      if (this.ok && !spoke) {
+        spoke = true;
+        try {
+          const u = new SpeechSynthesisUtterance(" ");
+          u.volume = 0;
+          speechSynthesis.speak(u);
+        } catch {
+          /* no speech here */
+        }
+        load();
+      }
+      if (!this.clip) return done();
+      if (this.clipEnd) return done(); // a line is already playing: the element is unlocked
+      if (trying) return;
+      trying = true;
+      blank ||= silence();
+      this.clip.src = blank;
+      this.clip.volume = 0;
+      this.clip.play().then(done, () => {
+        trying = false; // not counted as a tap: try again on the next one
+      });
+    };
+    for (const t of EVENTS) window.addEventListener(t, unlock, true);
   }
 
   /** True when a voice for the current language exists on this PC. */

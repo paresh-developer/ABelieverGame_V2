@@ -128,6 +128,12 @@ export class Game implements GameCtx {
         choiceAnchor: () => this.hud.dialogueAnchor(),
       });
       this.hud.touch = true;
+      // a tap on the "[E] Talk to Pandit-ji" prompt is a press of its key
+      this.hud.onPromptTap = (key) => {
+        const code = /^\d$/.test(key) ? `Digit${key}` : `Key${key.toUpperCase()}`;
+        this.input.virtualDown(code);
+        this.input.virtualUp(code);
+      };
       this.minimap?.setTouchLayout(true);
     };
     if (TouchControls.wanted()) useTouch();

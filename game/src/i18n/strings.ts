@@ -183,6 +183,20 @@ export const STRINGS: Record<string, { hi: string; gu: string }> = {
   "Press E to continue": { hi: "आगे बढ़ने के लिए E दबाएँ", gu: "આગળ વધવા માટે E દબાવો" },
   "Tap E to continue": { hi: "आगे बढ़ने के लिए E दबाएँ", gu: "આગળ વધવા માટે E દબાવો" },
   "Tap E to close": { hi: "बंद करने के लिए E दबाएँ", gu: "બંધ કરવા માટે E દબાવો" },
+  "Pandit-ji, there isn't room here to lie down. I will do dandavat pranam at your feet when I get the chance.": {
+    hi: "पंडित जी, यहाँ लेटकर प्रणाम करने की जगह नहीं है। मौका मिलते ही मैं आपके चरणों में दंडवत प्रणाम करूँगा।",
+    gu: "પંડિતજી, અહીં સૂઈને પ્રણામ કરવાની જગ્યા નથી. મોકો મળતાં જ હું આપના ચરણોમાં દંડવત પ્રણામ કરીશ.",
+  },
+  "Mahadev, there isn't room here to lie down. I will do dandavat pranam at your feet when I get the chance.": {
+    hi: "महादेव, यहाँ लेटकर प्रणाम करने की जगह नहीं है। मौका मिलते ही मैं आपके चरणों में दंडवत प्रणाम करूँगा।",
+    gu: "મહાદેવ, અહીં સૂઈને પ્રણામ કરવાની જગ્યા નથી. મોકો મળતાં જ હું આપના ચરણોમાં દંડવત પ્રણામ કરીશ.",
+  },
+  "Baba, there isn't room here to lie down. I will do dandavat pranam at your feet when I get the chance.": {
+    hi: "बाबा, यहाँ लेटकर प्रणाम करने की जगह नहीं है। मौका मिलते ही मैं आपके चरणों में दंडवत प्रणाम करूँगा।",
+    gu: "બાબા, અહીં સૂઈને પ્રણામ કરવાની જગ્યા નથી. મોકો મળતાં જ હું આપના ચરણોમાં દંડવત પ્રણામ કરીશ.",
+  },
+  "Tap here or E to continue": { hi: "आगे बढ़ने के लिए यहाँ या E दबाएँ", gu: "આગળ વધવા માટે અહીં અથવા E દબાવો" },
+  "Tap here or E to close": { hi: "बंद करने के लिए यहाँ या E दबाएँ", gu: "બંધ કરવા માટે અહીં અથવા E દબાવો" },
   "Tap 1 or 2 to choose": { hi: "चुनने के लिए 1 या 2 दबाएँ", gu: "પસંદ કરવા 1 અથવા 2 દબાવો" },
   "Tap 1, 2 or 3 to choose": { hi: "चुनने के लिए 1, 2 या 3 दबाएँ", gu: "પસંદ કરવા 1, 2 અથવા 3 દબાવો" },
   "Tap 1, 2, 3 or 4 to choose": { hi: "चुनने के लिए 1, 2, 3 या 4 दबाएँ", gu: "પસંદ કરવા 1, 2, 3 અથવા 4 દબાવો" },
