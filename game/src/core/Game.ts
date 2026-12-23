@@ -166,10 +166,12 @@ export class Game implements GameCtx {
     // the sabzi-wala's laari goes door to door down the homes' lane, on the paving in front of the
     // doors (between the garden's edge at x 26.8 and the house fronts at 29), never on the lawns
     this.laari = new Laari(scene, lowGfx, { x: 27.95, z0: -42, z1: 38, doors: [-36, -19, -2, 15, 32] });
-    // his calls carry down the lane: loud beside the cart, fainter further off, unheard past 20 m
-    this.laari.call = (text, at) => {
+    // his calls carry down the lane: loud beside the cart, fainter further off, unheard past 20 m (his talk with
+    // the customers, past 12 m)
+    this.laari.call = (text, at, loud) => {
+      if (this.hud.dialogueActive || this.state !== "play") return;
       const d = dist2D(at, this.focus());
-      const vol = Math.pow(Math.max(0, 1 - d / 20), 1.5);
+      const vol = Math.pow(Math.max(0, 1 - d / (loud ? 20 : 12)), 1.5);
       if (vol > 0.06) this.voice.speak(text, voiceProfile("Sabzi-wala", false), () => {}, false, vol);
     };
     this.district.shadowCasters.push(...this.street.casters);
@@ -221,6 +223,7 @@ export class Game implements GameCtx {
     this.registerPuja();
     this.registerSwachhta();
     this.registerTalk();
+    this.registerSabzi();
     this.registerBenches();
     this.story = new Story(this, lowGfx);
     this.bodiesAround = () => [
@@ -249,6 +252,7 @@ export class Game implements GameCtx {
         ...this.mission.npcs().flatMap((n) => n.model.meshes()),
         ...this.temple.npcs().flatMap((n) => n.model.meshes()),
         ...this.animals.meshes(),
+        ...this.laari.casters(),
       ] as Mesh[];
     this.quality = new Quality(this.engine, scene, this.cam.camera, this.atmosphere, this.atmosphere.sunDisc, dynamicCasters, () => [...this.district.shadowCasters] as Mesh[]);
     const QL: Record<string, string> = { auto: "Auto", low: "Low", medium: "Medium", high: "High" };
@@ -584,7 +588,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
 
   /** Dialogue lines and nearby speech bubbles are spoken aloud, and the speaker's mouth moves. */
   private hookVoices() {
-    const models = () => [this.player.model, ...this.mission.npcs().map((n) => n.model), ...this.temple.npcs().map((n) => n.model), ...this.peds.npcs().map((n) => n.model)];
+    const models = () => [this.player.model, this.laari.vendor, ...this.mission.npcs().map((n) => n.model), ...this.temple.npcs().map((n) => n.model), ...this.peds.npcs().map((n) => n.model)];
     this.hud.onLine = (speaker, text) => {
       for (const m of models()) m.talking = false;
       if (!speaker) {
@@ -761,6 +765,67 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
           if (!w.seated && npc.model.pose === "talk") npc.model.setPose("none");
           if (w.seated) npc.model.setPose(w.rest ?? "sit");
           npc.pauseT = 0.6;
+        }
+      },
+    });
+  }
+
+  /** The sabzi-wala's laari: step up to it ([E]) to ask the price or buy the day's sabzi for Mummy. */
+  private registerSabzi() {
+    const L = this.laari;
+    this.interactions.add({
+      id: "sabzi",
+      pos: () => L.counter(),
+      radius: 1.9,
+      label: () => (this.player.inVehicle || this.hud.dialogueActive || !L.lane.canEngage() ? null : `[E] ${tr("Buy sabzi for Mummy")}`),
+      act: async () => {
+        const lane = L.lane;
+        if (!lane.canEngage()) return;
+        lane.engage();
+        this.player.enabled = false;
+        const v = L.vendor.root.position;
+        const feet = this.player.feet();
+        this.player.yaw = Math.atan2(v.x - feet.x, v.z - feet.z);
+        const tomato = lane.vegHere() === "tomato";
+        const name = tomato ? "tamatar" : "pyaaz";
+        const price = tomato ? 40 : 30;
+        const speaker = "Sabzi-wala";
+        try {
+          const pick = await this.hud.dialogue(
+            [{ speaker, text: `Arre Arjun bhai! Kem cho? Aaj ${name} ekdum taaza hain. ${price} rupaye kilo.` }],
+            [
+              { label: `Ek kilo ${name}, Mummy ke liye`, hint: `₹${price}` },
+              { label: "Ek kilo, aur chhutta rakh lo, bhaiya", hint: `₹${price + 10}` },
+              { label: `${price - 15} mein do, warna nahi lena`, hint: `₹${price - 15}` },
+              { label: "Kuch nahi, bas dekh raha tha" },
+            ],
+          );
+          const cost = [price, price + 10, price - 15][pick];
+          if (cost === undefined) {
+            await this.hud.dialogue([{ speaker, text: "Koi baat nahi." }]);
+            return;
+          }
+          if (this.money < cost) {
+            this.hud.toast(tr(`Not enough money (need ₹${cost})`), false);
+            return;
+          }
+          this.money -= cost;
+          this.player.model.setPose("give");
+          setTimeout(() => this.player.model.pose === "give" && this.player.model.setPose("none"), 1400);
+          L.serveArjun();
+          const reply = [
+            "Ye lo, poora ek kilo. Dhaniya-mirchi free! Sundari-ben ko Jai Shri Krishna kehna.",
+            "Arre bhai… Bhagwan bhala kare! Ye lo, upar se thoda aur.",
+            "Bhai, mandi mein hi isse zyada ka hai… chalo, le jao. Aaj ghaata hi sahi.",
+          ][pick];
+          await this.hud.dialogue([{ speaker, text: reply }]);
+          this.hud.toast(`✓ ${tr("Sabzi for Mummy's kitchen")}`, true);
+          const deed = pick === 1 ? "sabzi_change" : pick === 2 ? "sabzi_haggle" : null;
+          if (deed && this.karma.canApply(deed, this.time)) this.deed(deed);
+          else this.save();
+        } finally {
+          this.player.enabled = true;
+          lane.release();
         }
       },
     });

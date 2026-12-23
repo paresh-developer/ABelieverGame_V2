@@ -35,6 +35,34 @@ export interface Mover {
   speed: number;
 }
 
+/** A speech bubble with the line in it (already translated), facing the camera: parent it over the speaker's head. */
+export function speechBubble(scene: Scene, text: string): Mesh {
+  const w = Math.min(4.5, 0.5 + text.length * 0.11);
+  const plane = MeshBuilder.CreatePlane("bubble", { width: w, height: 0.5 }, scene);
+  plane.billboardMode = Mesh.BILLBOARDMODE_ALL;
+  const tex = new DynamicTexture("bubbleTex", { width: Math.round(w * 128), height: 64 }, scene, true);
+  tex.hasAlpha = true;
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+  ctx.fillStyle = "rgba(255,248,231,0.92)";
+  ctx.beginPath();
+  ctx.roundRect(2, 2, w * 128 - 4, 60, 18);
+  ctx.fill();
+  ctx.fillStyle = "#3b2a1a";
+  ctx.font = 'bold 30px "Nirmala UI", "Segoe UI", sans-serif';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, (w * 128) / 2, 33);
+  tex.update();
+  const m = new StandardMaterial("bubbleMat", scene);
+  m.diffuseTexture = tex;
+  m.useAlphaFromDiffuseTexture = true;
+  m.emissiveColor = Color3.White();
+  m.disableLighting = true;
+  m.backFaceCulling = false;
+  plane.material = m;
+  return plane;
+}
+
 /**
  * A townsperson: stand-in model + kinematic capsule so the car can hit them.
  * Movement is script-driven (walkTo / follow / path).
@@ -241,31 +269,9 @@ export class Npc {
     this.model.talking = true;
     this.talkTimer = Math.min(seconds, 0.6 + text.length * 0.06);
     Npc.onSay?.(this, text);
-    const w = Math.min(4.5, 0.5 + text.length * 0.11);
-    const plane = MeshBuilder.CreatePlane("bubble", { width: w, height: 0.5 }, this.scene);
-    plane.billboardMode = Mesh.BILLBOARDMODE_ALL;
+    const plane = speechBubble(this.scene, text);
     plane.parent = this.model.root;
     plane.position.y = this.model.height + 0.45;
-    const tex = new DynamicTexture("bubbleTex", { width: Math.round(w * 128), height: 64 }, this.scene, true);
-    tex.hasAlpha = true;
-    const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
-    ctx.fillStyle = "rgba(255,248,231,0.92)";
-    ctx.beginPath();
-    ctx.roundRect(2, 2, w * 128 - 4, 60, 18);
-    ctx.fill();
-    ctx.fillStyle = "#3b2a1a";
-    ctx.font = 'bold 30px "Nirmala UI", "Segoe UI", sans-serif';
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(text, (w * 128) / 2, 33);
-    tex.update();
-    const m = new StandardMaterial("bubbleMat", this.scene);
-    m.diffuseTexture = tex;
-    m.useAlphaFromDiffuseTexture = true;
-    m.emissiveColor = Color3.White();
-    m.disableLighting = true;
-    m.backFaceCulling = false;
-    plane.material = m;
     this.bubble = plane;
     this.bubbleTimer = seconds;
   }
