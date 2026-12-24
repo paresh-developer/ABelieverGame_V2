@@ -171,6 +171,8 @@ export const STRINGS: Record<string, { hi: string; gu: string }> = {
   "Feed the pigeons": { hi: "कबूतरों को दाना डालो", gu: "કબૂતરોને ચણ નાખો" },
   "The pigeons flutter down to the grain!": { hi: "कबूतर फड़फड़ाते हुए दाने पर उतर आए!", gu: "કબૂતરો ફફડાટ કરતાં ચણ પર ઊતરી આવ્યાં!" },
   "Your diya drifts away on the current…": { hi: "आपका दीया धारा के साथ बह चला…", gu: "તમારો દીવો પ્રવાહ સાથે વહી ગયો…" },
+  "Buy sabzi for Mummy": { hi: "मम्मी के लिए सब्ज़ी ख़रीदो", gu: "મમ્મી માટે શાક ખરીદો" },
+  "Sabzi for Mummy's kitchen": { hi: "मम्मी की रसोई के लिए सब्ज़ी", gu: "મમ્મીના રસોડા માટે શાક" },
 
   // ---------------------------------------------------------------- dialogue box
   "[E] continue": { hi: "[E] आगे", gu: "[E] આગળ" },

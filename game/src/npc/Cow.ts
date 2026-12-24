@@ -210,6 +210,26 @@ export class Cow {
     this.grass = pile;
   }
 
+  /** Walk to a point (and stop there); null: stand. */
+  goTo(p: Vector3 | null) {
+    this.target = p ? new Vector3(p.x, this.position.y, p.z) : null;
+  }
+
+  /** Reached the last goTo (or never sent anywhere). */
+  get arrived() {
+    return this.target === null;
+  }
+
+  /** Turn to face a point (eases round). */
+  faceTo(p: Vector3) {
+    this.faceYaw = Math.atan2(p.x - this.position.x, p.z - this.position.z);
+  }
+
+  /** Head stretched forward and down to something at a cart's height (the sabzi-wala's greens). */
+  nibble = false;
+  private faceYaw: number | null = null;
+  private reach = 0;
+
   /** Shooed away: she ambles off the road to the side. */
   shoo() {
     const side = new Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -248,7 +268,14 @@ export class Cow {
       }
       this.root.rotation.y = this.yaw;
       this.syncCollider();
+    } else if (this.faceYaw !== null) {
+      const d = angleDiff(this.yaw, this.faceYaw);
+      this.yaw += Math.sign(d) * Math.min(Math.abs(d), dt * 1.2);
+      if (Math.abs(d) < 0.02) this.faceYaw = null;
+      this.root.rotation.y = this.yaw;
+      this.syncCollider();
     }
+    if (this.target) this.faceYaw = null;
     const eating = this.happy > 0;
     if (eating) {
       this.happy -= dt;
@@ -292,6 +319,12 @@ export class Cow {
     } else if (!this.target) {
       if (this.idleAct === 1) neckX += 0.85 * k; // sniffs / grazes the ground
       if (this.idleAct === 2) headY += Math.sin(this.idleT * 1.8) * 0.5 * k;
+    }
+    // reaching for the greens on a cart: the neck out and down a little, the head working at them
+    this.reach += ((this.nibble && !eating ? 1 : 0) - this.reach) * Math.min(1, dt * 2.5);
+    if (this.reach > 0.01) {
+      neckX += this.reach * (0.5 + Math.sin(t * 3.1) * 0.06);
+      headY *= 1 - this.reach * 0.8;
     }
     this.neck.rotation.set(neckX, headY * 0.5, 0);
     this.head.rotation.set(eating ? 0.25 : 0.05, headY * 0.5, Math.sin(t * 0.5) * 0.04);

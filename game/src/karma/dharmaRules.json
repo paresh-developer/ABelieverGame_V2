@@ -62,6 +62,8 @@
     { "id": "prasad_share",       "label": "Took Mahadev's prasad to Dadi, the weaver and the sabzi-wala", "punya": 8, "paap": 0, "sh": 6, "once": true },
     { "id": "stood_up",           "label": "Gently stood up for a neighbour treated as lower", "punya": 10, "paap": 0, "sh": 8,   "once": true },
     { "id": "went_along",         "label": "Went along when a neighbour was treated as lower", "punya": 0,  "paap": 6,  "sh": -5,  "once": true },
-    { "id": "lead_aarti",         "label": "Led the sandhya aarti with Pappa watching",      "punya": 15, "paap": 0,  "sh": 10,  "once": true }
+    { "id": "lead_aarti",         "label": "Led the sandhya aarti with Pappa watching",      "punya": 15, "paap": 0,  "sh": 10,  "once": true },
+    { "id": "sabzi_change",       "label": "Let the sabzi-wala keep the change",             "punya": 2,  "paap": 0,  "sh": 2,   "cooldown": 600 },
+    { "id": "sabzi_haggle",       "label": "Haggled a street vendor below his cost",         "punya": 0,  "paap": 2,  "sh": -1,  "cooldown": 600 }
   ]
 }
