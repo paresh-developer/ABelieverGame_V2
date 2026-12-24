@@ -319,6 +319,37 @@ describe("AudioSynth's world sounds", () => {
     expect(s.riverArea.spread).toBe(0);
   });
 
+  it("hears a bus's air door from the bus, quieter across the street, into the town's bus", () => {
+    synth.at({ x: 12, y: 1, z: 0 }, 30).busDoor();
+    const p = lastPlaced();
+    expect(p.input.gain.value).toBeCloseTo(distanceGain(Math.hypot(12, 0.5), 30));
+    expect(p.panner.out[0]).toBe((synth as unknown as { bus: Record<string, Node> }).bus.town);
+    const before = space().count;
+    synth.at({ x: 40, y: 1, z: 0 }, 25).carDoor(); // a car door across the square: not heard
+    expect(space().count).toBe(before);
+  });
+
+  it("runs one boat motor that follows its boat across the water and is let go when stopped", () => {
+    const boat = { x: 30, y: 0.6, z: 0 };
+    const before = space().count;
+    const m = synth.boatMotor(() => boat)!;
+    expect(m).not.toBeNull();
+    expect(space().count).toBe(before + 1);
+    const p = lastPlaced();
+    expect(p.panner.out[0]).toBe((synth as unknown as { bus: Record<string, Node> }).bus.water);
+    m.set(1);
+    synth.update(pose(), { x: 0, y: 1.5, z: 0 });
+    const near = p.input.gain.settled!;
+    expect(near).toBeCloseTo(distanceGain(Math.hypot(30, 0.9), 70), 4);
+    boat.x = 60; // it heads out
+    synth.update(pose(), { x: 0, y: 1.5, z: 0 });
+    expect(p.input.gain.settled!).toBeLessThan(near);
+    m.stop();
+    ctx.currentTime += 5;
+    synth.update(null, null);
+    expect(space().count).toBe(before);
+  });
+
   it("leaves Arjun's own sounds and the chimes unplaced", () => {
     const before = space().count;
     synth.chime(true);

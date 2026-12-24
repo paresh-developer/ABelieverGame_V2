@@ -25,6 +25,8 @@ export interface PlacedSynth {
   pour(seconds?: number): void;
   crash(): void;
   potBreak(): void;
+  busDoor(): void;
+  carDoor(): void;
 }
 
 export class AudioSynth {
@@ -109,6 +111,8 @@ export class AudioSynth {
       }),
       crash: run(this.crash),
       potBreak: run(this.potBreak),
+      busDoor: run(this.busDoor),
+      carDoor: run(this.carDoor),
     };
   }
 
@@ -521,6 +525,68 @@ export class AudioSynth {
       this.stepTimer = 1;
       this.burst(900 + Math.random() * 300, 1.2, 0.08, 0.12);
     }
+  }
+
+  /** A bus's air door: the hiss of its valve and the leaves meeting with a soft clunk. */
+  busDoor() {
+    if (!this.ctx) return;
+    const town = this.out(this.bus.town);
+    this.burst(4200, 0.7, 0.7, 0.1, "highpass", town);
+    this.burst(1800, 1.2, 0.35, 0.05, "bandpass", town);
+    this.burst(160, 1, 0.16, 0.22, "lowpass", town);
+  }
+
+  /** A car's or an auto's door shutting: a dull thunk and the latch. */
+  carDoor() {
+    if (!this.ctx) return;
+    const town = this.out(this.bus.town);
+    this.burst(210, 1, 0.14, 0.3, "lowpass", town);
+    this.burst(1400, 2, 0.05, 0.06, "bandpass", town);
+  }
+
+  /**
+   * A boat's motor across the water: a single-cylinder diesel's putt-putt (a low saw, its loudness pulsing at the
+   * firing rate), heard from `where` to 70 m and panned. One runs at a time (the game moves it to the nearest boat
+   * with a motor). `set(load)`: 0 idling at anchor .. 1 under way (faster and louder). Null before audio starts.
+   */
+  boatMotor(where: Where): { set(load: number): void; stop(): void } | null {
+    if (!this.ctx || !this.space) return null;
+    const ctx = this.ctx;
+    const place = this.space.place(where, this.bus.water, { range: 70, seconds: Infinity });
+    const level = ctx.createGain();
+    level.gain.value = 0;
+    const pulse = ctx.createGain();
+    pulse.gain.value = 0.55;
+    const saw = ctx.createOscillator();
+    saw.type = "sawtooth";
+    saw.frequency.value = 46;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 320;
+    const fire = ctx.createOscillator(); // the putt: the pulse's gain swings with each firing
+    fire.type = "square";
+    fire.frequency.value = 6;
+    const depth = ctx.createGain();
+    depth.gain.value = 0.45;
+    fire.connect(depth).connect(pulse.gain);
+    saw.connect(lp).connect(pulse).connect(level).connect(place.input);
+    saw.start();
+    fire.start();
+    return {
+      set: (load: number) => {
+        const t = ctx.currentTime;
+        const k = Math.max(0, Math.min(1, load));
+        level.gain.setTargetAtTime(0.05 + 0.1 * k, t, 0.4);
+        fire.frequency.setTargetAtTime(5 + 4 * k, t, 0.6);
+        saw.frequency.setTargetAtTime(42 + 14 * k, t, 0.6);
+      },
+      stop: () => {
+        level.gain.setTargetAtTime(0, ctx.currentTime, 0.2);
+        saw.stop(ctx.currentTime + 1);
+        fire.stop(ctx.currentTime + 1);
+        place.stop(1.2);
+      },
+    };
   }
 
   crash() {

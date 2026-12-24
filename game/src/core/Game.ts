@@ -1148,6 +1148,11 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
   }
 
   private engineSources: EngineSource[] = [];
+  /** each vehicle's door as last heard (a change is heard from the vehicle: the bus's air door, a car's thunk) */
+  private doorWas = new Map<object, boolean>();
+  /** the putt-putt of the nearest boat with a motor (one at a time), and where it is */
+  private motor: { set(load: number): void; stop(): void } | null = null;
+  private motorAt: Vec3 = { x: 0, y: 0, z: 0 };
   /** Engines you can hear: traffic always runs; our car only while someone drives it. */
   private engineSounds(dt: number) {
     const va = this.audio.vehicles;
@@ -1155,6 +1160,14 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     const src = this.engineSources;
     src.length = 0;
     for (const c of this.traffic.cars) {
+      // a door opening or shutting, heard from the vehicle's side (an auto has none to shut)
+      const was = this.doorWas.get(c);
+      if (was !== undefined && was !== c.doorOpen) {
+        const p = c.model.root.position;
+        if (c.kind === "bus" || c.kind === "van") this.audio.at({ x: p.x, y: p.y + 1, z: p.z }, 30).busDoor();
+        else if (c.kind === "car") this.audio.at({ x: p.x, y: p.y + 0.8, z: p.z }, 25).carDoor();
+      }
+      this.doorWas.set(c, c.doorOpen);
       // (two-wheelers sound like the small engines, the van like a car)
       const kind = c.kind === "van" ? "car" : c.kind === "bike" || c.kind === "scooter" ? "auto" : c.kind;
       src.push({ key: c, kind, pos: c.model.root.position, speed: c.speed, load: c.speed < c.maxSpeed - 0.3 && c.speed > 0.2 ? 0.6 : 0.15 });
@@ -1162,7 +1175,27 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     if (this.car.driven) src.push({ key: this.car, kind: "car", pos: this.car.model.root.position, speed: this.car.speed, load: Math.abs(this.car.throttle), own: true });
     // distance from Arjun (or the car), like every sound in the world; the camera's right for the pan
     va.update(dt, new Vector3(this.ears.x, this.ears.y, this.ears.z), this.cam.right(), src);
+    this.boatMotorTick();
     va.setSkid(this.car.driven && this.car.braking && Math.abs(this.car.speed) > 5 ? Math.min(1, Math.abs(this.car.speed) / 12) : 0);
+  }
+
+  /** The nearest fishing boat or launch is heard (its motor idling at anchor, louder under way); quiet past 70 m. */
+  private boatMotorTick() {
+    const e = this.ears;
+    let best: { x: number; y: number; z: number; speed: number } | null = null;
+    let bd = 70 * 70;
+    for (const b of this.coast.boats.sim.boats) {
+      if (b.kind !== "fishing" && b.kind !== "ferry") continue;
+      const d = (b.x - e.x) ** 2 + (b.z - e.z) ** 2;
+      if (d < bd) (bd = d), (best = b);
+    }
+    if (!best) {
+      this.motor?.set(0);
+      return;
+    }
+    this.motorAt = { x: best.x, y: best.y + 0.6, z: best.z };
+    if (!this.motor) this.motor = this.audio.boatMotor(() => this.motorAt);
+    this.motor?.set(Math.min(1, Math.abs(best.speed) / 3));
   }
 
   private enterCar() {

@@ -293,6 +293,8 @@ export class Npc {
     }
     if (this.bubble) {
       this.bubbleTimer -= dt;
+      // (a rider's line fades with the distance too; its capsule may be put away, so from the body)
+      this.bubble.visibility = Npc.hearing ? Npc.hearing(this.model.root.position) : 1;
       if (this.bubbleTimer <= 0) {
         this.bubble.dispose(false, true);
         this.bubble = null;
