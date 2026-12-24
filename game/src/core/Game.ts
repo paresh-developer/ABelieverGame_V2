@@ -18,6 +18,8 @@ import { Story } from "../story/Story";
 import { TempleLife } from "../activity/TempleLife";
 import { AudioSynth } from "../audio/AudioSynth";
 import { Voice, voiceProfile } from "../audio/Voice";
+import { HEAR_RANGE, distanceGain, subtitleAlpha, type Vec3, type VoiceSource } from "../audio/SpatialVoice";
+import type { PersonModel } from "../npc/PersonModel";
 import { musicEnabled, nightEnabled, setNightEnabled, tr } from "../i18n/lang";
 import { Npc } from "../npc/Npc";
 import { StreetSense } from "../npc/StreetSense";
@@ -158,6 +160,8 @@ export class Game implements GameCtx {
     this.charLight = new CharacterLight(scene);
     const choice = savedChoice();
     const lowGfx = (choice === "auto" ? detectQuality(this.engine) : choice) === "low";
+    // voices are panned with HRTF on a desktop, the lighter equal-power panning on low graphics and phones
+    this.voice.setPanning(lowGfx || TouchControls.wanted() ? "equalpower" : "HRTF");
     setSignResolution(lowGfx ? 0.5 : 1);
     Cow.lowDetail = lowGfx;
     setCharacterTextures(lowGfx);
@@ -166,13 +170,11 @@ export class Game implements GameCtx {
     // the sabzi-wala's laari goes door to door down the homes' lane, on the paving in front of the
     // doors (between the garden's edge at x 26.8 and the house fronts at 29), never on the lawns
     this.laari = new Laari(scene, lowGfx, { x: 27.95, z0: -42, z1: 38, doors: [-36, -19, -2, 15, 32] });
-    // his calls carry down the lane: loud beside the cart, fainter further off, unheard past 20 m (his talk with
-    // the customers, past 12 m)
-    this.laari.call = (text, at, loud) => {
+    // his calls carry down the lane: loud beside the cart, fainter as Arjun walks off, unheard past 30 m (his
+    // talk with the customers, past 16 m); placed at his head, so they are heard from his side of the lane
+    this.laari.call = (text, _at, loud) => {
       if (this.hud.dialogueActive || this.state !== "play") return;
-      const d = dist2D(at, this.focus());
-      const vol = Math.pow(Math.max(0, 1 - d / (loud ? 20 : 12)), 1.5);
-      if (vol > 0.06) this.voice.speak(text, voiceProfile("Sabzi-wala", false), () => {}, false, vol);
+      this.voice.speak(text, voiceProfile("Sabzi-wala", false), () => {}, false, 1, { at: mouthOf(this.laari.vendor), range: loud ? 30 : 16 });
     };
     this.district.shadowCasters.push(...this.street.casters);
     this.animals = new Animals(scene, this.audio, lowGfx, () => this.scene.activeCamera?.position ?? Vector3.Zero());
@@ -355,6 +357,9 @@ export class Game implements GameCtx {
   private enterPlay() {
     this.hud.closeOverlay();
     this.audio.start();
+    // the recorded voices join the game's audio graph: from now on they are placed and panned
+    const raw = this.audio.raw();
+    if (raw) this.voice.attach(raw.ctx);
     this.cam.override = null;
     this.state = "play";
     this.physics().setTimeStep(1 / 60);
@@ -607,15 +612,33 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
       // whoever speaks turns to face Arjun first
       const npc = this.mission.npcs().find((n) => n.model === m);
       if (npc && npc.model.pose === "none" && dist2D(npc.position, this.focus()) < 6) void npc.turnTo(this.focus());
+      // Arjun's own conversation: heard from where the other person stands, but never too faint to follow
+      // (his own lines, and a phone call, have no place: centred)
+      const src: VoiceSource = { own: true, at: m && who !== "Arjun" && m !== this.player.model ? mouthOf(m) : undefined };
       this.voice.speak(text, voiceProfile(who, m?.spec.female ?? speaker === "Mummy"), () => {
         if (m) m.talking = false;
-      }, true, phone ? 0.8 : 1);
+      }, true, phone ? 0.8 : 1, src);
     };
+    // speech bubbles, the katha, the havan's mantras, street talk, shopkeepers calling out: heard from the
+    // speaker's head, louder near, fading away (too far to be heard, not spoken at all)
     Npc.onSay = (npc, text) => {
       if (this.hud.dialogueActive || this.state !== "play") return;
-      if (dist2D(npc.position, this.focus()) > 14) return;
-      this.voice.speak(text, voiceProfile(npc.name, npc.model.spec.female), () => {}, false);
+      this.voice.speak(text, voiceProfile(npc.name, npc.model.spec.female), () => {}, false, 1, { at: mouthOf(npc.model) });
     };
+    // a passing line's bubble is shown while the voice can be heard and fades with it
+    Npc.hearing = (p) => subtitleAlpha(distanceGain(Math.hypot(p.x - this.ears.x, p.y + 1.5 - this.ears.y, p.z - this.ears.z), HEAR_RANGE));
+  }
+
+  /** Where Arjun hears from: his head (or, driving, the car's cabin). */
+  private ears: Vec3 = { x: 0, y: 0, z: 0 };
+
+  /** Every frame: the voices' ears follow the camera; distance is measured from Arjun. */
+  private voiceTick() {
+    const cam = this.scene.activeCamera;
+    if (!cam || !this.player) return;
+    const f = this.focus();
+    this.ears = { x: f.x, y: f.y + (this.player.inVehicle ? 1.6 : 1.55), z: f.z };
+    this.voice.update({ position: cam.globalPosition, forward: cam.getDirection(Vector3.Forward()), up: cam.getDirection(Vector3.Up()) }, this.ears);
   }
 
   // ------------------------------------------------------------------ river
@@ -1131,6 +1154,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     const dt = Math.min(0.05, this.engine.getDeltaTime() / 1000);
     const input = this.input;
     this.hud.update(dt);
+    this.voiceTick();
     const sun = this.atmosphere.sun;
     this.river.update(dt, this.scene.activeCamera!.position, sun.direction.scale(-1), sun.diffuse, this.atmosphere.skyTop, this.atmosphere.skyHorizon);
     Wind.update(dt);
@@ -1306,4 +1330,12 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     }
     this.auraLight.intensity += ((showAura ? 0.7 : 0) - this.auraLight.intensity) * Math.min(1, dt * 3);
   }
+}
+
+/** A person's mouth, read live (where a line they say is heard from). */
+function mouthOf(m: PersonModel): () => Vec3 {
+  return () => {
+    const r = m.root.getAbsolutePosition();
+    return { x: r.x, y: r.y + m.height * 0.93, z: r.z };
+  };
 }

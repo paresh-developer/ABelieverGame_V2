@@ -90,6 +90,8 @@ export class Npc {
   private turnDone: (() => void) | null = null;
   /** Set by the game: speaks bubble lines aloud when the player is near. */
   static onSay: ((npc: Npc, text: string) => void) | null = null;
+  /** Set by the game: how visible a speech bubble at this place is (0..1): passing talk too far away to be heard fades out. */
+  static hearing: ((at: Vector3) => number) | null = null;
   /** Everyone, so people can keep out of each other's way. */
   static all: Npc[] = [];
   /** Other things people walk around (the cow): a centre and a radius. */
@@ -284,6 +286,7 @@ export class Npc {
     }
     if (this.bubble) {
       this.bubbleTimer -= dt;
+      this.bubble.visibility = Npc.hearing ? Npc.hearing(this.position) : 1;
       if (this.bubbleTimer <= 0) {
         this.bubble.dispose(false, true);
         this.bubble = null;

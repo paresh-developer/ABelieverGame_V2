@@ -2,6 +2,7 @@ import { AbstractMesh, Color3, type IParticleSystem, Mesh, MeshBuilder, Quaterni
 import { Control, Ellipse, Rectangle, StackPanel, TextBlock } from "@babylonjs/gui";
 import type { AudioSynth } from "../audio/AudioSynth";
 import { type Voice, voiceProfile } from "../audio/Voice";
+import type { VoiceSource } from "../audio/SpatialVoice";
 import { lang, tr } from "../i18n/lang";
 import type { Input } from "../input/Input";
 import type { Npc } from "../npc/Npc";
@@ -394,13 +395,26 @@ export class PujaScene {
     d.voice.speak(text, voiceProfile(this.custom?.speaker ?? "Pandit-ji", false), () => {
       this.speaking = false;
       pr.model.talking = false;
-    }, true, this.solo ? 0.8 : 0.95);
+    }, true, this.solo ? 0.8 : 0.95, this.voiceAt());
   }
 
   private say(text: string) {
     const pr = this.d.priest();
     if (!this.solo) pr.model.talking = true;
-    this.d.voice.speak(text, voiceProfile(this.custom?.speaker ?? "Pandit-ji", false), () => (pr.model.talking = false), true, this.solo ? 0.8 : 0.95);
+    this.d.voice.speak(text, voiceProfile(this.custom?.speaker ?? "Pandit-ji", false), () => (pr.model.talking = false), true, this.solo ? 0.8 : 0.95, this.voiceAt());
+  }
+
+  /** Arjun's own puja: Pandit-ji's voice comes from where he sits (never too faint to follow); on the phone it has no place. */
+  private voiceAt(): VoiceSource | undefined {
+    if (this.solo) return undefined;
+    const m = this.d.priest().model;
+    return {
+      own: true,
+      at: () => {
+        const r = m.root.getAbsolutePosition();
+        return { x: r.x, y: r.y + m.height * 0.8, z: r.z };
+      },
+    };
   }
 
   private get guided() {

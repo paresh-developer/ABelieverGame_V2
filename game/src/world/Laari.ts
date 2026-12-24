@@ -740,6 +740,8 @@ export class Laari {
     }
     if (this.vBubble) {
       this.vBubbleT -= dt;
+      // the vendor's call is shown while it can be heard, fading out with his voice down the lane
+      this.vBubble.visibility = Npc.hearing ? Npc.hearing(this.vendor.root.position) : 1;
       // (talking with Arjun, the dialogue box speaks for him: a street call still showing goes)
       if (this.vBubbleT <= 0 || this.lane.playerBusy) {
         this.vBubble.dispose(false, true);

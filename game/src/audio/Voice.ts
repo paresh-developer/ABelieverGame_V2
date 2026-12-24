@@ -1,6 +1,7 @@
 import { gujaratiToDevanagari, lang, voiceEnabled } from "../i18n/lang";
 import CAST from "./voiceCast.json";
 import RECORDED_LIST from "./voiceLines.json";
+import { FADE_S, START_MIN, VoiceSpace, distance, lineGain, type ListenerPose, type Vec3, type VoiceChannel, type VoiceSource } from "./SpatialVoice";
 
 /**
  * Spoken dialogue. Lines recorded ahead of time with local neural voices (scripts/voice/make_voices.py:
@@ -12,6 +13,9 @@ import RECORDED_LIST from "./voiceLines.json";
  * voice exists for the language the device's own voices for it are used.
  * On this PC: Hindi (Hemant, Kalpana) and Indian English (Ravi, Heera). There is no Gujarati
  * voice, so Gujarati text is shifted into Devanagari letters and read by the Hindi voice.
+ * Every line is placed where its speaker stands (SpatialVoice.ts): recorded lines are routed through
+ * Web Audio (distance gain + panner, eased every frame); the device's voice gets the volume of its
+ * distance as it starts (it cannot be panned).
  */
 export interface VoiceProfile {
   female: boolean;
@@ -87,31 +91,67 @@ function silence() {
   return URL.createObjectURL(new Blob([b.buffer], { type: "audio/wav" }));
 }
 
+/** What a Voice can be given instead of the browser's own (the tests use fakes). */
+export interface VoiceOptions {
+  /** Makes a player element for the recorded lines. */
+  audio?: () => HTMLAudioElement;
+  /** Whether a recording exists for a key (by default: the list in voiceLines.json). */
+  recorded?: (key: string) => boolean;
+}
+
+/** The line being said now. */
+interface Line {
+  text: string;
+  src?: VoiceSource;
+  base: number;
+  /** Loudness now (0..1): the gain it is at, or (spoken by the device) the volume it started at. */
+  gain: number;
+  /** The distance it was last heard from (m), null: no place. */
+  d: number | null;
+  /** The recorded line's player (null: the device's own voice reads it). */
+  el: HTMLAudioElement | null;
+  ch: VoiceChannel | null;
+  /** Ends it now (the mouth stops; a recorded line fades out). */
+  cut: () => void;
+}
+
 export class Voice {
   private voices: SpeechSynthesisVoice[] = [];
   private readonly ok = typeof window !== "undefined" && "speechSynthesis" in window;
-  /** Plays the recorded lines (one at a time, like speech). */
-  private readonly clip: HTMLAudioElement | null = typeof Audio !== "undefined" ? new Audio() : null;
-  /** Ends the recorded line now playing (its onEnd). */
-  private clipEnd: (() => void) | null = null;
+  /** Two players for the recorded lines, so a line that is cut off can fade out while the next begins. */
+  private readonly clips: HTMLAudioElement[] = [];
+  private readonly recorded: (key: string) => boolean;
+  /** The line being said, if any. */
+  private cur: Line | null = null;
+  /** Players fading out, and the timer that pauses each. */
+  private readonly fading = new Map<HTMLAudioElement, ReturnType<typeof setTimeout>>();
+  /** The voices' Web Audio graph (null until the game's audio has started: lines then play straight from the element). */
+  private space: VoiceSpace | null = null;
+  private panning: PanningModelType = "HRTF";
+  /** Where Arjun hears from (his head, or the car), set every frame. */
+  private ears: Vec3 | null = null;
 
-  constructor() {
-    if (this.clip) this.clip.preload = "auto";
-    if (!this.ok && !this.clip) return;
-    const load = () => (this.voices = speechSynthesis.getVoices());
+  constructor(opts: VoiceOptions = {}) {
+    const make = opts.audio ?? (typeof Audio !== "undefined" ? () => new Audio() : null);
+    if (make) for (let i = 0; i < 2; i++) this.clips.push(make());
+    for (const c of this.clips) c.preload = "auto";
+    this.recorded = opts.recorded ?? ((k) => RECORDED.has(k));
+    if (typeof window === "undefined" || (!this.ok && !this.clips.length)) return;
+    const load = () => (this.voices = this.ok ? speechSynthesis.getVoices() : []);
     load();
-    speechSynthesis.addEventListener("voiceschanged", load);
+    if (this.ok) speechSynthesis.addEventListener("voiceschanged", load);
     // phones (iOS Safari above all) only let speech and sound start from a tap: say nothing, quietly,
-    // and play a moment of silence on the recorded lines' element, which unlocks both for the lines
+    // and play a moment of silence on the recorded lines' elements, which unlocks them for the lines
     // that come from the game loop later.
     // A finger's pointerdown is NOT a tap to the browser (only touchend / pointerup / click are): the
     // unlock used to run there, was refused (NotAllowedError) and never tried again, so on an iPhone
     // every recorded line (all the Hindi and Gujarati dialogue) was blocked. It now runs on the
-    // finger's lift and keeps trying until the element has really played.
+    // finger's lift and keeps trying until each element has really played.
     const EVENTS = ["pointerdown", "pointerup", "touchend", "click", "keydown"] as const;
     let spoke = false;
     let blank = "";
     let trying = false; // one try at a time (pointerup, touchend and click all come from the same tap)
+    const unlocked = new Set<HTMLAudioElement>();
     const done = () => {
       for (const t of EVENTS) window.removeEventListener(t, unlock, true);
     };
@@ -128,18 +168,94 @@ export class Voice {
         }
         load();
       }
-      if (!this.clip) return done();
-      if (this.clipEnd) return done(); // a line is already playing: the element is unlocked
+      // a line already playing on an element means it is unlocked
+      for (const c of this.clips) if (this.cur?.el === c || this.fading.has(c)) unlocked.add(c);
+      const left = this.clips.filter((c) => !unlocked.has(c));
+      if (!left.length) return done();
       if (trying) return;
       trying = true;
       blank ||= silence();
-      this.clip.src = blank;
-      this.clip.volume = 0;
-      this.clip.play().then(done, () => {
-        trying = false; // not counted as a tap: try again on the next one
-      });
+      void Promise.all(
+        left.map((c) => {
+          c.src = blank;
+          c.volume = 0;
+          return c.play().then(() => {
+            unlocked.add(c);
+          });
+        }),
+      ).then(
+        () => {
+          trying = false;
+          if (unlocked.size === this.clips.length) done();
+        },
+        () => {
+          trying = false; // not counted as a tap: try again on the next one
+        },
+      );
     };
     for (const t of EVENTS) window.addEventListener(t, unlock, true);
+  }
+
+  /**
+   * Route the recorded lines through the game's audio context (once it has started, from the first
+   * click): from then on they are placed in the world and panned.
+   */
+  attach(ctx: BaseAudioContext, dest: AudioNode = ctx.destination) {
+    if (this.space) return;
+    this.space = new VoiceSpace(ctx, dest, this.panning);
+  }
+
+  /** HRTF (desktop) or equal-power (low graphics, phones). */
+  setPanning(m: PanningModelType) {
+    this.panning = m;
+    this.space?.setPanning(m);
+  }
+
+  /**
+   * Every frame: the ears follow the camera, Arjun's head is where distance is measured from, and the
+   * line being said is moved to its speaker and eased to its loudness (walking away, it fades).
+   */
+  update(listener: ListenerPose | null, ears: Vec3 | null) {
+    this.ears = ears;
+    if (listener) this.space?.setListener(listener);
+    const c = this.cur;
+    if (!c) return;
+    // voices turned off mid-line: it fades out
+    if (!voiceEnabled()) return this.stop();
+    if (!c.el) return; // the device's own voice: its volume was set when it started
+    const at = c.src?.at?.() ?? null;
+    this.measure(c);
+    if (c.ch && this.space) {
+      this.space.place(c.ch, at);
+      this.space.level(c.ch, c.gain);
+    } else c.el.volume = c.gain;
+  }
+
+  /** What is being said and how loud (the gain node's live value when routed): for logs and the admin page. */
+  debug() {
+    const c = this.cur;
+    if (!c) return null;
+    return {
+      text: c.text,
+      own: !!c.src?.own,
+      kind: c.el ? "recorded" : "speech",
+      distance: c.d === null ? null : Math.round(c.d * 100) / 100,
+      gain: Math.round(c.gain * 1000) / 1000,
+      node: c.ch ? Math.round(c.ch.gain.gain.value * 1000) / 1000 : null,
+      routed: !!c.ch,
+    };
+  }
+
+  /** How loud a line from `src` at base volume `base` would be heard now. */
+  heard(src: VoiceSource | undefined, base = 1) {
+    const at = src?.at?.();
+    return lineGain(at && this.ears ? distance(at, this.ears) : null, src, base);
+  }
+
+  private measure(c: Line) {
+    const at = c.src?.at?.();
+    c.d = at && this.ears ? distance(at, this.ears) : null;
+    c.gain = lineGain(c.d, c.src, c.base);
   }
 
   /** True when a voice for the current language exists on this PC. */
@@ -168,19 +284,35 @@ export class Voice {
   }
 
   /**
+   * May a new line start now? Arjun's own conversation (interrupt) always may; a passing line only when
+   * it can be heard at all, and never over Arjun's conversation; over another passing line only when
+   * it is clearly louder (a nearer voice takes over from a faraway one).
+   */
+  private mayStart(interrupt: boolean, src: VoiceSource | undefined, gain: number) {
+    if (interrupt) return true;
+    if (src?.at && !src.own && gain < START_MIN) return false;
+    const c = this.cur;
+    if (!c) return !(this.ok && speechSynthesis.speaking);
+    if (c.src?.own || !c.src?.at) return false;
+    return gain > c.gain + 0.1;
+  }
+
+  /**
    * Speak a line (already translated). Calls onEnd when finished; if voice is off or missing,
    * onEnd fires after a reading-time estimate so mouths still stop moving.
+   * `src` places it: where the speaker is (read every frame) and whether Arjun is in the conversation.
    */
-  speak(text: string, profile: VoiceProfile, onEnd: () => void, interrupt = true, volume = 1) {
+  speak(text: string, profile: VoiceProfile, onEnd: () => void, interrupt = true, volume = 1, src?: VoiceSource) {
     const fallback = () => setTimeout(onEnd, Math.min(5000, 600 + text.length * 55));
     if (!voiceEnabled()) return fallback();
+    const gain = this.heard(src, volume);
     const key = profile.voice ? voiceKey(`${profile.voice}|${text}`) : "";
-    if (this.clip && RECORDED.has(key)) {
-      if (!interrupt && this.busy()) return fallback();
-      this.stopClip();
+    if (this.clips.length && this.recorded(key)) {
+      if (!this.mayStart(interrupt, src, gain)) return fallback();
+      this.cutCurrent();
       // cancelling when nothing is queued can swallow the next line on some phones
       if (this.ok && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
-      return this.play(key, text, profile, onEnd, volume);
+      return this.play(key, text, profile, onEnd, volume, src);
     }
     if (!this.ok) return fallback();
     const voice = this.pick(profile.female);
@@ -188,8 +320,8 @@ export class Voice {
     // device choose. Voices listed but none for this language: stay silent rather than read Hindi
     // in an English voice.
     if (!voice && this.voices.length > 0) return fallback();
-    if (!interrupt && this.busy()) return fallback();
-    this.stopClip();
+    if (!this.mayStart(interrupt, src, gain)) return fallback();
+    this.cutCurrent();
     // cancelling when nothing is queued can swallow the next line on some phones
     if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
     const spoken = (lang() === "gu" ? gujaratiToDevanagari(text) : text).replace(/[“”"…]/g, " ").replace(/₹\s?(\d+)/g, "$1 rupees");
@@ -197,68 +329,117 @@ export class Voice {
     if (voice) u.voice = voice;
     u.lang = voice ? voice.lang : this.tag();
     u.pitch = profile.pitch;
-    u.volume = Math.max(0, Math.min(1, volume));
+    // the device's voice cannot be panned or faded: it is given the loudness of its distance as it starts
+    u.volume = gain;
     // the hi-IN voice (used for Hindi and Gujarati) speaks noticeably faster than the English ones
     u.rate = profile.rate * (u.lang.replace(/_/g, "-").toLowerCase().startsWith("hi") ? 0.85 : 1);
     let done = false;
+    const line: Line = { text, src, base: volume, gain, d: null, el: null, ch: null, cut: () => end() };
+    this.measure(line);
+    line.gain = gain;
     const end = () => {
       if (done) return;
       done = true;
+      if (this.cur === line) this.cur = null;
       onEnd();
     };
     u.onend = end;
     u.onerror = end;
     // some engines never fire onend when cancelled: cap the wait
     setTimeout(end, 4000 + text.length * 140);
+    this.cur = line;
     speechSynthesis.speak(u);
   }
 
-  /** Something is being said now (a recording or live speech). */
-  private busy() {
-    return !!this.clipEnd || (this.ok && speechSynthesis.speaking);
+  /** A free player: one not fading out (or, both busy, the one that has faded longest, stopped now). */
+  private freeClip() {
+    const el = this.clips.find((c) => !this.fading.has(c) && c !== this.cur?.el) ?? this.clips.find((c) => c !== this.cur?.el) ?? this.clips[0];
+    const t = this.fading.get(el);
+    if (t !== undefined) {
+      clearTimeout(t);
+      this.fading.delete(el);
+      el.pause();
+    }
+    return el;
   }
 
   /** A recorded line; if it cannot play (missing file, blocked), the live voice says it instead. */
-  private play(key: string, text: string, profile: VoiceProfile, onEnd: () => void, volume: number) {
-    const clip = this.clip!;
+  private play(key: string, text: string, profile: VoiceProfile, onEnd: () => void, volume: number, src?: VoiceSource) {
+    const clip = this.freeClip();
     let done = false;
-    const end = () => {
-      if (done) return;
+    const line: Line = { text, src, base: volume, gain: 0, d: null, el: clip, ch: null, cut: () => {} };
+    const release = () => {
       done = true;
       clearTimeout(cap);
-      if (this.clipEnd === end) this.clipEnd = null;
+      if (this.cur === line) this.cur = null;
       clip.onended = clip.onerror = null;
+    };
+    const end = () => {
+      if (done) return;
+      release();
       onEnd();
     };
     const instead = () => {
       if (done) return;
-      done = true;
-      clearTimeout(cap);
-      if (this.clipEnd === end) this.clipEnd = null;
-      clip.onended = clip.onerror = null;
-      this.speak(text, { ...profile, voice: undefined }, onEnd, true, volume);
+      release();
+      this.speak(text, { ...profile, voice: undefined }, onEnd, true, volume, src);
+    };
+    // cut off by a newer line or by turning voices off: the mouth stops now, the sound fades out
+    line.cut = () => {
+      if (done) return;
+      end();
+      this.fadeOut(clip, line.ch);
     };
     // a line is never longer than this: never leave a mouth moving
     const cap = setTimeout(end, 6000 + text.length * 160);
-    this.clipEnd = end;
     clip.onended = end;
     clip.onerror = instead;
     clip.src = `voice/${key}.mp3`;
-    clip.volume = Math.max(0, Math.min(1, volume));
+    this.measure(line);
+    if (this.space) {
+      try {
+        line.ch = this.space.channel(clip);
+      } catch {
+        line.ch = null; // this element cannot be routed: it plays as it is
+      }
+    }
+    if (line.ch && this.space) {
+      clip.volume = 1;
+      this.space.place(line.ch, src?.at?.() ?? null);
+      this.space.snap(line.ch, line.gain);
+    } else clip.volume = line.gain;
     clip.currentTime = 0;
-    void clip.play().catch(instead);
+    this.cur = line;
+    const p = clip.play();
+    if (p) void p.catch(instead);
   }
 
-  private stopClip() {
-    if (!this.clipEnd || !this.clip) return;
-    this.clip.pause();
-    const end = this.clipEnd;
-    this.clipEnd = null;
-    end();
+  /** Fade a player out and pause it once silent. */
+  private fadeOut(el: HTMLAudioElement, ch: VoiceChannel | null) {
+    if (!ch || !this.space) {
+      el.pause();
+      return;
+    }
+    this.space.level(ch, 0, FADE_S / 4);
+    const old = this.fading.get(el);
+    if (old !== undefined) clearTimeout(old);
+    this.fading.set(
+      el,
+      setTimeout(() => {
+        this.fading.delete(el);
+        el.pause();
+      }, FADE_S * 1000),
+    );
+  }
+
+  private cutCurrent() {
+    this.cur?.cut();
+    this.cur = null;
   }
 
   stop() {
-    this.stopClip();
-    if (this.ok) speechSynthesis.cancel();
+    const speech = this.cur && !this.cur.el;
+    this.cutCurrent();
+    if (this.ok && (speech || speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
   }
 }
