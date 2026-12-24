@@ -59,6 +59,8 @@ export interface StorySave {
 }
 
 const SANCTUM_DOOR = new Vector3(0, DECK, 13.35);
+/** The home's hichko and the bed's edge: their seat's top over the point Arjun sits at (PlayerController.sitAt). */
+const HOME_SEAT = 0.53;
 const GATE = new Vector3(0, 0, -13.2);
 const WEAVER = new Vector3(24.6, 0, 23.2);
 /** The queue for darshan: inside the gate, up the path to the steps. */
@@ -413,7 +415,7 @@ export class Story {
       label: () => (this.busy ? null : `[E] ${tr("Sit on the hichko")}`),
       act: () => {
         const s = H.hichko;
-        g.player.sitAt(s.x, s.z, 0, s.y + 0.06);
+        void g.player.sitAt(s.x, s.z, 0, s.y + 0.06, { top: HOME_SEAT });
         g.hud.toast(`${tr("The hichko creaks gently. Mummy hums in the kitchen.")}\n${tr("(move to stand up)")}`, true);
       },
     });
@@ -492,7 +494,7 @@ export class Story {
     this.clock.sleepUntil(hour);
     // he wakes sitting on the edge of his bed (moving stands him up)
     const b = this.home.bed;
-    g.player.sitAt(b.x + 0.22, b.z - 0.35, Math.PI / 2, b.y + 0.04);
+    void g.player.sitAt(b.x + 0.22, b.z - 0.35, Math.PI / 2, b.y + 0.04, { top: HOME_SEAT, walk: false });
     g.cam.yaw = Math.PI / 2 + 0.5;
     g.save();
     await this.wait(1.6);
@@ -712,10 +714,12 @@ export class Story {
     const H = this.home;
     const m = g.player.model;
     g.player.enabled = false;
-    g.player.teleport(H.cookSeat.add(new Vector3(0, 0.03, 0)), 0);
-    m.setPose("sit");
-    this.mummy.place(H.mummyKitchen, -Math.PI / 2 - 0.5);
-    this.mummy.model.setPose("sit");
+    // Mummy settles on her patlo while he comes to his, turns to the sagdi and sits down
+    void this.mummy.sitDown(H.mummyKitchen.add(new Vector3(0, 0.06, 0)), -Math.PI / 2 - 0.5);
+    if (!(await g.player.sitOnFloor(H.cookSeat.add(new Vector3(0, 0.06, 0)), 0))) {
+      g.player.enabled = true;
+      return;
+    }
     const rig = new PujaRig(m);
     // low at Arjun's left, looking across the kadai to Mummy on her patlo
     const camPos = H.stove.add(new Vector3(-1.05, 1.0, -0.95));
@@ -779,9 +783,9 @@ export class Story {
     ]);
     H.setKadai(0, "#9a5a22");
     g.cam.override = null;
-    m.setPose("none");
+    // both get up off their patlos the way they sat down
+    g.player.standUp();
     this.mummy.model.setPose("none");
-    g.player.teleport(H.cookSeat.add(new Vector3(-0.6, 0.05, -0.4)), 0);
   }
 
   /** The townsfolk gather in the mandap for the aarti Arjun leads, and go after. */

@@ -4,7 +4,7 @@ import { stBus } from "../vehicle/BusBody";
 import type { Facades } from "./Facades";
 import type { Forest, Species } from "./Foliage";
 import { Grime } from "./Grime";
-import { BUS_STAND, OUTER, TOWERS, WALK_W } from "./layout";
+import { BUS_PLATFORM_Y, BUS_STAND, OUTER, TOWERS, WALK_W } from "./layout";
 import { HILL, LANE_END_X, TRAIL, TRAIL_HALF, WEST_LANE_Z, nearTrail, terrainY, trailAt } from "./Terrain";
 
 /**
@@ -84,8 +84,8 @@ export function buildBusStand(k: Kit) {
   const mid = (S.shelterX0 + S.shelterX1) / 2;
   const len = S.shelterX1 - S.shelterX0;
   // platform paving (the footpath carried back under the shelter) and the depot yard
-  const pave = MeshBuilder.CreateBox("busPlatform", { width: len + 2, height: 0.1, depth: -(OUTER + WALK_W) - back }, scene);
-  pave.position.set(mid, 0.05, (-(OUTER + WALK_W) + back) / 2);
+  const pave = MeshBuilder.CreateBox("busPlatform", { width: len + 2, height: BUS_PLATFORM_Y, depth: -(OUTER + WALK_W) - back }, scene);
+  pave.position.set(mid, BUS_PLATFORM_Y / 2, (-(OUTER + WALK_W) + back) / 2);
   pave.material = grime.paving;
   Grime.planarUV(pave, 2.4);
   const yard = MeshBuilder.CreateBox("busYard", { width: S.x1 - S.x0, height: 0.04, depth: 8 }, scene);
@@ -108,8 +108,8 @@ export function buildBusStand(k: Kit) {
   cast(box(scene, "#efe6cf", len, 2.6, 0.25, mid, 0, back, { physics: true }));
   box(scene, "#b3261e", len, 0.5, 0.27, mid, 0, back);
   routeBoard(scene, new Vector3(mid, 2.3, back + 0.15), Math.PI);
-  // concrete benches along the back wall, facing the road
-  for (const x of [S.shelterX0 + 2.2, S.shelterX0 + 5.2, mid + 4.2, mid + 7.2]) k.bench(scene, x, back + 0.75, Math.PI, true);
+  // concrete benches along the back wall, facing the road (on the platform's paving)
+  for (const x of [S.shelterX0 + 2.2, S.shelterX0 + 5.2, mid + 4.2, mid + 7.2]) k.bench(scene, x, back + 0.75, Math.PI, true, BUS_PLATFORM_Y);
   // the stand's name on a pole at the west end, and a smaller board at each end of the canopy
   cyl(scene, "#7f8c8d", 0.12, 0.12, 4.2, S.shelterX0 - 0.6, 0, kerb - 0.6, 6, { physics: true });
   sign(scene, ["S.T. BUS STAND", "એસ.ટી. બસ સ્ટેન્ડ · एस.टी. बस स्टैंड"], 3.6, 1.0, new Vector3(S.shelterX0 - 0.6, 4.0, kerb - 0.66), Math.PI, "#b3261e").isPickable = false;

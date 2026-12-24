@@ -8,7 +8,7 @@ import { BOWLS, type HandProp, type PujaProps } from "../src/puja/PujaProps";
 import { PujaRig } from "../src/puja/PujaRig";
 import { PujaScene } from "../src/puja/PujaScene";
 import { type PujaStep, STEPS } from "../src/puja/PujaData";
-import { PANDIT, PANDIT_YAW, SEAT, SEAT_YAW } from "../src/puja/place";
+import { PANDIT, PANDIT_YAW, SEAT, SEAT_YAW, STOOL } from "../src/puja/place";
 import { type Sdf, box, cyl, ellipsoid, lathe, minus, union } from "./handProbe";
 
 export const DT = 1 / 60;
@@ -61,9 +61,9 @@ export interface Held {
   k: number;
 }
 
-/** Seat Arjun and Pandit-ji as PujaScene.start does, and play the given steps; `frame` is called after every frame
- *  with the step, its progress and what is held (gliding into the hand or settled). */
-export function playPuja(arjun: PersonModel, pandit: PersonModel, props: PujaProps, frame: (s: PujaStep, u: number, i: number, held: Held[]) => void, only?: string[]) {
+/** Arjun and Pandit-ji seated as PujaScene.start seats them, and PujaScene's own gesture code (perform()) without its
+ *  UI, sound and effects: `frame(s, u, dt)` plays one frame of step `s` at progress `u`. */
+export function pujaStage(arjun: PersonModel, pandit: PersonModel, props: PujaProps) {
   const place = (m: PersonModel, p: Vector3, yaw: number) => {
     m.root.position.copyFrom(p.add(new Vector3(0, 0.03, 0)));
     m.root.rotation.y = yaw;
@@ -72,7 +72,11 @@ export function playPuja(arjun: PersonModel, pandit: PersonModel, props: PujaPro
   place(pandit, PANDIT, PANDIT_YAW);
   for (const m of [arjun, pandit]) {
     m.antics = false;
-    m.setPose("sit");
+    // on their stools
+    m.stool = { h: STOOL.h, back: STOOL.back };
+    // already seated on their asanas (PujaScene walks them in and sits them down onto them before the puja begins; a
+    // sit-down from standing here would put each seat behind the feet, 30 cm back)
+    m.setPose("sit", true);
     for (let i = 0; i < 120; i++) m.update(DT, 0);
   }
   // PujaScene without its UI, sound and effects: the gesture code only
@@ -83,26 +87,42 @@ export function playPuja(arjun: PersonModel, pandit: PersonModel, props: PujaPro
     built: { kit: props.kit, props, fx: noop(), pa: noop() },
     ui: { lat: { text: "" }, prompt: { text: "" } },
     arjun: new PujaRig(arjun), pandit: new PujaRig(pandit),
-    custom: null, phase: "do", holdK: 1, fired: new Set<string>(), idx: 0, t: 0, lastSeg: -1, mode: "guided",
+    custom: null, phase: "do", holdK: 1, fired: new Set<string>(), idx: 0, t: 0, lastSeg: -1, saidSeg: -1, lineOn: false, mode: "guided",
     speaking: false, dress: { cloth: false, janeu: false }, bellT: 0, drumT: 0, ghT: 0, glow: 0, layered: false,
   });
+  return {
+    ps,
+    /** begin step number `idx` */
+    enter(idx: number) {
+      ps.idx = idx;
+      ps.lastSeg = -1;
+    },
+    frame(s: PujaStep, u: number, dt = DT) {
+      ps.t += dt;
+      ps.arjun.begin();
+      ps.pandit.begin();
+      ps.perform(s, u, dt);
+      ps.arjun.commit();
+      ps.pandit.commit();
+      arjun.update(dt, 0);
+      pandit.update(dt, 0);
+      props.update(dt);
+    },
+  };
+}
+
+/** Seat Arjun and Pandit-ji as PujaScene.start does, and play the given steps; `frame` is called after every frame
+ *  with the step, its progress and what is held (gliding into the hand or settled). */
+export function playPuja(arjun: PersonModel, pandit: PersonModel, props: PujaProps, frame: (s: PujaStep, u: number, i: number, held: Held[]) => void, only?: string[]) {
+  const stage = pujaStage(arjun, pandit, props);
   const held = (props as any).held as Held[];
   STEPS.forEach((s, idx) => {
     if (only && !only.includes(s.id)) return;
-    ps.idx = idx;
-    ps.lastSeg = -1;
+    stage.enter(idx);
     const frames = Math.round(s.dur / DT);
     for (let i = 0; i <= frames; i++) {
       const u = i / frames;
-      ps.t += DT;
-      ps.arjun.begin();
-      ps.pandit.begin();
-      ps.perform(s, u, DT);
-      ps.arjun.commit();
-      ps.pandit.commit();
-      arjun.update(DT, 0);
-      pandit.update(DT, 0);
-      props.update(DT);
+      stage.frame(s, u, DT);
       frame(s, u, i, held);
     }
     props.putAll();

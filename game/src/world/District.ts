@@ -20,9 +20,10 @@ import { buildBusStand, buildTekri, buildTowers, onBusStand, onWestLane, parkBus
 
 /** Where the lane from the ring road to the beach runs (z). */
 export const BEACH_LANE_Z = 4;
-import { INNER, MARKET, OUTER, POI, RING, ROAD_W, WALK_W, WORLD } from "./layout";
+import { BENCH_TOP, INNER, MARKET, OUTER, POI, RING, ROAD_W, WALK_W, WORLD } from "./layout";
+import { groundY } from "./StreetLife";
 import { type LampSpot, StreetLights, streetBulbMaterial } from "./StreetLights";
-import { buildTemple as buildMandir } from "./Temple";
+import { COURTYARD_Y, buildTemple as buildMandir } from "./Temple";
 import { SHOPS } from "./bazaar";
 import { buildShopFronts, potSpots } from "./ShopFronts";
 import { Grime } from "./Grime";
@@ -220,7 +221,7 @@ export function buildDistrict(scene: Scene, low = false): District {
     const east = i % 2 === 1 && (z < -1 || z > 11);
     neem(scene, east ? -26.4 + rx * 0.6 : -41 + rx * 0.8, z);
   }
-  for (const z of [-30, -15, 20, 32]) bench(scene, -27, z, Math.PI / 2);
+  for (const z of [-30, -15, 20, 32]) bench(scene, -27, z, Math.PI / 2, false, groundY(-27, z));
 
   // homes (east of temple), with Arjun's colony feel
   for (let i = 0; i < 5; i++) {
@@ -385,7 +386,7 @@ export function buildDistrict(scene: Scene, low = false): District {
   sign(scene, ["Ratnapur Bazaar", "રત્નપુર બજાર"], 9, 1.6, new Vector3(0, 5, MARKET.zEnd - 0.95), Math.PI, "#7b241c");
 
   // the chai stall's bench, out of the bazaar's walking lanes (north of the stall, looking down the street at it)
-  bench(scene, -7.0, POI.chai.z + 4.8, 0);
+  bench(scene, -7.0, POI.chai.z + 4.8, 0, false, groundY(-7.0, POI.chai.z + 4.8));
 
   // breakable clay pots (matka) and flower pots by the stair doors between the shops, out of the bazaar's way
   // (two draws a pot as before, so the rest of the town keeps its stream)
@@ -549,9 +550,10 @@ function buildTemple(scene: Scene, cast: (m: AbstractMesh) => AbstractMesh, diya
   buildMandir(scene, { cast, diyas, lamps, grime, low });
 
   // stone benches in the courtyard, for those who come to sit a while with Mahadev
-  bench(scene, 15, -6, Math.PI / 2, true);
-  bench(scene, 15, -1.5, Math.PI / 2, true);
-  bench(scene, -16.5, -5, -Math.PI / 2, true);
+  // (on the courtyard's slabs: Temple.ts, 6 cm up)
+  bench(scene, 15, -6, Math.PI / 2, true, COURTYARD_Y);
+  bench(scene, 15, -1.5, Math.PI / 2, true, COURTYARD_Y);
+  bench(scene, -16.5, -5, -Math.PI / 2, true, COURTYARD_Y);
 
   // tulsi vrindavan in the courtyard: a stepped, lime-washed planter with a lamp niche
   const vr = box(scene, "#c8693c", 1.1, 0.9, 1.1, 9, 0, 0);
@@ -571,7 +573,8 @@ export const BENCHES: { x: number; z: number; rotY: number; y: number }[] = [];
 /** The town's textures, for benches placed after the district is built (Dadi's bench). */
 let benchGrime: Grime | null = null;
 
-/** A bench at (x, z) turned rotY (any angle); y: the ground under it (the tekri's top is 26 m up). */
+/** A bench at (x, z) turned rotY (any angle); y: the floor it stands on (a footpath's 10 cm, the courtyard's slabs,
+ *  the tekri's top 26 m up): its seat is BENCH_TOP over it. */
 export function bench(scene: Scene, x: number, z: number, rotY: number, stone = false, y = 0) {
   BENCHES.push({ x, z, rotY, y });
   const n = new TransformNode("bench", scene);
@@ -584,9 +587,10 @@ export function bench(scene: Scene, x: number, z: number, rotY: number, stone = 
     m.material = stone ? g.stone(hex) : g.wood(hex);
     Grime.localBoxUV(m, stone ? 1 : 1.2);
   };
-  dress(box(scene, top, 1.8, 0.08, 0.5, 0, 0.45, 0, { parent: n }), top);
-  dress(box(scene, top, 1.8, 0.4, 0.06, 0, 0.55, 0.24, { parent: n }), top);
-  for (const sx of [-0.8, 0.8]) dress(box(scene, stone ? "#9c9080" : "#333", stone ? 0.16 : 0.08, 0.45, 0.45, sx, 0, 0, { parent: n }), stone ? "#9c9080" : "#333");
+  const legH = BENCH_TOP - 0.08;
+  dress(box(scene, top, 1.8, 0.08, 0.5, 0, legH, 0, { parent: n }), top);
+  dress(box(scene, top, 1.8, 0.4, 0.06, 0, BENCH_TOP + 0.02, 0.24, { parent: n }), top);
+  for (const sx of [-0.8, 0.8]) dress(box(scene, stone ? "#9c9080" : "#333", stone ? 0.16 : 0.08, legH, 0.45, sx, 0, 0, { parent: n }), stone ? "#9c9080" : "#333");
   collider(scene, 1.8, 0.6, 0.5, x, y, z, 0, rotY);
 }
 

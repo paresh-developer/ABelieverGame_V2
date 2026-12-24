@@ -33,17 +33,43 @@ export const LINGA = {
 /** Mahadev's seated murti (for the radiant form behind him). */
 export const MURTI = new Vector3(0, FLOOR, MURTI_Z);
 
-/** Arjun's asana: facing the linga (+z), close enough that a lean forward brings his hands over it. */
+/** Arjun's asana: facing the linga (+z), close enough that a lean forward brings his hands over it. The point on
+ *  the floor under his seat: he sits on a low stool there (STOOL), as high as the linga's pitha needs. */
 export const SEAT = new Vector3(0, FLOOR, LINGA.pos.z - 0.88);
 export const SEAT_YAW = 0;
 
-/** Pandit-ji sits at the linga's right side, turned across toward the linga and Arjun (as priests sit). */
-export const PANDIT = new Vector3(0.84, FLOOR, LINGA.pos.z - 0.5);
-export const PANDIT_YAW = Math.atan2(-1, 0.3);
+/**
+ * The low wooden stools (patla) Arjun and Pandit-ji sit on, cross-legged, a red asana on each: h its height, and
+ * how far it reaches behind the seat and in front of it and to either side (m). They step up onto it from behind
+ * (PersonModel.stool). Arjun's front edge is 2 cm short of the linga's base; Pandit-ji's stands 6 cm off his.
+ */
+export const STOOL = { h: 0.15, back: 0.16, front: 0.44, half: 0.28 };
 
-/** The puja thali on the floor beside Arjun's right knee. */
-export const THALI = new Vector3(0.48, FLOOR, LINGA.pos.z - 0.9);
-/** The kalash in front of his left knee. */
-export const KALASH = new Vector3(-0.58, FLOOR, LINGA.pos.z - 0.72);
+/** Pandit-ji sits on his stool at Arjun's right, beside the linga, facing across to him: the linga is on his right,
+ *  the thali on Arjun's other side of him within both their reach (his old seat by the spout was a metre from Arjun's
+ *  brow: he had to shift 39 cm across the floor to bless him, which a stool can't, and his knee went into Arjun's legs). */
+export const PANDIT = new Vector3(0.78, FLOOR, LINGA.pos.z - 0.56);
+export const PANDIT_YAW = -Math.PI / 2;
+
+/** The samagri chowki, a low table beside Arjun's right hip between his stool and Pandit-ji's: the thali on it, the
+ *  lota, the aarti and the cloth behind (its middle, on its top; w across, d along). */
+export const CHOWKI = { pos: new Vector3(0.53, FLOOR + 0.12, LINGA.pos.z - 1.215), w: 0.44, d: 0.57 };
+/** The puja thali on the chowki (where the plate sits). */
+export const THALI = new Vector3(0.49, CHOWKI.pos.y, LINGA.pos.z - 1.1);
+/** The kalash on its stand by Arjun's left knee, where his right hand reaches over it (the stand's top). */
+export const KALASH = new Vector3(-0.42, FLOOR + 0.12, LINGA.pos.z - 0.58);
+/** The panchamrit tray on its stand behind the thali, its five bowls in a row away from Arjun (the stand's top). */
+export const TRAY = new Vector3(0.88, FLOOR + 0.1, LINGA.pos.z - 1.19);
+export const TRAY_YAW = Math.PI / 2;
 /** A small Ganesha on a stand to the left of the linga. */
 export const GANESHA = new Vector3(-1.32, FLOOR, LINGA.pos.z + 0.45);
+
+/** The tops a flower or a grain can come to rest on round the seats (world, axis-aligned): the stools' asanas, the
+ *  chowki, the kalash's and the tray's stands. (Pandit-ji's stool is turned a quarter, so it lines up too.) */
+export const TOPS: { x0: number; x1: number; z0: number; z1: number; y: number }[] = [
+  { x0: SEAT.x - STOOL.half, x1: SEAT.x + STOOL.half, z0: SEAT.z - STOOL.back, z1: SEAT.z + STOOL.front, y: FLOOR + STOOL.h + 0.014 },
+  { x0: PANDIT.x - STOOL.front, x1: PANDIT.x + STOOL.back, z0: PANDIT.z - STOOL.half, z1: PANDIT.z + STOOL.half, y: FLOOR + STOOL.h + 0.014 },
+  { x0: CHOWKI.pos.x - CHOWKI.w / 2, x1: CHOWKI.pos.x + CHOWKI.w / 2, z0: CHOWKI.pos.z - CHOWKI.d / 2, z1: CHOWKI.pos.z + CHOWKI.d / 2, y: CHOWKI.pos.y },
+  { x0: KALASH.x - 0.125, x1: KALASH.x + 0.125, z0: KALASH.z - 0.125, z1: KALASH.z + 0.125, y: KALASH.y + 0.006 },
+  { x0: TRAY.x - 0.08, x1: TRAY.x + 0.08, z0: TRAY.z - 0.28, z1: TRAY.z + 0.28, y: TRAY.y },
+];

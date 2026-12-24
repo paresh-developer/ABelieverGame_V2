@@ -18,9 +18,12 @@ export const WORLD = 100;
 export const INNER = RING - ROAD_W / 2; // 45.5: inner kerb
 export const OUTER = RING + ROAD_W / 2; // 54.5: outer kerb
 
-/** A town bench's seat top over the ground it is built on (District.bench: 8 cm slats on 0.45 m legs), and how far
- *  in front of its middle the backrest's face stands (its local +z: the backrest is 0.21 m behind). */
-export const BENCH_TOP = 0.53;
+/** A town bench's seat top over the floor it is built on (District.bench: 8 cm slats on 0.35 m legs: a park bench's
+ *  43 cm, the knees at the seat's height for a grown man, the soles flat on the floor), and how far in front of its
+ *  middle the backrest's face stands (its local +z: the backrest is 0.21 m behind).
+ *  (Its slats were 53 cm up, built on the ground under a footpath: 43 cm over the footpaths, but 49 in the park and 53
+ *  on the tekri, where a grown man's feet hung 6-9 cm off the ground.) */
+export const BENCH_TOP = 0.43;
 export const BENCH_BACK = 0.21;
 
 export const MARKET = { halfW: ROAD_W / 2, zStart: -OUTER, zEnd: -98 };
@@ -69,6 +72,8 @@ export const POI = {
  * The S.T. bus pulls up at the kerb with its middle at `stopX` (outer lane, heading west).
  */
 export const BUS_STAND = { x0: 18, x1: 46, z0: -(OUTER + WALK_W), z1: -76, stopX: 31, shelterX0: 21.5, shelterX1: 40.5 };
+/** The bus stand's platform paving: its top (the footpath carried back under the shelter; NewTown). */
+export const BUS_PLATFORM_Y = 0.1;
 
 /** Where the school bus lets children down: its middle at x on the north road (outer lane, heading east, its door
  *  to the north footpath), and the brother and sister's home, the flats behind the shops there. */

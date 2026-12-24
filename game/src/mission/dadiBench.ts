@@ -4,8 +4,8 @@ import { seatDropOf } from "../vehicle/Ride";
 import { BENCH_BACK, BENCH_TOP } from "../world/layout";
 
 /** Dadi's bench on the bazaar's footpath by the chai stall, where she rests after the crossing (District.bench, built on
- *  y = 0 and turned -90°: its backrest to the west, facing the street); out by the kerb, clear of the bazaar's walking
- *  lanes (bazaar.ts: u 3.4 .. 4.75 from the shop fronts at x -11). y: the footpath it stands on. */
+ *  the footpath and turned -90°: its backrest to the west, facing the street); out by the kerb, clear of the bazaar's
+ *  walking lanes (bazaar.ts: u 3.4 .. 4.75 from the shop fronts at x -11). y: the footpath it stands on. */
 export const DADI_BENCH = new Vector3(-5.75, 0.1, -58.6);
 
 /**
@@ -28,26 +28,18 @@ export function benchSeat(model: Npc["model"], benchY: number, floorY: number) {
 
 /** Sitting on the bench, at once (a restored game, or the scene already past it). */
 export function dadiSeated(npc: Npc) {
-  npc.target = null;
-  npc.place(DADI_SEAT.pos, DADI_SEAT.yaw);
-  npc.model.seat = benchSeat(npc.model, 0, DADI_BENCH.y);
-  npc.model.setPose("bench");
+  npc.model.seat = benchSeat(npc.model, DADI_BENCH.y, DADI_BENCH.y);
+  void npc.sitOnBench(DADI_SEAT.pos, DADI_SEAT.yaw, [], true);
 }
 
-/** Walk up to the bench, turn round and sit down on it (her bottom eased back onto the seat as she lowers). */
+/**
+ * Walk up to the bench, turn round and sit down on it: her feet stay where she stands in front of it and she lowers
+ * back onto the seat, leaning out over them, slowly, as an old woman does (Npc.sitOnBench). (She used to turn, take the
+ * pose and be slid back onto the seat over 0.9 s: her feet skated back 45 cm under her.)
+ */
 export function dadiSitDown(npc: Npc, done: (() => void) | null) {
-  const sit = () => {
-    npc.model.seat = benchSeat(npc.model, 0, DADI_BENCH.y);
-    npc.model.setPose("bench");
-    npc.slideTo(DADI_SEAT.pos, 0.9, () => {
-      npc.yaw = DADI_SEAT.yaw;
-      done?.();
-    });
-  };
-  const turn = () => npc.turn(DADI_SEAT.yaw, sit);
-  const p = npc.position;
-  if (Math.hypot(p.x - DADI_SEAT.approach.x, p.z - DADI_SEAT.approach.z) > 0.3) npc.walkTo(DADI_SEAT.approach, turn);
-  else turn();
+  npc.model.seat = benchSeat(npc.model, DADI_BENCH.y, DADI_BENCH.y);
+  void npc.sitOnBench(DADI_SEAT.pos, DADI_SEAT.yaw, [], false, () => done?.());
 }
 
 /** The backrest's face (world x) of Dadi's bench, for the tests. */

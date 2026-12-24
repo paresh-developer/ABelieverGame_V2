@@ -2,7 +2,8 @@
  * Dadi on her bench after the crossing (sandhyaAarti: she walks to DADI_BENCH and sits, pose "bench"), on her real
  * Blender body (the GLB the game wears), headless, with Arjun on the same bench as he sits on any (PlayerController
  * sitAt) for comparison. Measured on the skin (skinned on the CPU, as riders.test does for the vehicles' seats):
- *  - the bottom and the thighs rest on the seat's top (0.53 m: the bench's slats, District.bench), within ~2 cm;
+ *  - the bottom and the thighs rest on the seat's top (0.53 m: the bench's 43 cm on the footpath's 10, District.bench),
+ *    within ~2 cm;
  *  - the back meets the backrest (its front face) without going into it;
  *  - the feet are on the footpath (0.10 m there), not hanging over it or sunk into it.
  * The sit-down is measured too: from the spot she walks to in front of the bench, her body never jumps from one frame
@@ -30,6 +31,7 @@ import { type TransformNode, Vector3 } from "@babylonjs/core";
 import { Npc } from "../src/npc/Npc";
 import { CAST } from "../src/npc/PersonModel";
 import { benchSeat, DADI_BACKREST_X, DADI_BENCH, DADI_SEAT, dadiSitDown } from "../src/mission/dadiBench";
+import { BENCH_TOP } from "../src/world/layout";
 import { bodyScene, setupBodies } from "./boneHarness";
 import { skinOf } from "./handProbe";
 
@@ -38,7 +40,7 @@ setupBodies();
 const DT = 1 / 60;
 /** The bench (District.bench at DADI_BENCH, turned -90°, built on y = 0): its seat top, its backrest's front face
  *  (world x: the bench's local +z runs to world -x), the seat's front edge, and the footpath it stands on. */
-const SEAT_TOP = 0.53;
+const SEAT_TOP = DADI_BENCH.y + BENCH_TOP;
 const BACK_X = DADI_BACKREST_X;
 const FRONT_X = DADI_BENCH.x + 0.25;
 const PATH_Y = 0.1;
@@ -93,7 +95,7 @@ describe("Dadi's bench (real body)", () => {
     const r = rest(dadi);
     // Arjun as PlayerController.sitAt puts him (6 cm back from the middle, the floor under his feet, the seat's legs)
     const arjun = await body(CAST.arjun, new Vector3(DADI_BENCH.x - 0.06, DADI_BENCH.y, DADI_BENCH.z), Math.PI / 2);
-    arjun.model.seat = benchSeat(arjun.model, 0, DADI_BENCH.y);
+    arjun.model.seat = benchSeat(arjun.model, DADI_BENCH.y, DADI_BENCH.y);
     arjun.model.setPose("bench");
     for (let i = 0; i < 180; i++) arjun.update(DT);
     const a = rest(arjun);

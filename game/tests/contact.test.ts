@@ -200,7 +200,9 @@ describe("other things in the hand", () => {
     m.root.position.set(0, 0.03, 0);
     m.root.rotation.y = 0;
     m.antics = false;
-    m.setPose("sit");
+    // already on his patlo (as Story sits him: on the floor before he stirs; a sit-down from standing here would put
+    // his seat behind his feet, 30 cm further from the kadai)
+    m.setPose("sit", true);
     for (let i = 0; i < 120; i++) m.update(DT, 0);
     const rig = new PujaRig(m);
     const kadai = new Vector3(0, 0.28, 0.8);

@@ -59,12 +59,12 @@ export class SandhyaAarti {
     const s = this.g.scene;
     this.priest = new Npc(s, CAST.priest, POI.priest.clone(), Math.PI);
     this.sadhu = new Npc(s, CAST.sadhu, POI.sadhu.clone(), 2.2);
-    this.sadhu.model.setPose("sit");
+    this.sadhu.model.setPose("sit", true);
     this.sadhu.model.sitIdle = "sadhu";
     this.sadhu.model.mood = { smile: 0.25, lidL: 0.35, lidR: 0.35 }; // serene, eyes half lowered
     this.dadi = new Npc(s, CAST.dadi, POI.dadiStart.clone(), Math.PI);
     this.dadi.walkSpeed = 0.75;
-    bench(s, DADI_BENCH.x, DADI_BENCH.z, -Math.PI / 2);
+    bench(s, DADI_BENCH.x, DADI_BENCH.z, -Math.PI / 2, false, DADI_BENCH.y);
     this.walletMan = new Npc(s, CAST.walletMan, POI.walletManStart.clone(), Math.PI);
     this.walletMan.walkSpeed = 1.25;
     this.chaiwala = new Npc(s, CAST.chaiwala, POI.chai.clone(), Math.PI / 2);

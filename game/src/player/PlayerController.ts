@@ -72,8 +72,19 @@ export class PlayerController {
     this.body.setLinearDamping(0);
 
     this.model = new PersonModel(scene, CAST.arjun);
+    // standing up off a floor, his place goes over his feet (ahead of where he sat)
+    this.model.onShift = (v) => this.shiftBy(v);
     this.yaw = yaw;
     cam.yaw = yaw;
+  }
+
+  /** Move him by v as he is (no lift, no fall): his place, not his body, moves. */
+  private shiftBy(v: Vector3) {
+    this.capsule.position.addInPlace(v);
+    this.body.disablePreStep = false;
+    this.body.setLinearVelocity(Vector3.Zero());
+    this.scene.onAfterPhysicsObservable.addOnce(() => (this.body.disablePreStep = true));
+    this.syncModel();
   }
 
   get position() {
@@ -143,13 +154,57 @@ export class PlayerController {
     this.lastVy = vel.y;
 
     if (this.inVehicle) return;
-    if (this.seat) {
-      // sitting: stay put; any move (or jump) gets him up again
+    if (this.align) {
+      // the last little step onto his spot before sitting down (and up onto a vedi's few cm), turning to face the way
+      const a = this.align;
+      a.t += dt;
+      const u = Math.min(1, a.t / a.secs);
+      const k = u * u * (3 - 2 * u);
+      const at = Vector3.Lerp(a.from, a.to, k);
+      this.capsule.position.set(at.x, at.y + 0.9, at.z);
+      this.body.setLinearVelocity(Vector3.Zero());
+      this.yaw = a.yaw0 + angleDiff(a.yaw0, a.yaw) * k;
+      this.syncModel();
+      // a short step or two (the stride's own speed, slowing as he arrives)
+      this.model.update(dt, u < 1 ? Math.max(0.45, a.step) * (1 - u * 0.6) : 0);
+      if (u >= 1) {
+        this.align = null;
+        a.done();
+      }
+      return;
+    }
+    if (this.floorSit) {
+      // sitting on the floor: stay put; any move (or jump) gets him up again, once he has sat down
       this.body.setLinearVelocity(Vector3.Zero());
       const { x, y } = this.input.axis();
-      if (this.enabled && (x * x + y * y > 0.2 || this.input.pressed("jump"))) this.standUp();
+      if (this.enabled && !this.model.busy && (x * x + y * y > 0.2 || this.input.pressed("jump"))) this.standUp();
       this.syncModel();
       this.model.update(dt, 0);
+      return;
+    }
+    if (this.seat) {
+      // sitting: stay put; any move (or jump) gets him up again, once he has sat down
+      this.body.setLinearVelocity(Vector3.Zero());
+      const { x, y } = this.input.axis();
+      if (this.enabled && !this.model.busy && (x * x + y * y > 0.2 || this.input.pressed("jump"))) this.standUp();
+      this.syncModel();
+      this.model.update(dt, 0);
+      return;
+    }
+    if (this.benchUp) {
+      // getting up off a bench; then a step forward clear of it before his body meets the world again (stood in front
+      // of the seat's edge, his body overlaps the bench a little: put back in the world there, it was pushed out
+      // with a jolt)
+      this.body.setLinearVelocity(Vector3.Zero());
+      this.syncModel();
+      this.model.update(dt, 0);
+      if (!this.model.settling) {
+        this.benchUp = false;
+        this.model.seat = null;
+        const from = this.feet();
+        const to = from.add(new Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)).scale(0.32));
+        this.align = { from, to, yaw0: this.yaw, yaw: this.yaw, t: 0, secs: 0.5, step: 0.64, done: () => this.backInWorld() };
+      }
       return;
     }
 
@@ -263,41 +318,185 @@ export class PlayerController {
 
   private auto: { pts: Vector3[]; done: () => void; best: number; stuck: number } | null = null;
 
-  /** On a bench: where, and which way he faces. */
-  private seat: { pos: Vector3; yaw: number; up: Vector3 } | null = null;
+  /** On a bench: where (his place on the seat), which way he faces. */
+  private seat: { pos: Vector3; yaw: number } | null = null;
+  /** getting up off a bench (PersonModel.upFromBench), then a step clear of it */
+  private benchUp = false;
+
+  /** Sitting on a floor (an asana, a durrie, the havan's vedi), or stepping onto the spot to: which way he faces. */
+  private floorSit: { yaw: number } | null = null;
+  /** The last little step onto the spot before sitting down: from, to (feet), turning from yaw0 to yaw. */
+  private align: { from: Vector3; to: Vector3; yaw0: number; yaw: number; t: number; secs: number; step: number; done: () => void } | null = null;
+
+  /** walking over to sit down on a floor (sitOnFloor) */
+  private goingToSit = false;
+  /** The place on a bench he is walking to, to sit on (sitAt), till he is on it: the crowd leaves it to him. */
+  private seatAim: Vector3 | null = null;
+
+  /** The place he sits on (a bench, the hichko, the bed), or is walking to, to sit on; null otherwise. */
+  get benchAim(): Vector3 | null {
+    return this.seat?.pos ?? this.seatAim;
+  }
 
   get seated() {
-    return !!this.seat;
+    return !!this.seat || !!this.floorSit || !!this.align || this.goingToSit || this.benchUp;
+  }
+
+  /** On the floor, sitting down or sat (not a bench). */
+  get onFloor() {
+    return !!this.floorSit;
   }
 
   /**
-   * Sit on the bench at (x, z), facing yaw; y: the ground it is built on (0 in town). Sat 6 cm back from its middle,
-   * the legs fitted to the seat's height over the floor under the feet (a footpath's 10 cm in the bazaar): measured on
-   * his body (tests/benchSit.test.ts), the old place left his bottom 3 cm over the seat, his back 17 cm off the
-   * backrest and his feet in the footpath.
+   * Sit down on a floor at `seat` (the point on its surface the seat goes), facing `yaw`, as people do: he walks to
+   * where he stands to sit (a step in front of the seat), steps onto the spot turning to face the way, and sits down
+   * (cross-legged; PersonModel's keys bring his seat down exactly on `seat`, the feet staying where they stood).
+   * Resolves true once he is sitting (false if he got up or was taken away on the way). walk false: he starts on
+   * the spot; via: points to walk through first (round a fire). Afterwards any move gets him up again (standUp), the
+   * same way back up.
    */
-  sitAt(x: number, z: number, yaw: number, y = 0) {
-    const fwd = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-    const pos = new Vector3(x, y, z).add(fwd.scale(-0.06));
-    const floor = Math.max(y, groundY(x + fwd.x * 0.45, z + fwd.z * 0.45));
-    this.seat = { pos, yaw, up: new Vector3(x, floor + 0.1, z).add(fwd.scale(0.85)) };
+  async sitOnFloor(seat: Vector3, yaw: number, walk = true, via: Vector3[] = []): Promise<boolean> {
+    if (this.seat) this.standUp();
+    if (this.floorSit || this.goingToSit) return !!this.floorSit;
+    const spot = this.model.standSpot(seat, yaw);
+    const here = this.feet();
+    this.goingToSit = true;
+    try {
+      if (walk && Math.hypot(spot.x - here.x, spot.z - here.z) > 0.6) await this.walkPath([...via, new Vector3(spot.x, here.y, spot.z)]);
+      else if (!walk) this.teleport(new Vector3(spot.x, seat.y - 0.05, spot.z), yaw);
+    } finally {
+      this.goingToSit = false;
+    }
+    if (this.inVehicle) return false;
+    // nothing bumps him off his place while he sits (and the seat's few cm over the floor are his to step onto)
     this.setCollide(0);
     this.body.setGravityFactor(0);
-    // (teleport puts his feet 5 cm over the point given)
-    this.teleport(new Vector3(pos.x, floor - 0.05, pos.z), yaw);
-    this.model.seat = { h: y + BENCH_TOP - floor + seatDropOf(this.model), full: true };
-    this.model.setPose("bench");
+    const from = this.feet();
+    const to = new Vector3(spot.x, seat.y, spot.z);
+    const dist = Math.hypot(to.x - from.x, to.z - from.z);
+    const turn = Math.abs(angleDiff(this.yaw, yaw));
+    const secs = Math.min(1.1, 0.35 + dist * 0.9 + turn * 0.18);
+    this.floorSit = { yaw };
+    await new Promise<void>((done) => (this.align = { from, to, yaw0: this.yaw, yaw, t: 0, secs, step: dist / secs, done }));
+    if (!this.floorSit) return false;
+    this.model.setPose("sit");
+    await new Promise<void>((done) => {
+      const obs = this.scene.onBeforeRenderObservable.add(() => {
+        if (this.model.settling && this.floorSit) return;
+        this.scene.onBeforeRenderObservable.remove(obs);
+        done();
+      });
+    });
+    return !!this.floorSit;
+  }
+
+  /**
+   * Sit on the bench at (x, z), facing yaw; y: the floor it is built on. Sat 6 cm back from its middle, the legs fitted
+   * to the seat's height over the floor under the feet (measured on his body: tests/benchSit.test.ts). As people do:
+   * he walks up to where he stands in front of it (round its end if he comes from behind), turns round onto the spot
+   * and sits back onto the seat, the feet staying where they stand (PersonModel.sitOnBench; he used to be put on the
+   * seat already folded, in one frame). Afterwards any move gets him up again the same way (standUp).
+   * top: the seat's top over y (a town bench's BENCH_TOP; the home's hichko and bed their own); walk false: put there
+   * already sitting (waking on the edge of his bed). Resolves true once he is sitting.
+   */
+  async sitAt(x: number, z: number, yaw: number, y = 0, opt: { top?: number; walk?: boolean } = {}): Promise<boolean> {
+    const fwd = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+    const side = new Vector3(fwd.z, 0, -fwd.x);
+    const pos = new Vector3(x, y, z).add(fwd.scale(-0.06));
+    const floor = Math.max(y, groundY(x + fwd.x * 0.45, z + fwd.z * 0.45));
+    const seat = { h: y + (opt.top ?? BENCH_TOP) - floor + seatDropOf(this.model), full: true };
+    if (opt.walk === false) {
+      // (whatever he was doing gives way: the screen is dark)
+      this.auto = null;
+      this.align = null;
+      this.floorSit = null;
+      this.benchUp = false;
+      this.goingToSit = false;
+      this.seat = { pos, yaw };
+      this.setCollide(0);
+      this.body.setGravityFactor(0);
+      // (teleport puts his feet 5 cm over the point given)
+      this.teleport(new Vector3(pos.x, floor - 0.05, pos.z), yaw);
+      this.model.seat = seat;
+      this.model.setPose("bench", true);
+      return true;
+    }
+    if (this.seat || this.floorSit || this.goingToSit || this.benchUp) return !!this.seat;
+    this.model.seat = seat;
+    const spot = this.model.benchSpot(new Vector3(pos.x, floor, pos.z), yaw);
+    const here = this.feet();
+    this.goingToSit = true;
+    this.seatAim = pos;
+    try {
+      if (Math.hypot(spot.x - here.x, spot.z - here.z) > 0.45) {
+        // round the bench's end if he is behind it or beside it, then to a step in front of the spot
+        const rel = here.subtract(pos);
+        const u = Vector3.Dot(rel, side), v = Vector3.Dot(rel, fwd);
+        const pts: Vector3[] = [];
+        if (v < 0.45) pts.push(pos.add(side.scale((u >= 0 ? 1 : -1) * 1.45)).add(fwd.scale(0.85)));
+        pts.push(new Vector3(spot.x + fwd.x * 0.25, here.y, spot.z + fwd.z * 0.25));
+        await this.walkPath(pts);
+      }
+    } finally {
+      this.goingToSit = false;
+      // (from here on `seat` holds it, set in this same tick, or he is not sitting after all)
+      this.seatAim = null;
+    }
+    if (this.inVehicle || this.model.seat !== seat) return false;
+    // nothing bumps him off his place while he sits (the bench's own body is under him)
+    this.setCollide(0);
+    this.body.setGravityFactor(0);
+    const from = this.feet();
+    const to = new Vector3(spot.x, floor, spot.z);
+    const dist = Math.hypot(to.x - from.x, to.z - from.z);
+    const turn = Math.abs(angleDiff(this.yaw, yaw));
+    const secs = Math.min(1.25, 0.35 + dist * 0.9 + turn * 0.22);
+    this.seat = { pos, yaw };
+    await new Promise<void>((done) => (this.align = { from, to, yaw0: this.yaw, yaw, t: 0, secs, step: dist / secs, done }));
+    if (!this.seat) return false;
+    this.model.sitOnBench();
+    await new Promise<void>((done) => {
+      const obs = this.scene.onBeforeRenderObservable.add(() => {
+        if (this.model.settling && this.seat) return;
+        this.scene.onBeforeRenderObservable.remove(obs);
+        done();
+      });
+    });
+    return !!this.seat;
+  }
+
+  /** His body back among the world's after sitting: it collides again and falls. */
+  private backInWorld() {
+    this.setCollide(ON_FOOT);
+    this.body.setGravityFactor(1);
   }
 
   standUp() {
+    if (this.floorSit || this.align) {
+      // up off the floor the way he sat down (his place goes over his feet: PersonModel.onShift); or not sat down yet
+      this.floorSit = null;
+      const a = this.align;
+      this.align = null;
+      if (this.seat) {
+        this.seat = null;
+        this.model.seat = null;
+      }
+      this.model.setPose("none");
+      a?.done();
+      this.backInWorld();
+      return;
+    }
     const s = this.seat;
     if (!s) return;
     this.seat = null;
+    if (this.model.pose === "bench") {
+      // up off the bench the way he sat down (his place goes over his feet: PersonModel.onShift), then a step clear
+      this.model.upFromBench();
+      this.benchUp = true;
+      return;
+    }
     this.model.seat = null;
-    this.model.setPose("none");
-    this.setCollide(ON_FOOT);
-    this.body.setGravityFactor(1);
-    this.teleport(s.up, s.yaw);
+    this.backInWorld();
   }
 
   /** Walk a path at a walking pace by itself (parikrama). Walls still stop him; people don't. */

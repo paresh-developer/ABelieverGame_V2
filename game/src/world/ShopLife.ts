@@ -745,7 +745,9 @@ export function keeperHands(k: { s: Shop; rig: PujaRig; npc: { position: Vector3
       if (!at) break;
       // the garland up on the right palm; the left dips its fingers in the lota and flicks the water over it
       const g = env(p, 0.2, 0.85);
-      const up = front(0.42, 0.12, 1.02);
+      // (held a hand's width over the counter's edge: at 1.02 m, a keeper in shoes stood the soles' height taller over
+      // it and the palm tipped 36° off facing up, the garland sliding off)
+      const up = front(0.42, 0.12, 1.05);
       toward(1, up, g);
       tray(1);
       const c = (t * 1.5) % 1;

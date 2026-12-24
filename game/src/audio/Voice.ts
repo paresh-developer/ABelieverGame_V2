@@ -99,6 +99,9 @@ export interface VoiceOptions {
   recorded?: (key: string) => boolean;
 }
 
+/** Called when a line ends; `cut`: it was cut off (by a newer line, or stop), not said to its end. */
+type Ended = (cut?: boolean) => void;
+
 /** The line being said now. */
 interface Line {
   text: string;
@@ -297,13 +300,34 @@ export class Voice {
     return gain > c.gain + 0.1;
   }
 
+  /** Whether this exact line has a recording in the speaker's own voice (a mantra is then passed in Devanagari). */
+  has(text: string, profile: VoiceProfile) {
+    return !!profile.voice && this.clips.length > 0 && this.recorded(voiceKey(`${profile.voice}|${text}`));
+  }
+
+  /**
+   * A line recorded in pieces (the sankalpa, which is made from today's date): the pieces are said one after another
+   * as one line, and a newer line (or stop) cuts off the rest. When any piece has no recording, the device's voice
+   * reads `whole` instead.
+   */
+  speakParts(parts: string[], whole: string, profile: VoiceProfile, onEnd: () => void, interrupt = true, volume = 1, src?: VoiceSource) {
+    if (!voiceEnabled() || !parts.length || !parts.every((p) => this.has(p, profile))) return this.speak(whole, profile, onEnd, interrupt, volume, src);
+    let i = 0;
+    const next: Ended = (cut) => {
+      if (cut || i >= parts.length) return onEnd();
+      const part = parts[i++];
+      this.speak(part, profile, next, i === 1 ? interrupt : true, volume, src);
+    };
+    next();
+  }
+
   /**
    * Speak a line (already translated). Calls onEnd when finished; if voice is off or missing,
    * onEnd fires after a reading-time estimate so mouths still stop moving.
    * `src` places it: where the speaker is (read every frame) and whether Arjun is in the conversation.
    */
-  speak(text: string, profile: VoiceProfile, onEnd: () => void, interrupt = true, volume = 1, src?: VoiceSource) {
-    const fallback = () => setTimeout(onEnd, Math.min(5000, 600 + text.length * 55));
+  speak(text: string, profile: VoiceProfile, onEnd: Ended, interrupt = true, volume = 1, src?: VoiceSource) {
+    const fallback = () => setTimeout(() => onEnd(), Math.min(5000, 600 + text.length * 55));
     if (!voiceEnabled()) return fallback();
     const gain = this.heard(src, volume);
     const key = profile.voice ? voiceKey(`${profile.voice}|${text}`) : "";
@@ -334,19 +358,19 @@ export class Voice {
     // the hi-IN voice (used for Hindi and Gujarati) speaks noticeably faster than the English ones
     u.rate = profile.rate * (u.lang.replace(/_/g, "-").toLowerCase().startsWith("hi") ? 0.85 : 1);
     let done = false;
-    const line: Line = { text, src, base: volume, gain, d: null, el: null, ch: null, cut: () => end() };
+    const line: Line = { text, src, base: volume, gain, d: null, el: null, ch: null, cut: () => end(true) };
     this.measure(line);
     line.gain = gain;
-    const end = () => {
+    const end = (cut = false) => {
       if (done) return;
       done = true;
       if (this.cur === line) this.cur = null;
-      onEnd();
+      onEnd(cut);
     };
-    u.onend = end;
-    u.onerror = end;
+    u.onend = () => end();
+    u.onerror = () => end();
     // some engines never fire onend when cancelled: cap the wait
-    setTimeout(end, 4000 + text.length * 140);
+    setTimeout(() => end(), 4000 + text.length * 140);
     this.cur = line;
     speechSynthesis.speak(u);
   }
@@ -364,7 +388,7 @@ export class Voice {
   }
 
   /** A recorded line; if it cannot play (missing file, blocked), the live voice says it instead. */
-  private play(key: string, text: string, profile: VoiceProfile, onEnd: () => void, volume: number, src?: VoiceSource) {
+  private play(key: string, text: string, profile: VoiceProfile, onEnd: Ended, volume: number, src?: VoiceSource) {
     const clip = this.freeClip();
     let done = false;
     const line: Line = { text, src, base: volume, gain: 0, d: null, el: clip, ch: null, cut: () => {} };
@@ -374,10 +398,10 @@ export class Voice {
       if (this.cur === line) this.cur = null;
       clip.onended = clip.onerror = null;
     };
-    const end = () => {
+    const end = (cut = false) => {
       if (done) return;
       release();
-      onEnd();
+      onEnd(cut);
     };
     const instead = () => {
       if (done) return;
@@ -387,12 +411,12 @@ export class Voice {
     // cut off by a newer line or by turning voices off: the mouth stops now, the sound fades out
     line.cut = () => {
       if (done) return;
-      end();
+      end(true);
       this.fadeOut(clip, line.ch);
     };
     // a line is never longer than this: never leave a mouth moving
-    const cap = setTimeout(end, 6000 + text.length * 160);
-    clip.onended = end;
+    const cap = setTimeout(() => end(), 6000 + text.length * 160);
+    clip.onended = () => end();
     clip.onerror = instead;
     clip.src = `voice/${key}.mp3`;
     this.measure(line);

@@ -532,4 +532,21 @@ export const STRINGS: Record<string, { hi: string; gu: string }> = {
   "Haan, theek hoon. Shukriya.": { hi: "हाँ, ठीक हूँ। शुक्रिया।", gu: "હા, ઠીક છું. આભાર." },
   "Bhaiya, gaadi raaste mein hai!": { hi: "भैया, गाड़ी रास्ते में है!", gu: "ભાઈ, ગાડી રસ્તામાં છે!" },
   "Bhaiya, jaane do na!": { hi: "भैया, जाने दो ना!", gu: "ભાઈ, જવા દો ને!" },
+  // Arjun's puja with Pandit-ji (PujaScene): his question, and his farewell
+  "Will you make the offerings yourself, or sit and watch me?": {
+    hi: "क्या तुम खुद अर्पण करोगे, या बैठकर मुझे देखोगे?",
+    gu: "તું જાતે અર્પણ કરીશ, કે બેસીને મને જોઈશ?",
+  },
+  "Shabash, beta. Sixteen offerings, each with your whole heart. This is how a guest is served: Mahadev came, and we served him.": {
+    hi: "शाबाश, बेटा। सोलह उपचार, हर एक पूरे मन से। अतिथि की सेवा ऐसे ही होती है: महादेव आए, और हमने उनकी सेवा की।",
+    gu: "શાબાશ, દીકરા. સોળ ઉપચાર, દરેક પૂરા મનથી. અતિથિની સેવા આમ જ થાય: મહાદેવ આવ્યા, અને આપણે એમની સેવા કરી.",
+  },
+  "Shabash, beta. Even five offerings, made with love, reach Mahadev.": {
+    hi: "शाबाश, बेटा। प्रेम से किए पाँच उपचार भी महादेव तक पहुँचते हैं।",
+    gu: "શાબાશ, દીકરા. પ્રેમથી કરેલા પાંચ ઉપચાર પણ મહાદેવ સુધી પહોંચે છે.",
+  },
+  "Take prasad, and take Bholenath with you when you go out of this door. The puja goes on in how you treat people.": {
+    hi: "प्रसाद लो, और इस द्वार से बाहर जाओ तो भोलेनाथ को साथ ले जाओ। पूजा चलती रहती है, इसमें कि तुम लोगों से कैसा व्यवहार करते हो।",
+    gu: "પ્રસાદ લે, અને આ દ્વારની બહાર જાય ત્યારે ભોળાનાથને સાથે લઈ જજે. પૂજા ચાલુ રહે છે, તું લોકો સાથે કેવું વર્તન કરે છે એમાં.",
+  },
 };

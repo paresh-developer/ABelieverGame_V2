@@ -62,10 +62,13 @@ export interface BodySizes {
 
 /** sunk deeper than this before the arm is pushed out */
 const TOL = 0.004;
+// (a part is pushed out to the tolerance itself, not past it: as a pose drifts across it (a breath, a lean) the push grows
+// from nothing. Pushed 2 mm clear, a resting hand jumped 2 mm the moment its sinking crossed the line.)
 /** how fast a push lets go once nothing presses (per second) */
 const RELEASE = 7;
 
-const IDENT = Quaternion.Identity();
+/** how far a rotation turns (rad) */
+const angleOf = (q: Quaternion) => 2 * Math.acos(Math.min(1, Math.abs(q.w)));
 const PROBES = ["hand", "forearm (wrist end)", "forearm (elbow end)", "elbow"];
 const tmpV = new Vector3();
 const tmpC = new Vector3();
@@ -90,8 +93,14 @@ function band(arr: number[], y: number, y0: number, y1: number) {
 export class BodyContact {
   /** off: the old see-through behaviour (studio comparison) */
   static enabled = true;
-  /** per arm (left, right): the correction on the shoulder's local rotation, eased back to none */
+  /** per arm (left, right): the correction on the shoulder's local rotation as shown (see settle()) */
   private corr = [Quaternion.Identity(), Quaternion.Identity()];
+  /** per arm: the correction this frame's pose needs, found afresh every frame from the pose as given */
+  private found = [Quaternion.Identity(), Quaternion.Identity()];
+  /** the hands were close enough last frame to count as joined */
+  private wasJoined = false;
+  /** per arm: the shoulder's local rotation as the pose gave it this frame, before any push */
+  private given = [new Quaternion(), new Quaternion()];
   private raw = new Quaternion();
   private q = new Quaternion();
   /** pushes made (each one an arm moved out of a part), for the studio */
@@ -268,24 +277,20 @@ export class BodyContact {
     };
     // (a pose that joins the hands says so from its start: judged only by the hands' distance, the arms were pushed
     // apart all the way in, let go within 7 cm, pushed again: the pranam stuttered and the palms never met)
-    const joined = this.hold || Vector3.DistanceSquared(handAt(0, this.probe[0]), handAt(1, this.probe[1])) < 0.07 * 0.07;
+    // (and once joined they stay so until 10 cm apart: Arjun's namaste in the puja held the palms 6-7 cm apart, and every
+    // push moved them a centimetre across the line and back, the arms shaking)
+    const near = Vector3.DistanceSquared(handAt(0, this.probe[0]), handAt(1, this.probe[1])) < (this.wasJoined ? 0.1 * 0.1 : 0.07 * 0.07);
+    this.wasJoined = near;
+    const joined = this.hold || near;
     const ease = Math.exp(-RELEASE * Math.max(0, dt));
+    // every frame the arms are pushed out afresh from the pose as given; settle() then weighs that against last frame
     for (let side = 0; side < 2; side++) {
       const sh = side ? r.shR : r.shL, el = side ? r.elR : r.elL, palm = side ? r.palmR : r.palmL;
-      const corr = this.corr[side];
-      // the last push lets go a little, then rides on this frame's pose (nothing to do once it has let go)
-      const pushed = Math.abs(corr.w) < 0.999999;
-      if (pushed) {
-        Quaternion.SlerpToRef(IDENT, corr, ease, corr);
-        if (Math.abs(corr.w) > 0.9999995) corr.set(0, 0, 0, 1);
-      }
-      Quaternion.FromEulerVectorToRef(sh.rotation, this.raw);
-      if (pushed) {
-        corr.multiplyToRef(this.raw, this.lq);
-        this.setLocal(sh, this.lq);
-      }
+      const corr = this.found[side].set(0, 0, 0, 1);
+      this.getLocal(sh, this.raw);
+      this.given[side].copyFrom(this.raw);
       for (let iter = 0; iter < 3 && !joined; iter++) {
-        if (pushed || iter > 0) {
+        if (iter > 0) {
           sh.computeWorldMatrix(true);
           el.computeWorldMatrix(true);
           palm.computeWorldMatrix(true);
@@ -304,7 +309,7 @@ export class BodyContact {
         }
         if (which < 0 || deep <= TOL) break;
         // swing the arm at the shoulder so that point comes out to the surface
-        if (!this.swing(sh, S0, P[which], this.bestN, deep - TOL * 0.5, this.raw, corr)) break;
+        if (!this.swing(sh, S0, P[which], this.bestN, deep - TOL, this.raw, corr)) break;
         this.last = `${side ? "right" : "left"} ${PROBES[which]} on the ${what} (${Math.round(deep * 1000)} mm)`;
       }
     }
@@ -318,6 +323,31 @@ export class BodyContact {
     this.legsApart(ease);
     // (not in a pose made against the floor and the hands: the dandavat's hands on the ground would bend the elbows)
     if (!this.hold) this.touchWorld();
+    this.settle(this.corr, this.found, this.given, [r.shL, r.shR], ease);
+  }
+
+  /**
+   * The push each limb needed this frame (`found`, from the pose as given), against the push shown last frame
+   * (`shown`): more is taken at once (a limb never shows inside the body), less eases out at RELEASE (a limb leaving
+   * the body glides back to its pose). A pose standing still needs the same push every frame and stands still.
+   * (The push shown used to be let go a little every frame and pushed again whenever that had put the limb back in:
+   * a forearm resting on the side or a thigh sank 4 mm and jumped back out every few frames, the hand shaking by 1-2
+   * cm in a pose that stood still, Arjun's beside Pandit-ji in the puja most of all.)
+   */
+  private settle(shown: Quaternion[], found: Quaternion[], given: Quaternion[], nodes: TransformNode[], ease: number) {
+    const r = this.rig;
+    for (let side = 0; side < 2; side++) {
+      const was = shown[side], now = found[side];
+      if (angleOf(now) >= angleOf(was) - 1e-4) {
+        was.copyFrom(now);
+        continue;
+      }
+      Quaternion.SlerpToRef(now, was, ease, was);
+      if (Math.abs(was.w) > 0.9999995) was.set(0, 0, 0, 1);
+      was.multiplyToRef(given[side], this.lq);
+      this.setLocal(nodes[side], this.lq);
+      this.refresh(nodes[side], side ? r.elR : r.elL, side ? r.palmR : r.palmL);
+    }
   }
 
   /** Swing `node` about its pivot `S0` so that the point `p` moves `by` along `dir`; the change is kept in `corr` as a
@@ -362,7 +392,7 @@ export class BodyContact {
         const d = this.sink(P[i], i ? S.fore : S.hand, this.n);
         if (d > deep) (deep = d), (which = i), this.bestN.copyFrom(this.n);
       }
-      if (which >= 0 && deep > TOL) this.push(sh, P[which], this.bestN, deep - TOL * 0.5, this.corr[side]);
+      if (which >= 0 && deep > TOL) this.push(sh, P[which], this.bestN, deep - TOL, this.found[side]);
     }
   }
 
@@ -371,7 +401,7 @@ export class BodyContact {
   /** A further push on a limb already posed (and perhaps pushed): swung at its own pivot, the push added to `corr`. */
   private push(node: TransformNode, p: Vector3, dir: Vector3, by: number, corr: Quaternion) {
     this.prevQ.copyFrom(corr);
-    Quaternion.FromEulerVectorToRef(node.rotation, this.curQ);
+    this.getLocal(node, this.curQ);
     // (swing() keeps the change from the current rotation, this push alone; the earlier ones ride under it)
     if (!this.swing(node, pos(node).clone(), p, dir, by, this.curQ, corr)) return false;
     corr.multiplyToRef(this.prevQ, this.q);
@@ -422,7 +452,7 @@ export class BodyContact {
       if (Vector3.Dot(n, fwd) < 0.3) n.addInPlace(fwd.scale(0.3 - Vector3.Dot(n, fwd))).normalize();
       const side = leftOut ? 0 : 1;
       const p = leftOut ? pL : this.at.clone();
-      if (!this.push(side ? r.shR : r.shL, p, n, deep - TOL * 0.5, this.corr[side])) break;
+      if (!this.push(side ? r.shR : r.shL, p, n, deep - TOL, this.found[side])) break;
       this.refresh(side ? r.elR : r.elL, side ? r.palmR : r.palmL);
       moved = true;
       this.last = `${side ? "right" : "left"} forearm over the other arm (${Math.round(deep * 1000)} mm)`;
@@ -437,8 +467,9 @@ export class BodyContact {
   /** legs against each other (off while sitting cross-legged: that pose's legs are folded on each other by hand, and
    *  the user confirmed it as it is) */
   legs = true;
-  /** per leg: the push on the hip's rotation, eased back like the arms' */
+  /** per leg: the push on the hip's rotation as shown, and as this frame's pose needs it (as the arms') */
   private legCorr = [Quaternion.Identity(), Quaternion.Identity()];
+  private legFound = [Quaternion.Identity(), Quaternion.Identity()];
   private legRaw = [new Quaternion(), new Quaternion()];
   private lp = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
 
@@ -450,17 +481,8 @@ export class BodyContact {
     const calf = S.calf ?? 0.045;
     const LTOL = 0.01;
     for (let side = 0; side < 2; side++) {
-      const th = side ? r.thR : r.thL, corr = this.legCorr[side];
-      const pushed = Math.abs(corr.w) < 0.999999;
-      if (pushed) {
-        Quaternion.SlerpToRef(IDENT, corr, ease, corr);
-        if (Math.abs(corr.w) > 0.9999995) corr.set(0, 0, 0, 1);
-      }
-      Quaternion.FromEulerVectorToRef(th.rotation, this.legRaw[side]);
-      if (pushed) {
-        corr.multiplyToRef(this.legRaw[side], this.lq);
-        this.setLocal(th, this.lq);
-      }
+      this.legFound[side].set(0, 0, 0, 1);
+      this.getLocal(side ? r.thR : r.thL, this.legRaw[side]);
     }
     // the deepest point of either leg in the other; the leg on top there lifts off (a folded leg rests on the one
     // beneath, which stays on the ground)
@@ -494,9 +516,10 @@ export class BodyContact {
       if (n.lengthSquared() < 1e-6) n.copyFrom(up);
       n.normalize();
       const th = side ? r.thR : r.thL;
-      if (!this.push(th, p, n, deep - LTOL * 0.5, this.legCorr[side])) break;
+      if (!this.push(th, p, n, deep - LTOL, this.legFound[side])) break;
       this.last = `${side ? "right" : "left"} leg over the other (${Math.round(deep * 1000)} mm)`;
     }
+    this.settle(this.legCorr, this.legFound, this.legRaw, [r.thL, r.thR], ease);
   }
 
   /** the world's solid things a hand stops at (not people: they are pushed by the physics) */
@@ -532,7 +555,7 @@ export class BodyContact {
         if (deep <= TOL || Vector3.Dot(n, dir) > 0) continue;
         // where it should be; pointing into the surface an arm can't get there by turning at the shoulder: the elbow
         // bends first, just enough to shorten the reach, then the arm turns to put the part on the surface
-        const T = p.add(n.scale(deep - TOL * 0.5));
+        const T = p.add(n.scale(deep - TOL));
         if (part === palm) {
           const E = pos(el), a = Vector3.Distance(S0, E), b = Vector3.Distance(E, p);
           const dT = Math.max(Math.abs(a - b) + 0.02, Math.min(a + b - 0.001, Vector3.Distance(S0, T)));
@@ -546,7 +569,7 @@ export class BodyContact {
         const p2 = pos(part);
         const to = T.subtract(p2);
         const by = to.length();
-        if (by < 1e-4 || !this.push(sh, p2, to.scaleInPlace(1 / by), by, this.corr[side])) continue;
+        if (by < 1e-4 || !this.push(sh, p2, to.scaleInPlace(1 / by), by, this.found[side])) continue;
         this.refresh(el, palm);
         this.last = `${side ? "right" : "left"} ${part === palm ? "hand" : "elbow"} on a surface (${Math.round(deep * 1000)} mm)`;
         break;
@@ -554,7 +577,16 @@ export class BodyContact {
     }
   }
 
+  /** A node's local rotation, whichever way it is kept: the thighs by quaternion (PersonModel.thigh(): their turn
+   *  about their own line), the rest by Euler angles. (The thighs' Euler angles, read and written here, were never
+   *  used: the legs were pushed apart without effect.) */
+  private getLocal(n: TransformNode, out: Quaternion) {
+    if (n.rotationQuaternion) return out.copyFrom(n.rotationQuaternion);
+    return Quaternion.FromEulerVectorToRef(n.rotation, out);
+  }
+
   private setLocal(n: TransformNode, q: Quaternion) {
-    q.toEulerAnglesToRef(n.rotation);
+    if (n.rotationQuaternion) n.rotationQuaternion.copyFrom(q);
+    else q.toEulerAnglesToRef(n.rotation);
   }
 }

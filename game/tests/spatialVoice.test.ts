@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FADE_S, HEAR_FULL, HEAR_RANGE, OWN_MIN, START_MIN, VoiceSpace, distanceGain, lineGain, subtitleAlpha, toWebAudio, type Vec3 } from "../src/audio/SpatialVoice";
-import { Voice, voiceProfile } from "../src/audio/Voice";
+import { Voice, voiceKey, voiceProfile } from "../src/audio/Voice";
 import { setVoiceEnabled } from "../src/i18n/lang";
 
 // ---------------------------------------------------------------- a small fake of the Web Audio graph
@@ -306,6 +306,57 @@ describe("lines in the world", () => {
     vi.advanceTimersByTime(FADE_S * 1000 + 1);
     expect(a.paused).toBe(true);
     expect(b.paused).toBe(false);
+  });
+
+  it("says a line recorded in pieces one piece after another, and a newer line cuts off the rest", () => {
+    const ears = { x: 0, y: 1.5, z: 0 };
+    voice.update(listener(ears), ears);
+    const at = { own: true, at: () => ({ x: 1, y: 1.5, z: 0 }) };
+    const pr = voiceProfile("Pandit-ji");
+    let ended = 0;
+    voice.speakParts(["one", "two", "three"], "one two three", pr, () => ended++, true, 1, at);
+    const said = () => voice.debug()?.text;
+    expect(said()).toBe("one");
+    // each piece starts as the one before it ends, on the free player
+    const playing = () => audios.find((a) => !a.paused && a.onended)!;
+    playing().onended!();
+    expect(said()).toBe("two");
+    expect(ended).toBe(0);
+    playing().onended!();
+    expect(said()).toBe("three");
+    playing().onended!();
+    expect(ended).toBe(1);
+    expect(voice.debug()).toBeNull();
+    // cut off half-way: the rest is not said, and the line ends once
+    voice.speakParts(["one", "two", "three"], "one two three", pr, () => ended++, true, 1, at);
+    playing().onended!();
+    expect(said()).toBe("two");
+    voice.speak("Shabash", pr, () => {}, true, 1, at);
+    expect(ended).toBe(2);
+    expect(said()).toBe("Shabash");
+    playing().onended!();
+    expect(voice.debug()).toBeNull();
+    expect(ended).toBe(2);
+    // and stop() ends it too
+    voice.speakParts(["one", "two"], "one two", pr, () => ended++, true, 1, at);
+    voice.stop();
+    expect(ended).toBe(3);
+    expect(voice.debug()).toBeNull();
+  });
+
+  it("reads the whole line with the device's voice when a piece has no recording", () => {
+    const v = new Voice({ audio: () => new FakeAudio() as unknown as HTMLAudioElement, recorded: (k) => k === voiceKey("pandit|one") });
+    const pr = voiceProfile("Pandit-ji");
+    expect(v.has("one", pr)).toBe(true);
+    expect(v.has("two", pr)).toBe(false);
+    expect(v.has("one", { ...pr, voice: undefined })).toBe(false);
+    let ended = false;
+    v.speakParts(["one", "two"], "one two", pr, () => (ended = true));
+    // (the device's voice, or with none here, nothing: the reading-time estimate ends it)
+    expect(v.debug()?.kind ?? "speech").toBe("speech");
+    v.stop();
+    vi.advanceTimersByTime(5001);
+    expect(ended).toBe(true);
   });
 
   it("fades out when voices are turned off mid-line", () => {

@@ -133,6 +133,8 @@ export class Npc {
     this.body.shape = shape;
     this.body.disablePreStep = false;
     this.place(pos, yaw);
+    // standing up off a floor, their place goes over their feet (ahead of where they sat)
+    this.model.onShift = (v) => this.place(this.position.add(v));
     Npc.all.push(this);
   }
 
@@ -160,8 +162,10 @@ export class Npc {
     this.wantYaw = null;
   }
 
-  /** Turn smoothly to face a point (shuffling the feet); resolves once facing it. */
+  /** Turn smoothly to face a point (shuffling the feet); resolves once facing it. Sitting (on a bench, the floor) the
+   *  body stays as it sits and only the head turns (it turned on the seat, round through the backrest). */
   turnTo(p: Vector3): Promise<void> {
+    if (this.model.pose === "bench" || this.model.pose === "sit" || this.model.settling) return Promise.resolve();
     this.turnDone?.();
     this.wantYaw = Math.atan2(p.x - this.position.x, p.z - this.position.z);
     return new Promise((res) => (this.turnDone = res));
@@ -175,10 +179,128 @@ export class Npc {
   }
 
   /** Carried a short way without walking (easing back onto a seat as they sit down), over `secs`; then `done`. */
-  private slide: { from: Vector3; to: Vector3; secs: number; t: number; done: (() => void) | null } | null = null;
-  slideTo(p: Vector3, secs: number, done?: () => void) {
+  private slide: { from: Vector3; to: Vector3; secs: number; t: number; done: (() => void) | null; yaw0: number; yaw: number | null; step: number } | null = null;
+  /** yaw: turning to face it on the way; step: a small step or two as it goes (else carried, the feet still). */
+  slideTo(p: Vector3, secs: number, done?: () => void, yaw: number | null = null, step = false) {
     this.target = null;
-    this.slide = { from: this.position.clone(), to: p.clone(), secs, t: 0, done: done ?? null };
+    const d = dist2D(this.position, p);
+    this.slide = { from: this.position.clone(), to: p.clone(), secs, t: 0, done: done ?? null, yaw0: this.yaw, yaw, step: step ? Math.max(0.45, d / secs) : 0 };
+  }
+
+  /** told once they have sat down on the floor (sitDown) */
+  private sitDone: (() => void) | null = null;
+  /**
+   * Sit down on a floor at `seat` (its surface), facing `yaw`, as people do: walk (through `via`) to where one stands
+   * to sit (a step in front of the seat), step onto the spot turning to face the way, and sit down (PersonModel's
+   * keys bring the seat down exactly on `seat`, the feet staying where they stood). Resolves once sitting.
+   * instant: put there already sitting (no walk, no sitting down).
+   */
+  sitDown(seat: Vector3, yaw: number, via: Vector3[] = [], instant = false): Promise<void> {
+    this.sitDone?.();
+    this.sitDone = null;
+    if (instant) {
+      this.target = null;
+      this.slide = null;
+      this.place(seat, yaw);
+      this.model.setPose("sit", true);
+      return Promise.resolve();
+    }
+    if (this.model.pose !== "none") this.model.setPose("none");
+    const spot = this.model.standSpot(seat, yaw);
+    spot.y = seat.y;
+    return new Promise((done) => {
+      const pts = [...via, spot];
+      const next = (i: number) => {
+        if (i < pts.length - 1 || (i === pts.length - 1 && dist2D(this.position, pts[i]) > 0.5)) return this.walkTo(pts[i], () => next(i + 1));
+        // the last little step onto the spot, turning to face the way, then down
+        const turn = Math.abs(angleDiff(this.yaw, yaw));
+        const secs = Math.min(1.1, 0.35 + dist2D(this.position, spot) * 0.9 + turn * 0.18);
+        this.slideTo(spot, secs, () => {
+          this.model.setPose("sit");
+          this.sitDone = done;
+        }, yaw, true);
+      };
+      next(0);
+    });
+  }
+
+  /**
+   * Sit down on a bench at `seat` (the place on it), facing `yaw`, as people do: walk (through `via`) to where one stands
+   * in front of it, step onto the spot turning round, and sit back onto it (PersonModel.sitOnBench: the feet stay where
+   * they stood, the hips go back and down onto the seat). Set model.seat (its height) first. Resolves once sitting,
+   * and `then` is told in that very update (a scene's next step without waiting a frame for the promise).
+   * instant: put there already sitting.
+   */
+  sitOnBench(seat: Vector3, yaw: number, via: Vector3[] = [], instant = false, then?: () => void): Promise<void> {
+    this.sitDone?.();
+    this.sitDone = null;
+    if (instant || !this.model.skin) {
+      this.target = null;
+      this.slide = null;
+      this.place(seat, yaw);
+      this.model.setPose("bench", instant);
+      then?.();
+      return Promise.resolve();
+    }
+    if (this.model.pose !== "none") this.model.setPose("none");
+    const spot = this.model.benchSpot(seat, yaw);
+    spot.y = seat.y;
+    return new Promise((done) => {
+      const pts = [...via, spot];
+      const next = (i: number) => {
+        if (i < pts.length - 1 || (i === pts.length - 1 && dist2D(this.position, pts[i]) > 0.5)) return this.walkTo(pts[i], () => next(i + 1));
+        // the last little step onto the spot, turning round to put the back to the bench, then down onto it
+        const turn = Math.abs(angleDiff(this.yaw, yaw));
+        const secs = Math.min(1.2, 0.35 + dist2D(this.position, spot) * 0.9 + turn * 0.22);
+        this.slideTo(spot, secs, () => {
+          this.model.sitOnBench();
+          this.sitDone = () => {
+            then?.();
+            done();
+          };
+        }, yaw, true);
+      };
+      next(0);
+    });
+  }
+
+  /** told once they stand again (upFromBench) */
+  private upDone: (() => void) | null = null;
+  /** Up off the bench the way they sat down (PersonModel.upFromBench): they end standing in front of it. Resolves then,
+   *  and `then` is told in that very update. */
+  upFromBench(then?: () => void): Promise<void> {
+    if (this.model.pose !== "bench") {
+      then?.();
+      return Promise.resolve();
+    }
+    this.target = null;
+    this.slide = null;
+    this.upDone?.();
+    this.model.upFromBench();
+    return new Promise((done) => {
+      this.upDone = () => {
+        then?.();
+        done();
+      };
+    });
+  }
+
+  /** the pace on a flight of steps, as a share of the walk's (0.62: a tread a step), eased in and out at its ends */
+  private stairPace = 1;
+
+  /** On the way somewhere: walking to a point, or the last step onto a spot. */
+  get onTheWay() {
+    return !!this.target || !!this.slide;
+  }
+
+  /** Not going to sit after all, nor waiting for a sit-down or a stand-up to end: they stay where they are, as they
+   *  are (the caller puts them right). */
+  cancelSit() {
+    this.sitDone = null;
+    this.upDone = null;
+    this.slide = null;
+    this.target = null;
+    this.onArrive = null;
   }
 
   /** After a knock-down: lying, getting up (through a crouch), then going to have it out with the driver. */
@@ -440,15 +562,27 @@ export class Npc {
       }
     }
     if (this.fallenTimer > 0 && this.fallAfter(dt)) return;
+    if (this.sitDone && !this.model.settling && (this.model.pose === "sit" || this.model.pose === "bench")) {
+      const done = this.sitDone;
+      this.sitDone = null;
+      done();
+    }
+    if (this.upDone && !this.model.settling && this.model.pose === "none") {
+      const done = this.upDone;
+      this.upDone = null;
+      done();
+    }
     if (this.slide) {
       const s = this.slide;
       s.t += dt;
       const u = Math.min(1, s.t / s.secs);
-      Vector3.LerpToRef(s.from, s.to, u * u * (3 - 2 * u), this.position);
+      const k = u * u * (3 - 2 * u);
+      Vector3.LerpToRef(s.from, s.to, k, this.position);
+      if (s.yaw !== null) this.yaw = s.yaw0 + angleDiff(s.yaw0, s.yaw) * k;
       this.speed = 0;
       this.moving = false;
       this.sync();
-      this.anim(dt, 0);
+      this.anim(dt, u < 1 ? s.step * (1 - u * 0.6) : 0);
       if (u >= 1) {
         this.slide = null;
         s.done?.();
@@ -487,8 +621,9 @@ export class Npc {
     }
     this.speed = 0;
     if (this.bumpCd > 0) this.bumpCd -= dt;
-    const paused = this.pauseT > 0;
-    if (paused) this.pauseT -= dt;
+    // (and while sitting down onto a floor or getting up off it: they walk on once they are up)
+    const paused = this.pauseT > 0 || this.model.settling;
+    if (this.pauseT > 0) this.pauseT -= dt;
     this.moving = false;
     if (this.target && !this.frozen && !paused) {
       const d = dist2D(this.position, this.target);
@@ -506,15 +641,24 @@ export class Npc {
         dir.addInPlace(new Vector3(dir.z, 0, -dir.x).scale(side)).normalize();
         const want = Math.atan2(dir.x, dir.z);
         this.yaw += angleDiff(this.yaw, want) * Math.min(1, dt * 6);
-        // one tread a step on a flight (slower than a stride on the level)
-        const sp = this.walkSpeed * slow * (Stairs.on(this.position.x, this.position.z) ? 0.62 : 1);
+        // one tread a step on a flight (slower than a stride on the level): eased down over the last strides to its foot
+        // or its top and back up past it (the pace dropped by a third in one frame there, a lurch at every flight)
+        const pace = Stairs.near(this.position.x, this.position.z, 0.6) ? 0.62 : 1;
+        this.stairPace += (pace - this.stairPace) * Math.min(1, dt * 5);
+        const sp = this.walkSpeed * slow * this.stairPace;
         const step = Math.min(d, sp * dt);
         this.position.addInPlace(dir.scale(step));
         // on a flight of steps the body is carried up its even slope (the feet find the treads: PersonModel's
         // stair gait); elsewhere it eases to the target's height
         const onStairs = Stairs.slope(this.position.x, this.position.z);
         if (onStairs !== null) this.position.y = onStairs;
-        else this.position.y += (this.target.y - this.position.y) * Math.min(1, dt * 4);
+        else {
+          // a kerb or a mat's few cm: eased into on the way; a whole level up or down (the mandir's jagati, the
+          // sanctum's floor) only where it is reached, by its flight or at the target itself: easing toward a target
+          // up a flight from the far side lifted the devotees ~1 m into the air on their way to its foot
+          const dy = this.target.y - this.position.y;
+          if (Math.abs(dy) < 0.3 || d < 0.6) this.position.y += dy * Math.min(1, dt * 4);
+        }
         this.speed = sp;
         this.moving = true;
       }

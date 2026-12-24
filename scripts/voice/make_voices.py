@@ -19,7 +19,9 @@ it to Voice.speak>", so the game finds it without any table of texts:
   * Hindi / Gujarati: the translation from i18n/strings.ts (Gujarati is read by the Hindi voices
     after shifting it to Devanagari letters, as the game already does for live speech);
   * lines with no translation that are Hindi or Gujarati written in Latin letters (street talk,
-    "Kem cho?"): their Devanagari reading from scripts/voice/readings.json, used in every language.
+    "Kem cho?"): their Devanagari reading from scripts/voice/readings.json, used in every language;
+  * mantras (the puja's steps, the panchamrit's baths, the sankalpa's pieces, the havan's ahutis):
+    Sanskrit in every language, read from the Devanagari.
 English sentences are left to the device's English voice.
 
 Writes game/public/voice/<hash>.mp3 and game/src/audio/voiceLines.json (the list of hashes).
@@ -113,6 +115,13 @@ for rel in ("mission/sandhyaAarti.ts", "core/Game.ts"):
         if v:
             says([v], unq(m.group(2)), rel)
 
+# Pandit-ji's dialogue round Arjun's puja (a text may be cond ? "…" : "…"; a `template` with today's date is not recorded)
+for m in re.finditer(r'speaker:\s*"([^"]+)"\s*,\s*text:\s*([^`}]*?)\s*,?\s*\}', read("puja/PujaScene.ts")):
+    v = voice_of_name(m.group(1))
+    if v:
+        for t in re.findall(LIT, m.group(2)):
+            says([v], unq(t), "puja/PujaScene.ts")
+
 # speech bubbles of the mission's people: this.priest.say("…" or cond ? "…" : "…", seconds)
 FIELDS = {"priest": "pandit", "sadhu": "sadhu", "dadi": "dadi", "chaiwala": "ramesh", "flower": "kamla", "ghee": "gopal", "mehta": "mehta"}
 for m in re.finditer(r'this\.(\w+)\.say\(((?:[^;])*?),\s*[\d.]+\)', read("mission/sandhyaAarti.ts")):
@@ -180,6 +189,107 @@ for i in range(1, len(blocks) - 2, 3):
         says(voices, unq(m.group(2)), f"talk {role}")
 
 
+# ------------------------------------------------------------------------------------ mantras
+
+def dev_reading(s):
+    """How a Sanskrit line is given to the Hindi voice: Om as a word, no avagraha, a danda for the double danda."""
+    s = s.replace("ॐ", "ओम्").replace("ૐ", "ओम्").replace("ऽ", "").replace("॥", "।").replace("…", ", ")
+    s = re.sub(r"\s*,\s*,", ",", s)
+    return re.sub(r"\s+", " ", s).strip(" ,")
+
+
+CHANTS = {}  # (voice, the text as the game passes it to Voice.speak) -> the Devanagari reading
+
+
+def chant(voices, text, dev):
+    for v in voices:
+        CHANTS[(v, text)] = dev_reading(dev)
+
+
+# the puja's mantras: said in Devanagari in every language (PujaScene.chant passes it when it is recorded)
+puja = read("puja/PujaData.ts")
+DEITY = unq(re.search(r"const DEITY = " + LIT, puja).group(1))
+steps_src = puja[puja.index("export const STEPS"):]
+steps_src = steps_src[: steps_src.index("\n];")]
+STEP_MANTRA = {}
+for chunk in re.split(r"\n  \{\n", steps_src)[1:]:
+    sid = unq(re.search(r"id:\s*" + LIT, chunk).group(1))
+    m_sm = re.search(r"\.\.\.sm\(\s*" + LIT + r"\s*,", chunk)
+    m_mantra = re.search(r"\bmantra:\s*" + LIT, chunk)
+    if m_sm:
+        STEP_MANTRA[sid] = f"{DEITY}। {unq(m_sm.group(1))}॥"  # as sm() in PujaData.ts
+    elif m_mantra and unq(m_mantra.group(1)):
+        STEP_MANTRA[sid] = unq(m_mantra.group(1))
+pan_src = puja[puja.index("export const PANCHAMRIT"):]
+BATHS = [unq(t) for t in re.findall(r"\bdev:\s*" + LIT, pan_src[: pan_src.index("] as const;")])]
+BATHS.append(unq(re.search(r"SHUDDHODAKA = \{\s*dev:\s*" + LIT, puja).group(1)))
+
+# the sankalpa, in the pieces Panchang.sankalpa() says it in: every year, month and paksha, tithi and day
+pan = read("puja/Panchang.ts")
+
+
+def table(name):
+    body = re.search(r"export const " + name + r"\s*=\s*\[(.*?)\]\s*as const;", pan, re.S).group(1)
+    return [unq(d) for _, d in re.findall(r"\[\s*" + LIT + r"\s*,\s*" + LIT + r"\s*\]", body)]
+
+
+def pair(name):
+    return unq(re.search(r"export const " + name + r"\s*=\s*\[\s*" + LIT + r"\s*,\s*" + LIT, pan).group(2))
+
+
+OPEN = "".join(unq(t) for t in re.findall(LIT, re.search(r"export const SANKALPA_OPEN\s*=\s*(.*?);", pan, re.S).group(1)))
+WHO = dict((k, unq(v)) for k, v in re.findall(r"(\w+):\s*" + LIT, re.search(r"export const ARJUN = \{(.*?)\}", pan).group(1)))
+I_AM = WHO["nameDev"] + ("ोऽहं" if "\u0915" <= WHO["nameDev"][-1] <= "\u0939" else "हं" if WHO["nameDev"].endswith("ा") else " अहं")
+DEV_DIGITS = "०१२३४५६७८९"
+SANKALPA = [OPEN]
+SANKALPA += [f"विक्रमसंवत् {''.join(DEV_DIGITS[int(c)] for c in str(y))}" for y in range(2080, 2100)]
+SANKALPA += [f"{m}मासे {p}पक्षे" for m in table("MONTHS") for p in ("शुक्ल", "कृष्ण")]
+SANKALPA += [f"{t}तिथौ" for t in table("TITHI") + [pair("PURNIMA"), pair("AMAVASYA")]]
+SANKALPA += table("VARA")
+SANKALPA += [f"{WHO['gotraDev']}गोत्रः {I_AM} श्रीरत्नेश्वरमहादेवप्रीत्यर्थं {k}पूजनं करिष्ये॥" for k in ("षोडशोपचार", "पञ्चोपचार")]
+
+
+def puja_voice(speaker):
+    # (PujaScene.voiceProfile: Pappa on the phone is Pandit-ji)
+    return CAST["names"].get("Pandit-ji" if speaker.startswith("Pappa") else speaker)
+
+
+def puja_says(voice, ids):
+    for sid in ids:
+        if sid in STEP_MANTRA:
+            chant([voice], STEP_MANTRA[sid], STEP_MANTRA[sid])
+        if sid == "snana":
+            for t in BATHS:
+                chant([voice], t, t)
+        if sid == "sankalpa":
+            for t in SANKALPA:
+                chant([voice], t, t)
+
+
+# Arjun's puja with Pandit-ji: every step; the story's own pujas (S.g.puja.runCustom): their steps, by their speaker
+puja_says(puja_voice("Pandit-ji"), list(STEP_MANTRA) + ["sankalpa"])
+for f in sorted((SRC / "story").glob("*.ts")):
+    for m in re.finditer(r"runCustom\(\{\s*ids:\s*\[(.*?)\](.*?)speaker:\s*" + LIT, f.read_text(encoding="utf-8"), re.S):
+        v = puja_voice(unq(m.group(3)))
+        if v:
+            puja_says(v, [unq(t) for t in re.findall(LIT, m.group(1))])
+        else:
+            print(f"  ! no voice for the puja speaker {unq(m.group(3))} in {f.name}")
+
+# the havan's mantras (TempleLife: the acharya's npc.say, translated as every line): each language's form, one reading
+temple = read("activity/TempleLife.ts")
+acharya = re.search(r'sitter\(person\([^)]*"([^"]+)"\)[^;]*HAVAN', temple).group(1)
+for t in re.findall(LIT, re.search(r"const MANTRAS\s*=\s*\[(.*?)\];", temple, re.S).group(1)):
+    en = unq(t)
+    v = CAST["names"].get(acharya)
+    if not v:
+        print(f"  ! no voice for the havan's {acharya}")
+        break
+    hi = tr(en, "hi")
+    for form in {en, hi, tr(en, "gu")}:
+        chant([v], form, hi.replace(" स्वाहा", ", स्वाहा"))  # (a breath before the Svaha, as the ahuti is given)
+
+
 # ------------------------------------------------------------------------------------ what to record
 
 def fnv(s):
@@ -216,6 +326,9 @@ for en, info in SAID.items():
                 JOBS[fnv(f"{v}|{en}")] = (v, en, reading(READINGS[en], "hi"))
         elif lang == "hi":
             missing.append((en, sorted(info["where"])))
+
+for (v, text), dev in CHANTS.items():
+    JOBS[fnv(f"{v}|{text}")] = (v, text, dev)
 
 keys = {}
 for h, (v, k, _) in JOBS.items():

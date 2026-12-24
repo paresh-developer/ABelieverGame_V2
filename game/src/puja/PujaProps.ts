@@ -1,7 +1,7 @@
 import { Mesh, MeshBuilder, Quaternion, TransformNode, Vector3 } from "@babylonjs/core";
 import type { PersonModel } from "../npc/PersonModel";
 import { PujaKit } from "./PujaKit";
-import { FLOOR, GANESHA, KALASH, LINGA, SEAT, THALI } from "./place";
+import { CHOWKI, FLOOR, GANESHA, KALASH, LINGA, PANDIT, PANDIT_YAW, SEAT, SEAT_YAW, STOOL, THALI, TRAY, TRAY_YAW } from "./place";
 
 /** A thing held fast in the fist (PropDef.follow), turned into the hand's frame: its up (+y) along the hand's x (the
  *  knuckle line, toward the index), its front (+z: a lota's lip) along the hand's y (ahead, past the knuckles). */
@@ -68,6 +68,8 @@ export class PujaProps {
   diyaFlame!: Mesh;
   aartiFlame!: Mesh;
   dhoopTip!: Mesh;
+  /** Pandit-ji's stool (hidden in a puja he is not at) */
+  panditStool!: TransformNode;
   private trayNode!: TransformNode;
 
   constructor(kit: PujaKit) {
@@ -83,25 +85,62 @@ export class PujaProps {
     const K = this.kit;
     const R = this.root;
     const F = FLOOR;
-    // kusha mat and a red asana with a gold border
-    K.box("asanaKusha", 0.8, 0.02, 0.95, K.mat("#b8925a"), R, [SEAT.x, F + 0.01, SEAT.z]);
-    K.box("asanaBorder", 0.64, 0.022, 0.8, K.mat("#d4ac0d", { spec: 0.4 }), R, [SEAT.x, F + 0.02, SEAT.z]);
-    K.box("asanaCloth", 0.6, 0.026, 0.76, K.mat("#a3241c", { emissive: 0.05 }), R, [SEAT.x, F + 0.022, SEAT.z]);
+    // the two low stools (patla), each with a red asana on it: Arjun's facing the linga, Pandit-ji's at his right
+    const asanaStool = (name: string, at: Vector3, yaw: number) => {
+      const n = new TransformNode(name, K.scene);
+      n.parent = R;
+      n.position.set(at.x, F, at.z);
+      n.rotation.y = yaw;
+      const W = STOOL.half * 2, D = STOOL.back + STOOL.front, cz = (STOOL.front - STOOL.back) / 2, top = 0.035;
+      const wood = K.mat("#6e4124", { spec: 0.25 });
+      K.box(`${name}Top`, W, top, D, wood, n, [0, STOOL.h - top / 2, cz]);
+      // two runners under it, the way a patla stands, a little in from its sides
+      for (const sx of [-1, 1]) K.box(`${name}Runner`, 0.06, STOOL.h - top, D - 0.06, K.mat("#5a331b", { spec: 0.2 }), n, [sx * (W / 2 - 0.07), (STOOL.h - top) / 2, cz]);
+      K.box(`${name}Border`, W - 0.05, 0.012, D - 0.05, K.mat("#d4ac0d", { spec: 0.4 }), n, [0, STOOL.h + 0.006, cz]);
+      K.box(`${name}Cloth`, W - 0.09, 0.014, D - 0.09, K.mat("#a3241c", { emissive: 0.05 }), n, [0, STOOL.h + 0.007, cz]);
+      return n;
+    };
+    // (merged: a few draw calls on a phone)
+    K.merge(asanaStool("arjunStool", SEAT, SEAT_YAW));
+    this.panditStool = asanaStool("panditStool", PANDIT, PANDIT_YAW);
+    K.merge(this.panditStool);
+    /** a small low wooden stand: its top at `top` over the floor, w x d (a round one: d 0), under the samagri */
+    const stand = (name: string, at: Vector3, w: number, d: number, yaw = 0) => {
+      const n = new TransformNode(name, K.scene);
+      n.parent = R;
+      n.position.set(at.x, F, at.z);
+      n.rotation.y = yaw;
+      const h = at.y - F, t = 0.022;
+      const wood = K.mat("#7a4a2a", { spec: 0.25 });
+      if (d === 0) {
+        K.cyl(`${name}Top`, t, w, w, wood, n, [0, h - t / 2, 0], 24);
+        for (let i = 0; i < 3; i++) {
+          const a = (i / 3) * Math.PI * 2 + 0.5;
+          K.cyl(`${name}Leg`, h - t, 0.028, 0.034, wood, n, [Math.cos(a) * w * 0.34, (h - t) / 2, Math.sin(a) * w * 0.34], 8);
+        }
+      } else {
+        K.box(`${name}Top`, w, t, d, wood, n, [0, h - t / 2, 0]);
+        for (const sx of [-1, 1]) K.box(`${name}Runner`, 0.04, h - t, d - 0.04, K.mat("#5a331b", { spec: 0.2 }), n, [sx * (w / 2 - 0.04), (h - t) / 2, 0]);
+      }
+      return n;
+    };
 
-    // the thali: brass plate, katoris of chandan, kumkum and akshat, a heap of white flowers, bilva
+    // the samagri chowki, and the thali on it: brass plate, katoris of chandan, kumkum and akshat, a heap of white
+    // flowers, bilva
     const tp = THALI;
+    K.merge(stand("chowki", CHOWKI.pos, CHOWKI.w, CHOWKI.d));
     const plate = new TransformNode("thali", K.scene);
     plate.parent = R;
-    plate.position.set(tp.x, F, tp.z);
-    K.cyl("thaliPlate", 0.014, 0.38, 0.36, K.brass(), plate, [0, 0.007, 0], 32);
-    K.torus("thaliRim", 0.38, 0.014, K.brass(), plate, [0, 0.015, 0]);
+    plate.position.set(tp.x, tp.y, tp.z);
+    K.cyl("thaliPlate", 0.014, 0.34, 0.32, K.brass(), plate, [0, 0.007, 0], 32);
+    K.torus("thaliRim", 0.34, 0.014, K.brass(), plate, [0, 0.015, 0]);
     const katori = (hex: string, x: number, z: number, fillH = 0.012) => {
       K.lathe("katori", [[0, 0], [0.028, 0.002], [0.04, 0.018], [0.042, 0.026]], K.brass(), plate, [x, 0.014, z], 18);
       K.cyl("katoriFill", 0.004, 0.074, 0.06, K.mat(hex, { emissive: 0.15 }), plate, [x, 0.014 + fillH, z], 16);
     };
-    katori("#f3dfa0", -0.1, 0.06); // chandan
-    katori("#c0141c", 0.0, 0.11); // kumkum
-    katori("#f7f3e6", 0.1, 0.06); // akshat
+    katori("#f3dfa0", -0.09, 0.055); // chandan
+    katori("#c0141c", 0.0, 0.1); // kumkum
+    katori("#f7f3e6", 0.09, 0.055); // akshat
     // white flowers (mogra, kaner) and a few marigolds
     for (let i = 0; i < 11; i++) {
       const a = i * 2.4;
@@ -114,18 +153,24 @@ export class PujaProps {
     // the dhoop stand with a few sticks (one is taken), and a small ghee diya
     K.cyl("dhoopStand", 0.02, 0.03, 0.05, K.brass(), plate, [0.14, 0.024, -0.02], 12);
 
-    // the five bowls of panchamrit on a small tray to the right of the thali
+    // the five bowls of panchamrit on a small tray, on its own stand behind the thali
+    K.merge(stand("trayStand", TRAY, 0.16, 0.56, TRAY_YAW + Math.PI / 2));
     const tray = new TransformNode("panchamritTray", K.scene);
     tray.parent = R;
-    tray.position.set(tp.x + 0.32, F, tp.z - 0.12);
-    tray.rotation.y = -0.5;
+    tray.position.copyFrom(TRAY);
+    tray.rotation.y = TRAY_YAW;
     K.box("tray", 0.5, 0.012, 0.13, K.brass(), tray, [0, 0.006, 0]);
     this.trayNode = tray;
 
-    // the kalash: copper pot, mango leaves, a coconut in red cloth, kalava round the neck, a swastik
+    // the kalash on its stand, on a red cloth with a little heap of rice under it: copper pot, mango leaves, a coconut
+    // in red cloth, kalava round the neck, a swastik
+    const ks = stand("kalashStand", KALASH, 0.25, 0.25);
+    K.box("kalashCloth", 0.25, 0.006, 0.25, K.mat("#b3261e", { emissive: 0.08 }), ks, [0, KALASH.y - F + 0.003, 0]);
+    K.cyl("kalashRice", 0.012, 0.16, 0.2, K.mat("#f4efe0", { emissive: 0.15 }), ks, [0, KALASH.y - F + 0.008, 0], 18);
+    K.merge(ks);
     const kp = new TransformNode("kalash", K.scene);
     kp.parent = R;
-    kp.position.set(KALASH.x, F, KALASH.z);
+    kp.position.set(KALASH.x, KALASH.y + 0.012, KALASH.z);
     K.lathe("kalashPot", [[0, 0], [0.06, 0.004], [0.11, 0.07], [0.115, 0.11], [0.08, 0.17], [0.055, 0.2], [0.07, 0.215]], K.copper(), kp, [0, 0, 0], 28);
     K.torus("kalava", 0.115, 0.008, K.mat("#d8261c", { emissive: 0.2 }), kp, [0, 0.19, 0], [Math.PI / 2, 0, 0]);
     K.box("swastik", 0.05, 0.05, 0.002, K.mat("#c0141c", { emissive: 0.4 }), kp, [0, 0.1, -0.112]);
@@ -255,6 +300,14 @@ export class PujaProps {
     const K = this.kit;
     const F = FLOOR;
     const tp = THALI;
+    /** a place on the floor (or on something: y over the floor) by Arjun's seat: x to his right, z ahead of him */
+    const bySeat = (x: number, y: number, z: number): [number, number, number] => [SEAT.x + x, F + y, SEAT.z + z];
+    /** on Pandit-ji's stool beside him: x to his right, z ahead of him */
+    const byPandit = (x: number, y: number, z: number): [number, number, number] => {
+      const c = Math.cos(PANDIT_YAW), sn = Math.sin(PANDIT_YAW);
+      return [PANDIT.x + x * c + z * sn, F + y, PANDIT.z - x * sn + z * c];
+    };
+    const ct = CHOWKI.pos.y - F;
     const add = (id: HandProp, hold: Hold, off: [number, number, number], rest: [number, number, number], restYaw = 0, onlyHeld = false) => {
       const node = new TransformNode(`prop_${id}`, K.scene);
       node.parent = null;
@@ -268,27 +321,28 @@ export class PujaProps {
 
     // copper lota: held at the neck; the lip is 2.6 cm above the origin, the belly below
     {
-      const n = add("lota", "fist", [0, 0.0, 0.02], [tp.x - 0.22, F + 0.105, tp.z - 0.05]);
+      // (on the chowki behind the thali)
+      const n = add("lota", "fist", [0, 0.0, 0.02], bySeat(0.385, ct + 0.105, -0.53));
       this.defs.get("lota")!.follow = { p: new Vector3(-0.018, 0.028, -0.04) };
       K.lathe("lota", [[0, -0.105], [0.035, -0.103], [0.062, -0.07], [0.066, -0.045], [0.05, -0.012], [0.032, 0.004], [0.03, 0.016], [0.04, 0.026]], K.copper(), n, [0, 0, 0], 24);
       K.cyl("lotaWater", 0.002, 0.058, 0.058, K.mat("#bfe3ff", { emissive: 0.3, spec: 0.8 }), n, [0, 0.012, 0], 16);
     }
     // panchapatra spoon (achamani)
     {
-      const n = add("spoon", "pinch", [0, -0.01, 0.01], [tp.x - 0.05, F + 0.02, tp.z - 0.14], 0.4);
+      const n = add("spoon", "pinch", [0, -0.01, 0.01], [tp.x - 0.05, tp.y + 0.022, tp.z - 0.13], 0.4);
       K.box("spoonHandle", 0.008, 0.004, 0.11, K.brass(), n, [0, 0, 0.0]);
       K.sphere("spoonBowl", 0.026, K.brass(), n, [0, -0.004, 0.06], [1, 0.4, 1.2], 8);
     }
     // a single white flower (with akshat on it), shown while held
     {
-      const n = add("flower", "pinch", [-0.02, -0.004, -0.041], [tp.x - 0.06, F + 0.03, tp.z - 0.07], 0, true);
+      const n = add("flower", "pinch", [-0.02, -0.004, -0.041], [tp.x - 0.06, tp.y + 0.03, tp.z - 0.07], 0, true);
       this.blossom(n, new Vector3(0, 0, 0), "white", 0.062);
       // a few grains of akshat on it
       for (let i = 0; i < 4; i++) K.sphere("flowerAkshat", 0.006, K.mat("#fffaf0", { emissive: 0.3 }), n, [Math.cos(i * 1.7) * 0.007, 0.012, Math.sin(i * 1.7) * 0.007], [1, 0.6, 2], 4);
     }
     // both hands full of flowers (mantra pushpanjali): white, marigold, a rose and a hibiscus, heaped in the cupped palms
     {
-      const n = add("flowers", "both", [0, 0.03, -0.06], [tp.x - 0.06, F + 0.03, tp.z - 0.07], 0, true);
+      const n = add("flowers", "both", [0, 0.03, -0.06], [tp.x - 0.06, tp.y + 0.03, tp.z - 0.07], 0, true);
       const heap: [number, number, number, "white" | "marigold" | "hibiscus" | "rose"][] = [
         [0, 0.02, 0, "white"], [0.045, 0.008, 0.012, "marigold"], [-0.045, 0.008, 0.01, "white"], [0.01, 0.006, 0.045, "rose"],
         [0.012, 0.004, -0.042, "marigold"], [-0.03, 0.012, -0.03, "white"], [0.035, 0.014, -0.025, "white"], [-0.025, 0.004, 0.04, "hibiscus"],
@@ -300,17 +354,17 @@ export class PujaProps {
     }
     // a bilva sprig
     {
-      const n = add("bilva", "pinch", [0, 0.005, 0.01], [tp.x + 0.09, F + 0.03, tp.z - 0.07], 0, true);
+      const n = add("bilva", "pinch", [0, 0.005, 0.01], [tp.x + 0.09, tp.y + 0.03, tp.z - 0.07], 0, true);
       this.bilvaSprig(n, new Vector3(0, 0, 0), 0, 1.2);
     }
     // a pinch of akshat
     {
-      const n = add("akshat", "pinch", [-0.005, -0.011, -0.004], [tp.x + 0.1, F + 0.03, tp.z + 0.06], 0, true);
+      const n = add("akshat", "pinch", [-0.005, -0.011, -0.004], [tp.x + 0.09, tp.y + 0.03, tp.z + 0.055], 0, true);
       for (let i = 0; i < 6; i++) K.sphere("grain", 0.007, K.mat("#fffaf0", { emissive: 0.3 }), n, [Math.cos(i) * 0.006, 0, Math.sin(i * 1.7) * 0.006], [1, 0.6, 2], 4);
     }
     // three incense sticks, lit
     {
-      const n = add("dhoop", "fist", [0, 0.0, 0.0], [tp.x + 0.14, F + 0.12, tp.z - 0.02], 0);
+      const n = add("dhoop", "fist", [0, 0.0, 0.0], [tp.x + 0.14, tp.y + 0.12, tp.z - 0.02], 0);
       this.defs.get("dhoop")!.follow = { p: new Vector3(0, 0.02, -0.02) };
       for (let i = 0; i < 3; i++) {
         const s = K.cyl("dhoopStick", 0.22, 0.004, 0.004, K.mat("#5b2c1a"), n, [(i - 1) * 0.008, 0.08, 0], 5);
@@ -321,7 +375,7 @@ export class PujaProps {
     // the ghee diya (brass, on a short stem)
     {
       // a brass ghee diya on a stem: a wide cup of golden ghee, a cotton wick at the spout, a tall flame
-      const n = add("diya", "fist", [0, 0.0, 0.0], [tp.x + 0.0, F + 0.065, tp.z - 0.12], 0);
+      const n = add("diya", "fist", [0, 0.0, 0.0], [tp.x + 0.0, tp.y + 0.065, tp.z - 0.12], 0);
       this.defs.get("diya")!.follow = { p: new Vector3(0.04, 0.03, 0.01) };
       K.cyl("diyaStem", 0.09, 0.022, 0.03, K.brass(), n, [0, 0.0, 0], 12);
       K.cyl("diyaFoot", 0.012, 0.075, 0.08, K.brass(), n, [0, -0.05, 0], 18);
@@ -335,7 +389,8 @@ export class PujaProps {
     }
     // the camphor aarti: a brass plate with a handle, camphor burning in the middle
     {
-      const n = add("aarti", "fist", [-0.012, 0.0, 0.065], [tp.x - 0.2, F + 0.03, tp.z + 0.12], 0.3);
+      // (on the chowki behind the thali, its plate toward it)
+      const n = add("aarti", "fist", [-0.012, 0.0, 0.065], bySeat(0.5, ct + 0.012, -0.56), 0.3);
       K.box("aartiHandle", 0.016, 0.01, 0.12, K.brass(), n, [0, 0, -0.02]);
       K.cyl("aartiPlate", 0.01, 0.13, 0.12, K.brass(), n, [0, 0.005, 0.1], 24);
       K.sphere("camphor", 0.025, K.mat("#ffffff", { emissive: 0.6 }), n, [0, 0.016, 0.1], [1, 0.6, 1], 6);
@@ -343,7 +398,8 @@ export class PujaProps {
     }
     // the ghanti (bell) for the left hand
     {
-      const n = add("ghanta", "fist", [0, 0.02, 0.0], [tp.x - 0.14, F + 0.08, tp.z + 0.13], 0);
+      // (on the floor by Arjun's left hip: his left hand rings it)
+      const n = add("ghanta", "fist", [0, 0.02, 0.0], bySeat(-0.38, 0.08, 0.0), 0);
       this.defs.get("ghanta")!.follow = { p: new Vector3(0, 0.02, 0) };
       K.cyl("ghantaHandle", 0.08, 0.016, 0.02, K.brass(), n, [0, 0.0, 0], 10);
       K.sphere("ghantaKnob", 0.03, K.brass(), n, [0, 0.05, 0], [1, 1.3, 1], 8);
@@ -351,7 +407,8 @@ export class PujaProps {
     }
     // the shankh (conch), white with a pink mouth
     {
-      const n = add("shankh", "both", [0, 0.01, 0.12], [tp.x - 0.3, F + 0.03, tp.z + 0.02], 1.2);
+      // (on the floor before Pandit-ji's right knee: he blows it)
+      const n = add("shankh", "both", [0, 0.01, 0.12], bySeat(0.56, 0.03, 0.66), 1.2);
       const pts: Vector3[] = [];
       for (let i = 0; i <= 16; i++) {
         const u = i / 16;
@@ -362,16 +419,17 @@ export class PujaProps {
       K.sphere("shankhMouth", 0.05, K.mat("#f2a3a0", { emissive: 0.2 }), n, [0.0, 0.0, 0.07], [0.7, 1, 0.3], 10);
     }
     // a red cloth, folded
-    add("cloth", "palm", [0.02, 0.032, -0.02], [tp.x + 0.18, F + 0.02, tp.z + 0.12], 0.2);
+    add("cloth", "palm", [0.02, 0.032, -0.02], bySeat(0.665, ct + 0.007, -0.57), 0.2);
     K.box("clothFold", 0.09, 0.012, 0.06, K.mat("#c81d25", { emissive: 0.15 }), this.defs.get("cloth")!.node, [0, 0, 0]);
     K.box("clothBorder", 0.09, 0.013, 0.012, K.mat("#e0b030", { spec: 0.5 }), this.defs.get("cloth")!.node, [0, 0, 0.025]);
     // the janeu, coiled
-    add("janeu", "palm", [0, 0.01, 0.02], [tp.x + 0.2, F + 0.035, tp.z + 0.02], 0);
+    add("janeu", "palm", [0, 0.01, 0.02], bySeat(0.69, ct + 0.006, -0.32), 0);
     K.torus("janeuCoil", 0.05, 0.004, K.mat("#fffdf2", { emissive: 0.4 }), this.defs.get("janeu")!.node, [0, 0, 0]);
     K.torus("janeuCoil2", 0.042, 0.004, K.mat("#f5c518", { emissive: 0.3 }), this.defs.get("janeu")!.node, [0, 0.004, 0]);
     // the naivedya plate: sheera, a banana, a sweet
     {
-      const n = add("naivedya", "both", [0, 0.0, 0.02], [tp.x - 0.38, F + 0.01, tp.z - 0.12], 0);
+      // (on the floor by Arjun's left side, the kalash before it)
+      const n = add("naivedya", "both", [0, 0.0, 0.02], bySeat(-0.4, 0.01, -0.24), 0);
       K.cyl("naivPlate", 0.01, 0.17, 0.16, K.brass(), n, [0, 0, 0], 24);
       K.sphere("sheera", 0.08, K.mat("#e7a93a", { emissive: 0.2 }), n, [0.02, 0.02, 0], [1, 0.45, 1], 12);
       for (let i = 0; i < 4; i++) K.sphere("kaju", 0.012, K.mat("#f1e3c2"), n, [0.02 + Math.cos(i * 1.6) * 0.022, 0.038, Math.sin(i * 1.6) * 0.022], [1, 0.6, 1.4], 4);
@@ -381,7 +439,7 @@ export class PujaProps {
     }
     // paan with supari and a coin
     {
-      const n = add("paan", "palm", [0, 0.012, 0.03], [tp.x + 0.05, F + 0.02, tp.z + 0.16], 0);
+      const n = add("paan", "palm", [0, 0.012, 0.03], bySeat(0.7, ct + 0.012, -0.44), 0);
       const lf = K.leaf("paanLeaf", 0.09, 0.07, K.mat("#3f8f3a", { emissive: 0.08, spec: 0.4 }), n);
       lf.position.z = -0.045;
       K.sphere("supari", 0.02, K.mat("#8a5a2b"), n, [0, 0.01, 0], [1, 0.8, 1], 6);
@@ -389,12 +447,13 @@ export class PujaProps {
     }
     // a little chandan on the three middle fingers (shown while drawing the tripundra)
     {
-      const n = add("chandan", "palm", [0, 0.0, 0.05], [tp.x - 0.1, F + 0.03, tp.z + 0.06], 0, true);
+      const n = add("chandan", "palm", [0, 0.0, 0.05], [tp.x - 0.09, tp.y + 0.03, tp.z + 0.055], 0, true);
       K.sphere("chandanDab", 0.02, K.mat("#f3dfa0", { emissive: 0.3 }), n, [0, 0, 0], [1.6, 0.4, 1], 6);
     }
     // prasad: a little sheera on a piece of banana leaf, given at the end
     {
-      const n = add("prasad", "pinch", [-0.02, -0.01, 0.0], [tp.x - 0.38, F + 0.03, tp.z - 0.12], 0, true);
+      // (shown once in Pandit-ji's hand: it comes from beside him on his stool)
+      const n = add("prasad", "pinch", [-0.02, -0.01, 0.0], byPandit(0.2, STOOL.h + 0.03, 0.05), 0, true);
       K.leaf("prasadLeaf", 0.06, 0.045, K.mat("#4a9a3c", { emissive: 0.08, spec: 0.3 }), n).position.z = -0.03;
       K.sphere("prasadSheera", 0.034, K.mat("#e9a83a", { emissive: 0.25 }), n, [0, 0.008, 0], [1, 0.5, 1], 8);
     }

@@ -2,7 +2,7 @@ import {
   Color3, Color4, DynamicTexture, InstancedMesh, Mesh, MeshBuilder, ParticleSystem, PointLight, StandardMaterial, Texture, TransformNode, Vector3,
 } from "@babylonjs/core";
 import { PujaKit, smooth } from "./PujaKit";
-import { FLOOR, LINGA } from "./place";
+import { FLOOR, LINGA, TOPS } from "./place";
 
 const G = 9.81;
 
@@ -60,6 +60,7 @@ export class PujaFx {
   private bits: Bit[] = [];
   private tmpl: Record<"flower" | "marigold" | "bilva" | "grain", Mesh>;
   private tripundra: Mesh[] = [];
+  private tripundraPaths: Vector3[][] = [];
   private cloth: Mesh;
   private janeu: Mesh;
   readonly light: PointLight;
@@ -262,12 +263,9 @@ export class PujaFx {
     const chandan = kit.mat("#f6e7b8", { emissive: 0.35 });
     for (let i = 0; i < 3; i++) {
       const path: Vector3[] = [];
-      const y = L.waist + 0.02 + i * 0.045;
-      for (let k = 0; k <= 10; k++) {
-        const a = -Math.PI / 2 + (k / 10 - 0.5) * 1.5;
-        path.push(new Vector3(L.pos.x + Math.cos(a) * (L.r + 0.004), y, L.pos.z + Math.sin(a) * (L.r + 0.004)));
-      }
-      const line = kit.keep(MeshBuilder.CreateTube("pujaTripundra", { path, radius: 0.0075, tessellation: 6, cap: Mesh.CAP_ALL }, s));
+      for (let k = 0; k <= 10; k++) path.push(PujaFx.tripundraPoint(i, k / 10, 0));
+      this.tripundraPaths.push(path);
+      const line = kit.keep(MeshBuilder.CreateTube("pujaTripundra", { path, radius: 0.0075, tessellation: 6, cap: Mesh.CAP_ALL, updatable: true }, s));
       line.material = chandan;
       line.setEnabled(false);
       this.tripundra.push(line);
@@ -419,10 +417,16 @@ export class PujaFx {
         b.v.z = (dz / rr) * 0.15;
       }
       // the yoni's top and the floor
+      // (and the stools, the chowki and the stands: a grain sprinkled over the kalash went through its stand)
+      const top = TOPS.find((q) => b.p.x > q.x0 && b.p.x < q.x1 && b.p.z > q.z0 && b.p.z < q.z1 && b.p.y < q.y + 0.006 && b.p.y > q.y - 0.05);
       if (rr < L.yoniR && b.p.y < L.yoniTop + 0.006 && b.p.y > L.yoniTop - 0.05) {
         b.p.y = L.yoniTop + 0.006;
         b.rest = true;
         b.on = "yoni";
+      } else if (top) {
+        b.p.y = top.y + 0.006;
+        b.rest = true;
+        b.on = "floor";
       } else if (b.p.y < FLOOR + 0.006) {
         b.p.y = FLOOR + 0.006;
         b.rest = true;
@@ -434,13 +438,36 @@ export class PujaFx {
   }
 
   // ------------------------------------------------------------------ marks on the linga
-  /** The tripundra drawn so far (0..1: the three lines appear one after the other, left to right). */
+  /**
+   * The tripundra drawn so far (0..1): three strokes, the top line first, each drawn from its left end (Arjun's left)
+   * as far as the fingers have come. (Each line once grew from its middle, both ways at once.)
+   */
   tripundraAt(k: number) {
     this.tripundra.forEach((line, i) => {
-      const f = Math.max(0, Math.min(1, k * 3 - i));
+      const f = Math.max(0, Math.min(1, k * 3 - (2 - i)));
       line.setEnabled(f > 0.02);
-      line.scaling.x = 0.15 + 0.85 * f;
+      if (f <= 0.02 || this.tripundraShown[i] === f) return;
+      this.tripundraShown[i] = f;
+      const path = this.tripundraPaths[i].map((p, j) => (j / 10 <= f ? p : PujaFx.tripundraPoint(i, f, 0)));
+      this.tripundra[i] = MeshBuilder.CreateTube("pujaTripundra", { path, radius: 0.0075, cap: Mesh.CAP_ALL, instance: line });
     });
+  }
+  private tripundraShown = [-1, -1, -1];
+
+  /**
+   * A point of the tripundra's line `i` (0 the lowest), `t` of the way along it from Arjun's left to his right, `off`
+   * out from the stone's face (m): the lines wrap the linga's front (toward Arjun's seat) just above its widest part,
+   * over the three lines of ash painted on it (ShivaMurti: 3.2 cm apart, the spread of three fingers).
+   */
+  static tripundraPoint(i: number, t: number, off: number) {
+    const L = LINGA;
+    const a = PujaFx.tripundraAngle(t);
+    return new Vector3(L.pos.x + Math.cos(a) * (L.r + 0.006 + off), L.waist + 0.035 + i * 0.032, L.pos.z + Math.sin(a) * (L.r + 0.006 + off));
+  }
+
+  /** The angle round the linga (radians, about its axis) of the tripundra's point `t` of the way along. */
+  static tripundraAngle(t: number) {
+    return -Math.PI / 2 + (t - 0.5) * 1.2;
   }
   dress(cloth: boolean, janeu: boolean) {
     this.cloth.setEnabled(cloth);

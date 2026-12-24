@@ -151,7 +151,8 @@ export class Ragdoll {
       parentNode.getWorldMatrix().decompose(undefined, this.inv);
       this.inv.invertInPlace();
       this.inv.multiplyToRef(wq, this.q);
-      this.q.toEulerAnglesToRef(p.node.rotation);
+      if (p.node.rotationQuaternion) p.node.rotationQuaternion.copyFrom(this.q); // (the thighs are quaternions)
+      else this.q.toEulerAnglesToRef(p.node.rotation);
       if (p.parent < 0) {
         parentNode.getWorldMatrix().invertToRef(this.m);
         Vector3.TransformCoordinatesToRef(p.tn.position, this.m, p.node.position);

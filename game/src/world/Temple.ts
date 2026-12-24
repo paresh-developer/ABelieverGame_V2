@@ -26,6 +26,9 @@ import { buildShivaMurti } from "./ShivaMurti";
 import { Stairs } from "./Stairs";
 import { CARVE, carveAtlas, jala, marks, sanctumFloor, sanctumWall, softDot } from "./TempleArt";
 
+/** The courtyard's marble slabs: their top over the ground (the benches there stand on them). */
+export const COURTYARD_Y = 0.06;
+
 /**
  * The Ratneshwar Mahadev mandir: a North Indian Nagara temple in the Solanki (Maru-Gurjara) manner
  * of Gujarat, built from primitives and procedural textures.
@@ -257,12 +260,27 @@ export function buildTemple(scene: Scene, d: TempleDeps) {
 
   // ================================================================== courtyard
   const pav = MeshBuilder.CreateBox("courtyard", { width: C.x1 - C.x0 - 0.6, height: 0.04, depth: C.z1 - C.z0 - 0.6 }, scene);
-  pav.position.set(0, 0.04, (C.z0 + C.z1) / 2);
+  pav.position.set(0, COURTYARD_Y - 0.02, (C.z0 + C.z1) / 2);
   pav.material = grime.courtyard; // worn marble slabs, petals, oil and kumkum
   Grime.planarUV(pav, 3);
+  // solid, so whoever walks on the courtyard walks on its slabs (on the ground under them, Arjun's feet were 6 cm
+  // into the marble)
+  collider(scene, C.x1 - C.x0 - 0.6, COURTYARD_Y, C.z1 - C.z0 - 0.6, 0, 0, (C.z0 + C.z1) / 2).name = "courtyardFloor";
 
   // ================================================================== jagati (plinth) and stairs
-  collider(scene, P.x1 - P.x0, H, P.z1 - P.z0, 0, 0, (P.z0 + P.z1) / 2).name = "templeJagati";
+  {
+    // the garbhagriha's floor lies three steps down inside its walls: the plinth's solid is cut round it, and the
+    // sanctum has its own floor and a ramp down its steps (one solid block, whoever went in walked 45 cm over the
+    // floor, and Arjun sitting at the puja was pushed back up onto it)
+    const ix = G.w / 2 - G.wall, iz0 = G.z0 + G.wall, iz1 = G.z1 - G.wall, fl = H - G.drop;
+    collider(scene, P.x1 - P.x0, H, iz0 - P.z0, (P.x0 + P.x1) / 2, 0, (P.z0 + iz0) / 2).name = "templeJagati";
+    collider(scene, P.x1 - P.x0, H, P.z1 - iz1, (P.x0 + P.x1) / 2, 0, (iz1 + P.z1) / 2).name = "templeJagati";
+    collider(scene, -ix - P.x0, H, iz1 - iz0, (P.x0 - ix) / 2, 0, (iz0 + iz1) / 2).name = "templeJagati";
+    collider(scene, P.x1 - ix, H, iz1 - iz0, (ix + P.x1) / 2, 0, (iz0 + iz1) / 2).name = "templeJagati";
+    collider(scene, 2 * ix, fl, iz1 - iz0, 0, 0, (iz0 + iz1) / 2).name = "templeJagati";
+    const run = 0.9, drop = H - fl, len = Math.hypot(run, drop), tilt = Math.atan2(drop, run);
+    collider(scene, 2.4, 0.2, len, 0, (H + fl) / 2 - 0.1 / Math.cos(tilt) - 0.1, iz0 + run / 2, tilt).name = "templeRamp";
+  }
   const stairHalf = 2.5;
   // moulding stack (bottom to top): [y0, height, outset, material, carve row or -1]
   const mould: [number, number, number, Material, number][] = [

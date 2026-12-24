@@ -46,6 +46,8 @@ export const PANCHAMRIT = [
   { id: "sugar", name: "Sugar", dev: "शर्करा स्नानं समर्पयामि", lat: "Sharkara snanam samarpayami", colour: "#fffdf7", flow: 1.4, thick: 0.006 },
 ] as const;
 export type Liquid = (typeof PANCHAMRIT)[number]["id"] | "water";
+/** The clean water poured after the panchamrit. */
+export const SHUDDHODAKA = { dev: "शुद्धोदक स्नानं समर्पयामि", lat: "Shuddhodaka snanam samarpayami" } as const;
 
 export interface PujaStep {
   id: string;
@@ -61,6 +63,8 @@ export interface PujaStep {
   mantra: string;
   /** A readable transliteration. */
   lat: string;
+  /** The pieces the mantra is recorded in, said one after another (the sankalpa, which is made from today's date). */
+  parts?: string[];
   /** What it means, in one line. */
   meaning: string;
   /** Pandit-ji's two-line answer to "Why?". */

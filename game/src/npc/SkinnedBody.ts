@@ -19,6 +19,7 @@ import { adminSettings } from "../admin/settings";
 import { gpuTexture } from "../core/ktx2";
 import { retintAtlas } from "../admin/skinShift";
 import { CharacterLight } from "../core/CharacterLight";
+import { clothFloorOn, watchClothFloor } from "./clothFloor";
 
 /**
  * A Blender character (MPFB body, baked to one atlas, ~8k triangles) worn over a PersonModel.
@@ -54,6 +55,7 @@ export interface PersonRig {
 /** Hand and foot detail the PersonModel animates (angles: see PersonModel's joint set). */
 export interface HandPose {
   cL: number; cR: number; tL: number; tR: number; iL: number; iR: number;
+  pL?: number; pR?: number;
   fsL?: number; fsR?: number;
   wfL: number; wfR: number; wdL: number; wdR: number; wtL: number; wtR: number;
   toeL: number; toeR: number;
@@ -319,6 +321,9 @@ function mats(scene: Scene, id: string) {
   detail.backFaceCulling = false;
   CharacterLight.rim(atlas);
   CharacterLight.rim(detail);
+  // cloth that would pass under the floor a person sits on lies on it (clothFloor.ts)
+  clothFloorOn(atlas);
+  clothFloorOn(detail);
   m = { atlas, detail };
   materials.set(id, m);
   // the player's skin tone as set on the admin page (nothing to do unless it was changed)
@@ -349,6 +354,14 @@ export class SkinnedBody {
   private toes: Bend[] = [];
   /** The feet's ankle and ball-of-the-foot bones, to keep them on the ground (footLow). */
   private feet: TransformNode[] = [];
+  /**
+   * The worn legs as they hang from the rig's hips: each bone's length (thigh, shin: the hip, knee and ankle joints'
+   * distances) and where the thigh joints are on the hips (below and ahead of the rig's hips joint, m). The rig's legs
+   * are 0.42 of the body's 1.7 m each; a worn body's own are not (an old woman's thigh 5 cm shorter and her shin 2 cm
+   * longer): a pose that puts the rig's ankles on a spot puts the worn ankles beside it. Measured at the binding
+   * (the thigh joints ride on the pelvis, which the hips carry, so this holds whatever the rig does); null: no legs.
+   */
+  legs: { T: number; S: number; oy: number; oz: number } | null = null;
   /** Face bones (bodies exported with a face rig): lids, jaw, brows and mouth corners [l, r]. */
   private face: { lid: Bend[]; jaw: Bend; brow: Bend[]; mouth: Bend[]; cheek: Bend[]; lip: Bend | null } | null = null;
   /** The hair bone and its spring (swing fore-aft, side to side; angle and speed of each). */
@@ -404,6 +417,7 @@ export class SkinnedBody {
       mesh.metadata = meta;
       // poses (dandavat, sitting) move far from the rest pose: a fixed, generous box for culling
       mesh.setBoundingInfo(new BoundingInfo(new Vector3(-1.6, -0.6, -1.6), new Vector3(1.6, 2.4, 1.6)));
+      watchClothFloor(mesh);
       body.meshes.push(mesh);
     }
     CharacterLight.add(body.meshes);
@@ -458,6 +472,32 @@ export class SkinnedBody {
       mapped.add(node);
     }
     this.feet = ["foot_l", "foot_r", "ball_l", "ball_r"].map(byBone).filter((n): n is TransformNode => !!n);
+    {
+      const at = (b: string) => {
+        const n = byBone(b);
+        if (!n) return null;
+        this.refresh(n);
+        return n.getAbsolutePosition().clone();
+      };
+      this.refresh(rig.hips);
+      const inv = rig.hips.getWorldMatrix().clone().invert();
+      let T = 0, S = 0, oy = 0, oz = 0, n = 0;
+      for (const sd of ["l", "r"]) {
+        const th = at(`thigh_${sd}`), ca = at(`calf_${sd}`), ft = at(`foot_${sd}`);
+        if (!th || !ca || !ft) continue;
+        T += Vector3.Distance(th, ca);
+        S += Vector3.Distance(ca, ft);
+        const o = Vector3.TransformCoordinates(th, inv);
+        oy += o.y;
+        oz += o.z;
+        n++;
+      }
+      // (a body far from the rig's proportions is left to the rig's legs: nothing sane to reach with)
+      const L = rig.hipY / 0.91;
+      const ok = n > 0 && [T / n, S / n].every((v) => v > 0.3 * L && v < 0.56 * L) && Math.abs(oy / n) < 0.08 * L && Math.abs(oz / n) < 0.08 * L;
+      this.legs = ok ? { T: T / n, S: S / n, oy: oy / n, oz: oz / n } : null;
+    }
+    this.sampleSoles();
     try {
       this.bindFace(byBone);
     } catch (e) {
@@ -893,6 +933,7 @@ export class SkinnedBody {
       const c = Math.max(-0.2, Math.min(1.5, L ? h.cL : h.cR));
       const t = Math.max(-0.1, Math.min(1, L ? h.tL : h.tR));
       const ix = L ? h.iL : h.iR;
+      const px = (L ? h.pL : h.pR) ?? 0;
       this.pose(H.wrist, [L ? h.wfL : h.wfR, L ? h.wdL : h.wdR, L ? h.wtL : h.wtR]);
       // spread closes as the hand curls (a fist has its fingers together)
       // (the MPFB rest hand is already splayed: below 0 closes the fingers in from it)
@@ -908,7 +949,8 @@ export class SkinnedBody {
         // (a full fist, curl past 1 as on the run, evens out the cascade: the index curls as far as the
         // rest, instead of standing up above the fist beside the thumb)
         const cascade = FINGERS[f][1] + (1 - FINGERS[f][1]) * fist;
-        const cf = (f === 0 ? (ix >= 0 ? c * (1 - ix) : c + (1 - c) * -ix * 0.9) : c) * cascade;
+        // (and the little finger straight out of it too: the mrigi mudra)
+        const cf = (f === 0 ? (ix >= 0 ? c * (1 - ix) : c + (1 - c) * -ix * 0.9) : f === 3 && px > 0 ? c * (1 - px) : c) * cascade;
         const drift = life * Math.sin(this.clock * (1.1 + f * 0.23) + f * 1.7 + side * 2.3 + this.seed);
         const segs = H.fingers[f];
         // (the knuckle stops at a fist's ~95°: the little finger's extra cascade took it past 105°, measured)
@@ -987,13 +1029,124 @@ export class SkinnedBody {
       }
     }
     for (const m of this.shoes) m.setEnabled(shoesOn);
+    this.shoesNow = shoesOn;
+  }
+
+  /**
+   * Points on the soles themselves (each foot's heel, the tread under the ball, the toe), in their foot bone's own
+   * frame, picked from the skin as it stood at binding. The feet are measured by these, not by the bone heads: a
+   * sneaker's sole is 2-3 cm under its joints, so standing bodies in shoes had their soles 1-2 cm in the ground
+   * (Arjun 2.1 cm, measured on the skin) while the bones looked clear of it.
+   */
+  private solePts: { node: TransformNode; p: Vector3; shoe: boolean }[] = [];
+  /** How far the standing skin's soles reached under the rig's ground at binding (m, 0..5 cm), shod and barefoot (the
+   *  shoes come off at the mandir): the rig lifts the body by this while it stands on its feet (PersonModel.place). */
+  private soleFitShod = 0;
+  private soleFitBare = 0;
+  private shoesNow = true;
+  get soleFit() {
+    return this.shoesNow && this.shoes.length ? this.soleFitShod : this.soleFitBare;
+  }
+
+  private sampleSoles() {
+    this.rig.root.computeWorldMatrix(true);
+    const rootInv = this.rig.root.getWorldMatrix().clone().invert();
+    const M = new Matrix(), T = new Matrix(), P = new Vector3();
+    type Cand = { w: Vector3; r: Vector3; shoe: boolean };
+    const byNode = new Map<TransformNode, Cand[]>();
+    for (const mesh of this.meshes) {
+      const sk = mesh.skeleton;
+      const pos = mesh.getVerticesData(VertexBuffer.PositionKind);
+      const idx = mesh.getVerticesData(VertexBuffer.MatricesIndicesKind);
+      const wts = mesh.getVerticesData(VertexBuffer.MatricesWeightsKind);
+      if (!sk || !pos || !idx || !wts) continue;
+      const nodeOf = new Map<number, TransformNode>();
+      sk.bones.forEach((b, i) => {
+        const n = b.getTransformNode();
+        if (n && this.feet.includes(n)) nodeOf.set(i, n);
+      });
+      if (!nodeOf.size) continue;
+      const shoe = this.shoes.includes(mesh);
+      const idx2 = mesh.getVerticesData(VertexBuffer.MatricesIndicesExtraKind);
+      const wts2 = mesh.getVerticesData(VertexBuffer.MatricesWeightsExtraKind);
+      sk.prepare(true);
+      const mats = sk.getTransformMatrices(mesh);
+      const W = mesh.computeWorldMatrix(true);
+      for (let v = 0; v < pos.length / 3; v++) {
+        let bi = 0, bw = -1;
+        for (let k = 0; k < 4; k++) if (wts[v * 4 + k] > bw) (bw = wts[v * 4 + k]), (bi = idx[v * 4 + k]);
+        const node = nodeOf.get(bi);
+        if (!node || bw < 0.5) continue;
+        // skinned on the CPU as the GPU does it: the weighted bone matrices, then the mesh's world
+        M.reset();
+        for (let pass = 0; pass < 2; pass++) {
+          const ii = pass ? idx2 : idx, ww = pass ? wts2 : wts;
+          if (!ii || !ww) continue;
+          for (let k = 0; k < 4; k++) {
+            const w = ww[v * 4 + k];
+            if (w <= 0) continue;
+            Matrix.FromFloat32ArrayToRefScaled(mats, ii[v * 4 + k] * 16, w, T);
+            M.addToSelf(T);
+          }
+        }
+        Vector3.TransformCoordinatesFromFloatsToRef(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2], M, P);
+        const w = Vector3.TransformCoordinates(P, W);
+        let list = byNode.get(node);
+        if (!list) byNode.set(node, (list = []));
+        list.push({ w, r: Vector3.TransformCoordinates(w, rootInv), shoe });
+      }
+    }
+    // each foot's sole points twice: in its shoes (every mesh) and bare (the body's own feet, under the shoes)
+    const lows = [Infinity, Infinity];
+    for (const shod of [true, false]) {
+      for (const [node, all] of byNode) {
+        const list = shod ? all : all.filter((c) => !c.shoe);
+        if (!list.length) continue;
+        // the lowest point, and the lowest in the back third and in the front third along the foot (+z: forward)
+        let z0 = Infinity, z1 = -Infinity;
+        for (const c of list) (z0 = Math.min(z0, c.r.z)), (z1 = Math.max(z1, c.r.z));
+        const third = (z1 - z0) / 3;
+        const lowest = (f: (c: Cand) => boolean) => {
+          let best: Cand | null = null;
+          for (const c of list) if (f(c) && (!best || c.r.y < best.r.y)) best = c;
+          return best;
+        };
+        const inv = node.computeWorldMatrix(true).clone().invert();
+        const picks = new Set([lowest(() => true), lowest((c) => c.r.z < z0 + third), lowest((c) => c.r.z > z1 - third)]);
+        for (const c of picks) {
+          if (!c) continue;
+          this.solePts.push({ node, p: Vector3.TransformCoordinates(c.w, inv), shoe: shod });
+          lows[shod ? 0 : 1] = Math.min(lows[shod ? 0 : 1], c.r.y);
+        }
+      }
+    }
+    const fit = (low: number) => (isFinite(low) ? Math.max(0, Math.min(0.05, -low)) : 0);
+    this.soleFitShod = fit(lows[0]);
+    this.soleFitBare = fit(lows[1]);
+    // (a body with no shoes of its own to take off keeps one set: both are the same feet)
+    if (!this.shoes.length) this.solePts = this.solePts.filter((p) => p.shoe);
   }
 
   private footTmp = new Vector3();
-  /** How high the lowest foot bone (ankle or ball of the foot) is above the person's ground, as posed now: standing,
-   *  the ball of the foot is ~1 cm up (its joint sits just above the sole). Infinity without feet. */
+  /** How high the lowest point of either sole is above the person's ground, as posed now (the sole points above; the
+   *  ankle and ball-of-the-foot bone heads on a body without them). Infinity without feet. */
   footLow(rootInv: Matrix): number {
     let low = Infinity;
+    if (this.solePts.length) {
+      const shod = this.shoesNow || !this.shoes.length;
+      let last: TransformNode | null = null;
+      for (const s of this.solePts) {
+        if (s.shoe !== shod) continue;
+        if (s.node !== last) {
+          s.node.computeWorldMatrix(true);
+          last = s.node;
+        }
+        Vector3.TransformCoordinatesToRef(s.p, s.node.getWorldMatrix(), this.footTmp);
+        Vector3.TransformCoordinatesToRef(this.footTmp, rootInv, this.footTmp);
+        if (this.footTmp.y < low) low = this.footTmp.y;
+      }
+      return low;
+    }
     for (const n of this.feet) {
       n.computeWorldMatrix(true);
       Vector3.TransformCoordinatesToRef(n.getAbsolutePosition(), rootInv, this.footTmp);

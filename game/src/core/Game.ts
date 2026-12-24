@@ -223,6 +223,7 @@ export class Game implements GameCtx {
       this.audio.at(p.clone(), 45).horn(0.18, 0.3, 0.9 + Math.random() * 0.2);
     };
     this.peds = new Pedestrians(scene, lowGfx);
+    this.peds.playerAim = () => this.player.benchAim;
     // people getting on and off the S.T. bus, the auto and the car at their stops
     this.boarding = new Boarding(scene, this.traffic, this.peds, lowGfx);
     // what people on foot keep clear of: Arjun's car (parked or driven) and the traffic
@@ -679,7 +680,9 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     // speech bubbles, the katha, the havan's mantras, street talk, shopkeepers calling out: heard from the
     // speaker's head, louder near, fading away (too far to be heard, not spoken at all)
     Npc.onSay = (npc, text) => {
-      if (this.hud.dialogueActive || this.state !== "play") return;
+      // (nor during Arjun's own puja: the havan's chant from outside began between Pandit-ji's mantras and was cut off
+      // by the next one mid-word; the bubbles still show)
+      if (this.hud.dialogueActive || this.state !== "play" || this.puja.active) return;
       this.voice.speak(text, voiceProfile(npc.name, npc.model.spec.female), () => {}, false, 1, { at: mouthOf(npc.model) });
     };
     // a passing line's bubble is shown while the voice can be heard and fades with it
@@ -786,14 +789,35 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
         return near ? new Vector3(near.x, near.y, near.z) : far;
       },
       radius: 1.5,
-      label: () => (near ? "[E] Sit on the bench" : null),
+      label: () => (near && this.benchPlace(near) ? "[E] Sit on the bench" : null),
       act: () => {
         const b = near;
-        if (!b) return;
-        this.player.sitAt(b.x, b.z, b.rotY + Math.PI, b.y);
+        const at = b && this.benchPlace(b);
+        if (!b || !at) return;
+        void this.player.sitAt(at.x, at.z, b.rotY + Math.PI, b.y);
         this.hud.toast(tr(SIT_LINES[Math.floor(Math.random() * SIT_LINES.length)]) + "\n" + tr("(move to stand up)"), true);
       },
     });
+  }
+
+  /** Where on a bench Arjun sits: of its middle and its two ends, the free one (nobody sitting or standing within
+   *  half a metre of it) nearest him; null when it is full. (He was always put in its middle, onto whoever sat there.) */
+  private benchPlace(b: (typeof BENCHES)[number]) {
+    const yaw = b.rotY + Math.PI;
+    const f = this.player.feet();
+    let best: Vector3 | null = null, bd = Infinity;
+    for (const o of [0, -0.6, 0.6]) {
+      const p = new Vector3(b.x + Math.cos(yaw) * o, b.y, b.z - Math.sin(yaw) * o);
+      if (Npc.all.some((n) => !n.model.root.isDisposed() && n.model.root.isEnabled() && Math.abs(n.position.y - p.y) < 1 && dist2D(n.position, p) < 0.5)) continue;
+      // (nor one somebody is on the way to)
+      if (this.peds.benchTaken(p)) continue;
+      const d = dist2D(f, p);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
   }
 
   /** Stop anyone on the street and talk: everyone has something to say, by who they are. */
@@ -840,7 +864,10 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
         const d = npc.position.subtract(this.player.feet());
         this.player.yaw = Math.atan2(d.x, d.z);
         this.player.enabled = false;
-        if (!w.seated) npc.model.setPose("talk");
+        // (sitting, on a bench or the ground, they talk from where they sit: the talking pose stood a passer-by
+        // resting on a bench straight up off it)
+        const sits = w.seated || ["bench", "sit", "squat"].includes(npc.model.pose);
+        if (!sits) npc.model.setPose("talk");
         const speaker = NAMES[w.role][w.female ? 1 : 0];
         const t = talkFor(w.role, w.female, w.flavour);
         try {
@@ -868,7 +895,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
         } finally {
           this.player.enabled = true;
           this.peds.talking = null;
-          if (!w.seated && npc.model.pose === "talk") npc.model.setPose("none");
+          if (!sits && npc.model.pose === "talk") npc.model.setPose("none");
           if (w.seated) npc.model.setPose(w.rest ?? "sit");
           npc.pauseT = 0.6;
         }

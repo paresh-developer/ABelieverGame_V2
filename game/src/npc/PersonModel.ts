@@ -1,6 +1,7 @@
 import { SkinnedBody, isLowTextures, type FacePose, type PersonRig } from "./SkinnedBody";
 import { BodyContact } from "./BodyContact";
 import { Ragdoll } from "./Ragdoll";
+import { setClothFloor } from "./clothFloor";
 import { CharacterLight } from "../core/CharacterLight";
 import { Wind } from "../world/Wind";
 import { adminSettings } from "../admin/settings";
@@ -59,6 +60,9 @@ export interface PersonSpec {
   bareChest?: boolean;
   lower: string;
   lowerStyle: "pants" | "dhoti" | "saree" | "robe" | "shorts";
+  /** How they sit on a floor: cross-legged (sukhasana), or kneeling back on the heels (vajrasana). Unset: a saree
+   *  kneels (the skirt stays whole over the lap; crossed shins tore it open), everyone else crosses their legs. */
+  floorSit?: "sukha" | "vajra";
   hair: "short" | "shikha" | "jata" | "bun" | "long" | "bald";
   hairColour: string;
   beard?: string;
@@ -192,6 +196,9 @@ interface J {
   sRx: number; sRy: number; sRz: number; eR: number; eRz: number;
   tLx: number; tLy: number; kL: number; kLz: number;
   tRx: number; tRy: number; kR: number; kRz: number;
+  // the thigh's turn about its own line, the hip rotating (+ = the knee falls out: sitting cross-legged the bent
+  // shin then lies across in front, the foot on its outer edge, the knee a plain hinge)
+  tLt: number; tRt: number;
   skirt: number; // skirt vertical scale (squashed when sitting)
   aL: number; aR: number; // ankle pitch (heel-toe roll; + = toes down)
   aLz: number; aRz: number; // ankle roll about the foot's length (the foot on its outer edge, sitting cross-legged)
@@ -199,17 +206,54 @@ interface J {
   // index finger straightened out of the curl (pointing), wrist flex (+ toward the palm),
   // wrist deviation (+ toward the thumb), forearm twist (+ palm turns up / forward)
   cL: number; cR: number; tL: number; tR: number; iL: number; iR: number;
+  // the little finger straightened out of the curl, as the index is (the mrigi mudra of a havan's ahuti: the thumb
+  // on the middle and ring fingers, the index and little finger out)
+  pL: number; pR: number;
   // finger spread from the Blender rest hand, which is already splayed: -1 fingers closed together,
   // 0 as modelled, 1 fanned wide (the thumb swings out with it)
   fsL: number; fsR: number;
   wfL: number; wfR: number; wdL: number; wdR: number; wtL: number; wtR: number;
   toeL: number; toeR: number; // toes bent up at the ball of the foot (push-off)
 }
+/** one leg's joints (the sit-down crosses the legs one after the other) */
+const LEG_L = ["tLx", "tLy", "tLt", "kL", "kLz", "aL", "aLz"] as const;
+const LEG_R = ["tRx", "tRy", "tRt", "kR", "kRz", "aR", "aRz"] as const;
+
+/** 0 below 0, 1 above 1, eased in and out between. */
+function smoothstep01(x: number) {
+  const u = Math.max(0, Math.min(1, x));
+  return u * u * (3 - 2 * u);
+}
+
+/** A monotone cubic (PCHIP, Fritsch-Carlson) through the keys (`ts` rising) at `t`: on through each key at the speed
+ *  it was going (smoothstep between each pair came to a stop at every key, which read as a robot going pose to pose),
+ *  never past a key (no overshoot), at rest at the first and the last, and at a key where the value turns back. */
+function pchip(ts: readonly number[], vs: readonly number[], t: number): number {
+  const n = ts.length;
+  if (t <= ts[0]) return vs[0];
+  if (t >= ts[n - 1]) return vs[n - 1];
+  let i = 0;
+  while (i < n - 2 && t > ts[i + 1]) i++;
+  const h = ts[i + 1] - ts[i];
+  if (h < 1e-6) return vs[i + 1];
+  const tan = (k: number) => {
+    if (k <= 0 || k >= n - 1) return 0;
+    const h0 = ts[k] - ts[k - 1], h1 = ts[k + 1] - ts[k];
+    if (h0 < 1e-6 || h1 < 1e-6) return 0;
+    const d0 = (vs[k] - vs[k - 1]) / h0, d1 = (vs[k + 1] - vs[k]) / h1;
+    if (d0 * d1 <= 0) return 0;
+    const w1 = 2 * h1 + h0, w2 = h1 + 2 * h0;
+    return (w1 + w2) / (w1 / d0 + w2 / d1);
+  };
+  const u = (t - ts[i]) / h, u2 = u * u, u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * vs[i] + (u3 - 2 * u2 + u) * h * tan(i) + (3 * u2 - 2 * u3) * vs[i + 1] + (u3 - u2) * h * tan(i + 1);
+}
+
 const KEYS = Object.keys({
   hy: 0, hz: 0, hx: 0, sp: 0, py: 0, pr: 0, tw: 0, sz: 0, hd: 0, hdy: 0,
   sLx: 0, sLy: 0, sLz: 0, eL: 0, eLz: 0, sRx: 0, sRy: 0, sRz: 0, eR: 0, eRz: 0,
-  tLx: 0, tLy: 0, kL: 0, kLz: 0, tRx: 0, tRy: 0, kR: 0, kRz: 0, skirt: 0, aL: 0, aR: 0, aLz: 0, aRz: 0,
-  cL: 0, cR: 0, tL: 0, tR: 0, iL: 0, iR: 0, fsL: 0, fsR: 0, wfL: 0, wfR: 0, wdL: 0, wdR: 0, wtL: 0, wtR: 0, toeL: 0, toeR: 0,
+  tLx: 0, tLy: 0, kL: 0, kLz: 0, tRx: 0, tRy: 0, kR: 0, kRz: 0, tLt: 0, tRt: 0, skirt: 0, aL: 0, aR: 0, aLz: 0, aRz: 0,
+  cL: 0, cR: 0, tL: 0, tR: 0, iL: 0, iR: 0, pL: 0, pR: 0, fsL: 0, fsR: 0, wfL: 0, wfR: 0, wdL: 0, wdR: 0, wtL: 0, wtR: 0, toeL: 0, toeR: 0,
 } satisfies J) as (keyof J)[];
 /** Joint angles of one frame (the model studio reads and overrides them). */
 export type Joints = J;
@@ -232,8 +276,8 @@ const LIMITS: Partial<Record<keyof J, [number, number]>> = {
   // elbow: a hinge, ~150° and a touch past straight
   eL: [-2.6, 0.08], eR: [-2.6, 0.08],
   // hip ~130° forward (knee bent), ~30° back; knee ~155°, a touch past straight
-  tLx: [-2.3, 0.55], tRx: [-2.3, 0.55], tLy: [-0.8, 0.8], tRy: [-0.8, 0.8],
-  kL: [-0.25, 2.7], kR: [-0.25, 2.7], kLz: [-0.05, 2.3], kRz: [-2.3, 0.05],
+  tLx: [-2.3, 0.55], tRx: [-2.3, 0.55], tLy: [-0.8, 0.8], tRy: [-0.8, 0.8], tLt: [-0.5, 1.6], tRt: [-0.5, 1.6],
+  kL: [-0.9, 2.8], kR: [-0.9, 2.8], kLz: [-0.05, 2.3], kRz: [-2.3, 0.05], // (below -0.25 only rolled across: see below)
   aL: [-0.75, 1.65], aR: [-0.75, 1.65], aLz: [-1.35, 0.45], aRz: [-0.45, 1.35],
   // wrist: no folding flat either way; forearm turn with the upper arm's help
   wfL: [-1.45, 1.45], wfR: [-1.45, 1.45], wdL: [-1.1, 1.1], wdR: [-1.1, 1.1], wtL: [-2.3, 2.3], wtR: [-2.3, 2.3],
@@ -248,7 +292,7 @@ const LIMIT_KEYS = Object.keys(LIMITS) as (keyof J)[];
  * snap (tests/bones.test.ts measures it). Faster than any of the game's own movements (a running arm peaks ~11 rad/s
  * at the elbow's far end, ~7 rad/s at the shoulder), so cycles keep their swing.
  */
-const RATE: Partial<Record<keyof J, number>> = { hy: 1.6, hz: 1.6, cL: 5, cR: 5, tL: 5, tR: 5, iL: 5, iR: 5, fsL: 6, fsR: 6, skirt: 4 };
+const RATE: Partial<Record<keyof J, number>> = { hy: 1.6, hz: 1.6, cL: 5, cR: 5, tL: 5, tR: 5, iL: 5, iR: 5, pL: 5, pR: 5, fsL: 6, fsR: 6, skirt: 4 };
 const RATE_ANGLE = 12;
 /**
  * The stride's joints. Running, they swing through a whole cycle about 1.5 times a second, and the knee's target moves
@@ -281,6 +325,15 @@ function limitJoints(j: J) {
     if (v < lo) j[k] = lo;
     else if (v > hi) j[k] = hi;
   }
+  // a knee rolled across (sitting cross-legged) leans its shin down toward the floor with a negative pitch: there it
+  // is the thigh turned out less than all the way, not a knee bent backwards. The pitch's backward part is the pitch
+  // times the roll's cosine, kept under ~9 degrees (the bone harness allows 10)
+  const lean = (z: number) => {
+    const c = Math.cos(z);
+    return c <= 0.15 ? -0.9 : Math.min(-0.25, Math.max(-0.9, -Math.asin(Math.min(1, 0.15 / c))));
+  };
+  j.kL = Math.max(lean(j.kLz), j.kL);
+  j.kR = Math.max(lean(-j.kRz), j.kR);
   const side = (e: number) => 0.15 + 0.45 * Math.min(1, Math.max(0, -e) / 1.2);
   const zl = side(j.eL), zr = side(j.eR);
   j.eLz = Math.max(-zl, Math.min(zl, j.eLz));
@@ -530,9 +583,11 @@ export class PersonModel {
   /** each joint's target last frame, and how far into its ease-in a joint is after its target jumped (apply) */
   private lastTarget = new Map<keyof J, number>();
   private easeT = new Map<keyof J, number>();
+  /** each joint's target speed last frame (rad/s, m/s for the hips): a jump is a target leaping far past it */
+  private lastSpeed = new Map<keyof J, number>();
   /** A gesture made while sitting cross-legged (the katha's vachak talking, an ahuti at the havan, a pranam
    *  from the durrie): it moves the arms and head only, the legs stay crossed (they used to stand up). */
-  private seatGest: "talk" | "give" | "pranam" | null = null;
+  private seatGest: "talk" | "give" | "pranam" | "bless" | null = null;
   private seatGestT = 0;
   private t = Math.random() * 10;
   private hipY: number;
@@ -991,12 +1046,12 @@ export class PersonModel {
       hy: this.hipY, hz: 0, hx: 0, sp: st, py: 0, pr: 0, tw: 0, sz: 0, hd: -st * 0.6, hdy: 0,
       sLx: 0.02, sLy: 0, sLz: -0.08, eL: -0.14, eLz: 0,
       sRx: 0.02, sRy: 0, sRz: 0.08, eR: -0.14, eRz: 0,
-      tLx: 0, tLy: 0, kL: 0.02, kLz: 0, tRx: 0, tRy: 0, kR: 0.02, kRz: 0, aL: -0.02, aR: -0.02, aLz: 0, aRz: 0,
+      tLx: 0, tLy: 0, kL: 0.02, kLz: 0, tRx: 0, tRy: 0, kR: 0.02, kRz: 0, tLt: 0, tRt: 0, aL: -0.02, aR: -0.02, aLz: 0, aRz: 0,
       skirt: 1,
       // relaxed hands hanging beside the thighs, as in a standing reference photo: fingers long and
       // side by side (spread -0.98: together; c -0.05: all but straight), the hand turned (wt -0.47)
       // so the palm faces the thigh with the thumb forward. Tuned by eye on Arjun with the ?hands panel.
-      cL: REST_HAND.c, cR: REST_HAND.c, tL: REST_HAND.t, tR: REST_HAND.t, iL: REST_HAND.i, iR: REST_HAND.i,
+      cL: REST_HAND.c, cR: REST_HAND.c, tL: REST_HAND.t, tR: REST_HAND.t, iL: REST_HAND.i, iR: REST_HAND.i, pL: 0, pR: 0,
       fsL: REST_HAND.fs, fsR: REST_HAND.fs, wfL: REST_HAND.wf, wfR: REST_HAND.wf, wdL: REST_HAND.wd, wdR: REST_HAND.wd,
       wtL: REST_HAND.wt, wtR: REST_HAND.wt, toeL: 0, toeR: 0,
     };
@@ -1008,13 +1063,590 @@ export class PersonModel {
    *  palm up in chin mudra. Found on Mehta-bhai by measuring: the seat on the floor (it hovered 6 cm up; the user:
    *  "the back required little more to touch with floor"), nothing below it, ankles under the far knee, the
    *  wrists on the knees. (The left shin rides a little above the right, so they don't pass through each other.) */
-  private static readonly SUKHASANA: Partial<J> = {
-    hy: 0.09, tLx: -1.7, tRx: -1.7, tLy: -0.4, tRy: 0.4, kL: -0.05, kR: -0.2, kLz: 2.15, kRz: -2.15,
-    aL: 1.2, aR: 1.2, aLz: -1.3, aRz: 1.3, skirt: 0.22,
+  /** Sitting down cross-legged, each leg's own keys from the landing to the seat: rows of [s, the thigh's pitch against
+   *  the floor, its yaw, its turn (the hip), the knee's pitch and roll, the ankle's pitch and roll], the right leg in its
+   *  own signs. The landing before them and the seat after them (at CROSS_END) are the transition's own. Solved on
+   *  Arjun's legs, every 0.05 s, from a plain blend nudged so each foot stays on the floor (it sank 3-24 cm): the left
+   *  foot slides forward out of the way (to 1.7 s), the right knee falls out and its foot slides in along the floor
+   *  under the left knee (to 2.1 s), and from 1.75 s the left knee falls out too and its foot sweeps across in front of
+   *  the right shin (to 2.3 s): the two folding together kept a dhoti from tearing open between the thighs. (In mirror
+   *  image both feet met in the middle and went through each other, then the shins did.) The feet stay at least 23 cm
+   *  apart, a foot 8 cm or more from the other shin, neither more than 3 cm off the floor. Mutable for the probes. */
+  static CROSS_KEYS: { L: number[][]; R: number[][] } = {
+    L: [
+      [1.55, -2.685, -0.231, 0.004, 2.295, 0, 0.26, -0.037],
+      [1.6, -2.59, -0.268, 0.002, 2.076, 0, 0.406, -0.057],
+      [1.65, -2.459, -0.313, -0.001, 1.788, 0, 0.566, -0.093],
+      [1.7, -2.355, -0.347, 0, 1.566, 0, 0.684, -0.121],
+      [1.75, -2.319, -0.358, 0.017, 1.492, 0.001, 0.733, -0.119],
+      [1.8, -2.299, -0.361, 0.079, 1.47, 0.002, 0.754, -0.126],
+      [1.85, -2.284, -0.368, 0.206, 1.465, 0.004, 0.73, -0.102],
+      [1.9, -2.255, -0.377, 0.387, 1.478, 0.009, 0.702, -0.051],
+      [1.95, -2.2, -0.389, 0.617, 1.524, 0.014, 0.619, 0.033],
+      [2, -2.116, -0.394, 0.851, 1.573, 0.02, 0.583, 0.083],
+      [2.05, -2.005, -0.395, 1.071, 1.651, 0.022, 0.624, 0.164],
+      [2.1, -1.896, -0.399, 1.22, 1.722, 0.021, 0.683, 0.197],
+      [2.15, -1.801, -0.401, 1.322, 1.794, 0.015, 0.722, 0.223],
+      [2.2, -1.729, -0.403, 1.391, 1.844, 0.009, 0.743, 0.234],
+      [2.25, -1.681, -0.404, 1.43, 1.876, 0.003, 0.752, 0.236],
+      [2.3, -1.656, -0.404, 1.445, 1.891, 0, 0.756, 0.234],
+    ],
+    R: [
+      [1.55, -2.691, 0.202, 0.033, 2.322, -0.004, 0.216, 0.044],
+      [1.6, -2.688, 0.199, 0.051, 2.274, -0.006, 0.262, 0.052],
+      [1.65, -2.665, 0.205, 0.114, 2.227, -0.011, 0.304, 0.09],
+      [1.7, -2.624, 0.237, 0.267, 2.2, -0.016, 0.296, 0.007],
+      [1.75, -2.595, 0.271, 0.449, 2.229, -0.017, 0.227, -0.075],
+      [1.8, -2.542, 0.3, 0.635, 2.246, -0.019, 0.241, -0.15],
+      [1.85, -2.362, 0.332, 0.919, 2.241, -0.026, 0.289, -0.25],
+      [1.9, -2.148, 0.355, 1.139, 2.265, -0.028, 0.433, -0.309],
+      [1.95, -1.951, 0.369, 1.28, 2.287, -0.021, 0.586, -0.341],
+      [2, -1.806, 0.382, 1.365, 2.283, -0.012, 0.687, -0.345],
+      [2.05, -1.707, 0.395, 1.417, 2.275, -0.004, 0.744, -0.337],
+      [2.1, -1.656, 0.402, 1.452, 2.268, 0, 0.771, -0.336],
+    ],
+  };
+  static CROSS_END = 2.45;
+
+  /** Sukhasana, cross-legged: the right shin folded in close to the body, the left lying just in front of it, each
+   *  foot on its outer edge on the floor by the other knee. The hips turned out (83 degrees) with the knees plain hinges
+   *  (they used to fold sideways at the knee, which a knee can't, and twisted the feet hard over to lie flat). (The old
+   *  mirror-image legs crossed their shins through each other, 2 cm between the bones where they met, and pushed each
+   *  foot 6-7 cm into the other thigh with the left foot 5 cm off the floor.) Solved on Arjun's legs (tests: the shins
+   *  8 cm apart, both feet on the floor), checked on every body. */
+  static SUKHASANA: Partial<J> = {
+    hy: 0.09, tLx: -1.656, tRx: -1.656, tLy: -0.404, tRy: 0.402, tLt: 1.445, tRt: 1.452, kL: 1.891, kR: 2.268, kLz: 0, kRz: 0,
+    aL: 0.756, aR: 0.771, aLz: 0.234, aRz: -0.336, skirt: 0.22,
     sLx: -0.35, sLz: -0.15, eL: -0.75, sRx: -0.35, sRz: 0.15, eR: -0.75,
     cL: 0.25, cR: 0.25, tL: 0.6, tR: 0.6, iL: -0.6, iR: -0.6, fsL: -0.4, fsR: -0.4,
     wtL: -1.0, wtR: -1.0, wfL: 0, wfR: 0,
   };
+
+  /** Vajrasana, kneeling back on the heels as women in a saree sit at a puja, havan or katha: knees together on the
+   *  floor ahead, the shins flat behind with the tops of the feet on the ground, the seat on the heels, the back tall,
+   *  the hands resting on the thighs. hy is for Arjun's size (scaled per body). The legs are the leg chain's: the
+   *  knee on the floor 39 cm ahead of the hips, the thigh down to it, the shin straight back along the floor. */
+  static VAJRASANA: Partial<J> = {
+    hy: 0.215, hz: 0, tLx: -1.175, tRx: -1.175, tLy: -0.05, tRy: 0.05, kL: 2.75, kR: 2.75, aL: 1.05, aR: 1.05,
+    skirt: 0.12, sp: 0.03,
+    sLx: -0.42, sLz: -0.08, eL: -0.55, sRx: -0.42, sRz: 0.08, eR: -0.55,
+    cL: 0.3, cR: 0.3, tL: 0.4, tR: 0.4, iL: -0.2, iR: -0.2, fsL: -0.5, fsR: -0.5,
+    wtL: 1.2, wtR: 1.2, wfL: 0.15, wfR: 0.15,
+  };
+
+  /** How they sit on a floor (PersonSpec.floorSit). */
+  floorStyle(): "sukha" | "vajra" {
+    return this.spec.floorSit ?? (this.spec.lowerStyle === "saree" ? "vajra" : "sukha");
+  }
+
+  /** Sitting down on a floor from standing: how far in front of the seat the feet stand as it starts (m). The body
+   *  lowers onto the seat behind them (cross-legged: the feet stay where they stood until they cross in front of the
+   *  lap; kneeling: the knees come down a little ahead of them and the seat goes back onto the heels). Standing up,
+   *  the person rises over the same spot. standSpot gives where to stand to sit at a seat. */
+  floorSitReach() {
+    return (this.floorStyle() === "vajra" ? 0.2 : 0.3) * this.s;
+  }
+
+  /** Sitting on a bench (a seat, a cot): how far in front of the place on it the feet are (m), the seated legs' reach
+   *  (seatLegs for the seat set, else the park bench's own pose). Where the feet stand as the sit-down starts. */
+  benchReach() {
+    const L = this.legGeo();
+    let th = 1.3, kn = 1.3, hz = -0.02, hy = 0.6;
+    if (this.seat) {
+      const j = {} as J;
+      this.seatLegs(j, this.seat.h, this.seat.full);
+      th = -j.tLx;
+      kn = j.kL;
+      hz = j.hz;
+      hy = j.hy;
+    }
+    return this.ankleAt(L, hy, hz, 0, th, kn).z - this.standAnkle(L).z;
+  }
+
+  /**
+   * The legs that reach for the floor (seated, getting down onto a bench): a worn body's own (SkinnedBody.legs: its
+   * thigh T and shin S, its thigh joints oy under and oz ahead of the hips joint), else the rig's; A: the ankle joints'
+   * height over the ground standing on the soles.
+   */
+  private legGeo() {
+    const s = this.s, g = this.skin?.legs;
+    const T = g?.T ?? 0.42 * s, S = g?.S ?? 0.42 * s, oy = g?.oy ?? -0.02, oz = g?.oz ?? 0;
+    return { T, S, oy, oz, A: this.hipY + (this.skin?.soleFit ?? 0) + oy - T - S };
+  }
+  /** An ankle joint from the place (z forward, y up), the hips joint at (hz, hy) pitched hx and the leg's thigh `th`
+   *  forward of hanging down, its knee bent `kn` (legGeo's legs). */
+  private ankleAt(L: { T: number; S: number; oy: number; oz: number }, hy: number, hz: number, hx: number, th: number, kn: number) {
+    return {
+      z: hz + L.oz * Math.cos(hx) + L.oy * Math.sin(hx) + L.T * Math.sin(th) + L.S * Math.sin(th - kn),
+      y: hy + L.oy * Math.cos(hx) - L.oz * Math.sin(hx) - L.T * Math.cos(th) - L.S * Math.cos(th - kn),
+    };
+  }
+  /** Standing still on the soles (the standing pose's legs: an elder's knees a little bent over the stick): an ankle
+   *  joint from the place. */
+  private standAnkle(L = this.legGeo()) {
+    return this.ankleAt(L, this.hipY + (this.skin?.soleFit ?? 0), 0, 0, 0, 0.02 + (this.idleKind === "elder" ? 0.06 : 0));
+  }
+  /** Knees turned out on a seat (tLy, tRy), the feet left where they stand: each shin leans in under its knee (a roll
+   *  at the knee, the sole kept flat by the ankle's). Without it the feet went out with the knees: 3-4 cm sideways
+   *  under a man sitting down on a bench, his feet sliding apart on the ground. */
+  private feetUnderKnees(j: J) {
+    const L = this.legGeo();
+    // (the turn takes the whole leg out by its reach ahead of the hips, the shin's own lean too: the knee and the
+    // ankle, from the hips' frame)
+    const roll = (ty: number, tx: number, kn: number) =>
+      Math.asin(Math.max(-0.35, Math.min(0.35, (-Math.sin(ty) * (L.T * Math.sin(-tx) + L.S * Math.sin(-tx - kn))) / L.S)));
+    j.kLz = roll(j.tLy, j.tLx, j.kL);
+    j.kRz = roll(j.tRy, j.tRx, j.kR);
+    j.aLz = -j.kLz;
+    j.aRz = -j.kRz;
+  }
+
+  /** Where to stand, facing away from it, to sit down on the bench at `seat` facing `yaw` (sitOnBench). Set `seat`'s
+   *  height first: it moves the feet. */
+  benchSpot(seat: Vector3, yaw: number) {
+    const r = this.benchReach();
+    return new Vector3(seat.x + Math.sin(yaw) * r, seat.y, seat.z + Math.cos(yaw) * r);
+  }
+
+  /** Getting down onto a bench or up off it just now (sitOnBench, upFromBench). */
+  private btrans: { up: boolean; t: number; len: number; reach: number; from: J } | null = null;
+
+  /**
+   * Sit down on the bench behind the feet, from standing at benchSpot with the back to it: the feet stay where they
+   * stand, the hips go back and down onto the seat as the trunk leans out over the feet to keep the balance, and the
+   * back settles against the backrest. The person's place moves back onto the seat as it starts (onShift; the body
+   * stays where it stands). Put down out of sight of any skin, or already sitting: just sitting.
+   * (setPose("bench") on its own puts a person straight onto a seat they already stand on: a bus seat, a cot.)
+   */
+  sitOnBench() {
+    const onFeet = !SEATED.includes(this.pose) && this.pose !== "fallen" && this.pose !== "dandavat" && this.pose !== "leap";
+    if (!this.j || !this.skin || !onFeet) return this.setPose("bench");
+    const reach = this.benchReach();
+    const from = { ...this.j };
+    this.setPose("bench");
+    this.shiftPlace(-reach);
+    this.btrans = { up: false, t: 0, len: this.benchLen(), reach, from };
+  }
+
+  /** Up off the bench the way they sat down: the place moves forward over the feet (onShift), the trunk leans out over
+   *  them and the hips rise off the seat onto them. */
+  upFromBench() {
+    if (this.pose !== "bench") return;
+    if (!this.j || !this.skin) return this.setPose("none");
+    const reach = this.benchReach();
+    const from = { ...this.j };
+    this.setPose("none");
+    this.shiftPlace(reach);
+    this.btrans = { up: true, t: 0, len: this.benchLen() * 0.92, reach, from };
+    // (no idle gesture, a weight shift onto one leg, while getting up and finding the feet)
+    this.idleT = 0;
+    this.idleGesture = -1;
+    this.idleNext = Math.max(this.idleNext, 3);
+  }
+
+  /** An elder takes the bench slower, and leans out further (a stoop, a stick). */
+  private get benchElder() {
+    return (this.spec.stoop ?? 0) >= 0.03 || !!this.stick;
+  }
+  private benchLen() {
+    return this.benchElder ? 1.95 : 1.45;
+  }
+
+  /**
+   * The bench sit-down's or stand-up's joints now, over the steady pose (the seated one, or the standing one). The hips
+   * follow keyed curves (how far back from the feet, how far down, the trunk's lean); the legs reach from them to the
+   * feet where they stand (two bones, the knee forward, the soles flat); the rest of the body goes from the one pose to
+   * the other as the hips go back.
+   */
+  private benchAt(steady: J): J {
+    const b = this.btrans!;
+    const k = Math.min(1, b.t / b.len);
+    const sitJ = b.up ? b.from : steady;
+    const standJ = b.up ? steady : b.from;
+    const R = b.reach;
+    // the body's own legs (a worn body's bones: with the rig's, an old woman's feet slid 4-5 cm as she sat down), the
+    // feet where they stand (from the place now: in front of the seat sitting down, the place being on it; under it
+    // standing up), the hips' height standing (the soles under them) and seated
+    const L = this.legGeo();
+    const F = this.standAnkle(L);
+    const fz = F.z + (b.up ? 0 : R);
+    const H0 = standJ.hy + (this.skin?.soleFit ?? 0);
+    const H1 = sitJ.hy;
+    // [k, how far back from over the feet to over the seat (0..1), how far down (0..1), the trunk's lean (rad)]
+    // down: knees and hips give together, the hips go back as the trunk leans out, the seat is found, the back settles;
+    // up: the trunk leans out first with the hips still on the seat, then they lift and come forward over the feet
+    const keys: [number, number, number, number][] = b.up
+      ? [[0, 1, 1, 0], [0.24, 0.98, 1, 0.5], [0.42, 0.8, 0.9, 0.66], [0.66, 0.3, 0.32, 0.36], [0.86, 0.05, 0.04, 0.08], [1, 0, 0, 0]]
+      : [[0, 0, 0, 0], [0.22, 0.08, 0.1, 0.22], [0.5, 0.52, 0.78, 0.6], [0.72, 0.92, 0.97, 0.48], [0.84, 1, 1, 0.34], [1, 1, 1, 0]];
+    const ts = keys.map((q) => q[0]);
+    const back = pchip(ts, keys.map((q) => q[1]), k);
+    const down = pchip(ts, keys.map((q) => q[2]), k);
+    const lean = pchip(ts, keys.map((q) => q[3]), k) * (this.benchElder ? 1.2 : 1);
+    // the rest of the body: from the one pose to the other as the hips go back
+    const m = back * back * (3 - 2 * back);
+    const out = { ...standJ };
+    for (const key of Object.keys(out) as (keyof J)[]) out[key] = standJ[key] + (sitJ[key] - standJ[key]) * m;
+    // the standing place from the place now (sitting down the place is on the seat already)
+    const feet = b.up ? 0 : R;
+    const hTot = H0 + (H1 - H0) * down;
+    const hz = feet + standJ.hz + back * (sitJ.hz - standJ.hz - R);
+    out.hy = hTot - this.soleLift();
+    out.hz = hz;
+    out.hx += lean;
+    out.sp += lean * 0.12;
+    // (the eyes stay ahead of the feet, not on the floor)
+    out.hd -= lean * 0.55;
+    // the legs from the thigh joints (on the hips, turned with their lean) to the feet: two bones in the leg's plane,
+    // the knee forward
+    const T = L.T, S = L.S, hx = out.hx;
+    const dx = fz - (hz + L.oz * Math.cos(hx) + L.oy * Math.sin(hx));
+    const dy = hTot + L.oy * Math.cos(hx) - L.oz * Math.sin(hx) - F.y;
+    const d = Math.min(Math.hypot(dx, dy), (T + S) * 0.9995);
+    const th = Math.atan2(dx, dy) + Math.acos(Math.max(-1, Math.min(1, (T * T + d * d - S * S) / (2 * T * d))));
+    const kn = Math.PI - Math.acos(Math.max(-1, Math.min(1, (T * T + S * S - d * d) / (2 * T * S))));
+    // into the steady legs at either end (a child's feet hang from a bus seat; standing, the pose's own knees)
+    const seatEnd = b.up ? 1 - smoothstep01(k / 0.18) : smoothstep01((k - 0.84) / 0.16);
+    const standEnd = b.up ? smoothstep01((k - 0.86) / 0.14) : 1 - smoothstep01(k / 0.1);
+    const ends = Math.max(seatEnd, standEnd);
+    const endJ = seatEnd >= standEnd ? sitJ : standJ;
+    const legs = { tx: -th - out.hx, kn, an: th - kn };
+    out.tLx = legs.tx + (endJ.tLx + endJ.hx - out.hx - legs.tx) * ends;
+    out.tRx = legs.tx + (endJ.tRx + endJ.hx - out.hx - legs.tx) * ends;
+    out.kL = kn + (endJ.kL - kn) * ends;
+    out.kR = kn + (endJ.kR - kn) * ends;
+    out.aL = legs.an + (endJ.aL - legs.an) * ends;
+    out.aR = legs.an + (endJ.aR - legs.an) * ends;
+    // (the knees part as the seat is found, the feet staying put)
+    this.feetUnderKnees(out);
+    return out;
+  }
+
+  /**
+   * A low stool (a patla or chowki) under a floor seat: its height and how far its back edge is behind the seat (m).
+   * Set before sitting down there: the person stands behind it, steps up onto it (three steps, the right foot first),
+   * and sits down on its top as on a floor (cross-legged; the hips raised by its height, the person's place staying on
+   * the floor under them). Standing up runs it backwards and steps back down off it, and it clears itself once they
+   * stand. (Kneeling sitters sit on the floor beside it: their keys have no climb.)
+   */
+  stool: { h: number; back: number } | null = null;
+  /** the stepping up onto a stool before sitting down on it, and back down after standing up (s) */
+  static CLIMB = 1.75;
+  /** how much the seated hips are raised over the floor under the place: the stool's height, cross-legged on one */
+  seatRise() {
+    return this.stool && this.floorStyle() === "sukha" ? this.stool.h : 0;
+  }
+  /** The stool's part of a sit-down starting now (null: none, or not for this way of sitting). behind: how far behind
+   *  the seat the feet stand to step up onto it (its back edge, the foot's length ahead of the ankle, a little room). */
+  private stoolTrans() {
+    const st = this.stool;
+    if (!st || this.floorStyle() !== "sukha") return null;
+    return { h: st.h, behind: st.back + 0.24 * this.s, climb: PersonModel.CLIMB };
+  }
+
+  /** the next frame takes its pose's joints outright (setPose instant) */
+  private snap = false;
+  /** Getting down onto a floor or up off it, as it is done (keyed, played instead of the blend). `from`: the joints
+   *  as they were when it began (where it starts from, so nothing jumps). stool: stepping up onto one first (down) or
+   *  back down off it after (up). */
+  private trans: {
+    up: boolean; t: number; len: number; style: "sukha" | "vajra"; reach: number; from: J;
+    stool: { h: number; behind: number; climb: number } | null;
+  } | null = null;
+  /** told to move the person's place (world, m): back onto the seat as a sit-down starts, forward over the feet as a
+   *  stand-up starts. Without it (a body on its own) its root is moved. */
+  onShift: ((v: Vector3) => void) | null = null;
+  /** Where to stand to sit down on a floor at `seat` facing `yaw` (the feet stand a reach ahead of it). */
+  standSpot(seat: Vector3, yaw: number) {
+    // (onto a stool: behind it, to step up onto it)
+    const st = this.stoolTrans();
+    const r = st ? -st.behind : this.floorSitReach();
+    return new Vector3(seat.x + Math.sin(yaw) * r, seat.y, seat.z + Math.cos(yaw) * r);
+  }
+  /** Move the person's place `d` m along their facing, the body staying where it is drawn (the hips' offset takes the
+   *  difference this very frame, so nothing jumps even if the next update is a few frames off). */
+  private shiftPlace(d: number) {
+    const yaw = this.root.rotation.y;
+    const v = new Vector3(Math.sin(yaw) * d, 0, Math.cos(yaw) * d);
+    // (a body on its own, the studio's, moves its own root)
+    if (this.onShift) this.onShift(v);
+    else this.root.position.addInPlace(v);
+    if (this.j) {
+      this.j.hz -= d;
+      this.place(this.j);
+      // and the worn body with it now: it rides on the root, so until its next update it was drawn a reach off for a
+      // frame (a townsperson sitting down from a walk, the shift made after the frame's pose: a 38 cm flick back)
+      this.skin?.update(this.shoesOn, this.j, this.face, Wind.gust, 0);
+    }
+  }
+  /** Sitting down onto a floor or getting up off it just now (the person waits for it). */
+  get settling() {
+    return this.trans !== null || this.btrans !== null;
+  }
+
+  /** The rig's leg (PersonModel's constructor): thigh, shin, the ankle over the floor standing, the thigh joints
+   *  below the hips. One leg with the foot flat on the floor, the thigh `th` forward of hanging straight down and the
+   *  knee bent `kn`: the joints, and where that puts the hips over the floor and ahead of the ankle. */
+  private legChain(th: number, kn: number, splay = 0) {
+    const s = this.s, T = 0.42 * s, S = 0.42 * s, A = 0.07 * s;
+    return {
+      j: { tLx: -th, tRx: -th, kL: kn, kR: kn, aL: th - kn, aR: th - kn, kLz: 0, kRz: 0, tLt: 0, tRt: 0, aLz: 0, aRz: 0 } as Partial<J>,
+      hy: A + T * Math.cos(th) + S * Math.cos(th - kn),
+      fwd: (T * Math.sin(th) + S * Math.sin(th - kn)) * Math.cos(splay),
+    };
+  }
+  /** Kneeling: the knee joint over the floor, and one leg with the knee down, the shin flat on the floor behind it and
+   *  the thigh `th` forward of upright: the hips' height and how far they are behind the knee. */
+  private kneelChain(th: number, splay = 0) {
+    const s = this.s, T = 0.42 * s;
+    return { hy: 0.035 * s + 0.02 + T * Math.cos(th), back: T * Math.sin(th) * Math.cos(splay) };
+  }
+
+  /**
+   * The keys of a sit-down onto the floor, in time from standing (the stand-up runs them backwards, a little quicker),
+   * from `stand` to the steady seated pose `seated`; hz is from the seat (the person's place while sitting).
+   * - cross-legged: the knees bend into a squat leaning forward with the arms out for balance, the right hand goes
+   *   down to the floor beside the hip, the seat lands behind the feet with the knees up, then the knees fall out
+   *   and the shins cross, the hands come onto the knees. The feet stay on their spot until they cross.
+   * - kneeling: bowing a little, the knees bend and come down onto the floor a little ahead of the feet (the feet
+   *   going back, onto their tops), then the seat goes back down onto the heels, the hands sliding down the thighs.
+   * planted: between these times the feet stay on their spot (cross-legged), or the knees on theirs (kneeling).
+   */
+  private floorKeys(stand: J, seated: J, style: "sukha" | "vajra", reach: number, rise = 0) {
+    const at = (base: J, over: Partial<J>) => Object.assign({ ...base }, over);
+    const s = this.s;
+    if (style === "vajra") {
+      const D = PersonModel.DV;
+      const knee = 0.387 * s; // where the knees go down: as far ahead of the seat as they are kneeling back on the heels
+      const arms = { sLx: -0.3, sRx: -0.3, sLz: -0.1, sRz: 0.1, eL: -0.45, eR: -0.45, sLy: 0, sRy: 0, cL: 0.3, cR: 0.3, tL: 0.3, tR: 0.3 };
+      const half = at(stand, { ...D.half, hy: (D.half.hy ?? 0.9) * s, hz: reach + (knee - reach) * 0.35, sp: 0.28, hd: 0.15, ...arms });
+      const touch = at(stand, { ...D.touch, hy: (D.touch.hy ?? 0.81) * s, hz: reach + (knee - reach) * 0.7, sp: 0.24, hd: 0.15, ...arms, sLx: -0.4, sRx: -0.4 });
+      const k0 = this.kneelChain(0);
+      const kneel = at(stand, { ...D.kneel, hy: k0.hy, hz: knee, sp: 0.14, hd: 0.1, ...arms, sLx: -0.42, sRx: -0.42, eL: -0.55, eR: -0.55, tLy: -0.05, tRy: 0.05 });
+      // halfway back onto the heels: the thighs leaning back, the hands on the thighs
+      const kb = this.kneelChain(0.62, 0.05);
+      const back = at(seated, { hy: kb.hy, hz: knee - kb.back, tLx: -0.62, tRx: -0.62, kL: 0.62 + Math.PI / 2, kR: 0.62 + Math.PI / 2, aL: 1.05, aR: 1.05, sp: 0.1 });
+      const keys: [number, J][] = [[0, stand], [0.4, half], [0.72, touch], [1.05, kneel], [1.6, back], [2.05, seated], [2.25, seated]];
+      return { keys, planted: [1.05, 2.05] as [number, number], knee };
+    }
+    const k1 = this.legChain(1.0, 1.75);
+    const k2 = this.legChain(1.75, 2.5, 0.12);
+    const k3 = this.legChain(2.69, 2.45, 0.22);
+    const squat = at(stand, {
+      ...k1.j, hy: k1.hy + rise, hz: reach - k1.fwd, sp: 0.45, hd: -0.2, tLy: 0, tRy: 0,
+      sLx: -0.75, sRx: -0.75, sLz: -0.1, sRz: 0.1, eL: -0.35, eR: -0.35,
+    });
+    const deep = at(stand, {
+      ...k2.j, hy: k2.hy + rise, hz: reach - k2.fwd, sp: 0.55, hd: -0.15,
+      // the left arm forward, the right goes down beside the hip to take the weight on the palm
+      sLx: -0.85, sLz: -0.1, eL: -0.4,
+      sRx: 0.25, sRz: 0.3, eR: -0.12, wfR: 1.1, wtR: 0, cR: 0.1, tR: 0.2, fsR: -0.2,
+      tLy: -0.12, tRy: 0.12,
+    });
+    // (the thighs come up past the hips' reach, 154 degrees: the pelvis rolls back under them, the back staying tall)
+    const land = at(stand, {
+      ...k3.j, hy: k3.hy + rise, hz: reach - k3.fwd, hx: -0.39, tLx: -2.3, tRx: -2.3, sp: 0.51, hd: 0.05, tLy: -0.22, tRy: 0.22,
+      sLx: -0.5, sLz: -0.2, eL: -0.9,
+      sRx: 0.5, sRz: 0.27, eR: -0.08, wfR: 1.2, wtR: 0, cR: 0.1, tR: 0.2, fsR: -0.2,
+    });
+    // the knees falling out wide and the shins coming across, low over the floor: the feet slide in on their outer
+    // edges and the left comes over the right shin. Found by a search on Arjun's legs (the feet no higher than
+    // where they end, the shins clear of each other, the knees off the floor); a straight blend swung both feet up
+    // 20 cm. The right hand stays on the floor until the legs are across.
+    const mix = (f: number) => {
+      const o = { ...seated };
+      for (const key of KEYS) o[key] = land[key] + (seated[key] - land[key]) * f;
+      return o;
+    };
+    const fall = Object.assign(mix(0.34), {
+      hz: land.hz * 0.6, hx: -0.266, tLx: -1.948, tRx: -1.948, tLy: -0.269, tRy: 0.269, kL: 1.688, kR: 1.608, kLz: 0.578, kRz: -0.578,
+      aL: 0.566, aR: 0.566, aLz: -0.462, aRz: 0.462, sp: 0.39,
+      // (the right elbow starts to bend: the hand comes off the floor by bending, then swings round)
+      sRx: land.sRx, sRz: land.sRz + 0.05, eR: -0.32, wfR: land.wfR, wtR: land.wtR, cR: land.cR, tR: land.tR, fsR: land.fsR,
+    });
+    const across = Object.assign(mix(0.67), {
+      hz: land.hz * 0.25, hx: -0.006, tLx: -1.62, tRx: -1.62, tLy: -0.75, tRy: 0.75, kL: -0.112, kR: -0.192, kLz: 1.404, kRz: -1.404,
+      aL: 0.835, aR: 0.835, aLz: -0.806, aRz: 0.806, sp: 0.1,
+      // the right hand comes up off the floor out to the side, the elbow bent (swung straight through, it went under)
+      sRx: -0.05, sRz: 0.45, eR: -1.1, wfR: 0.4,
+    });
+    const keys: [number, J][] = [[0, stand], [0.55, squat], [1.05, deep], [1.5, land], [1.8, fall], [2.08, across], [2.38, seated], [2.55, seated]];
+    return { keys, planted: [0, 1.5] as [number, number], knee: 0 };
+  }
+
+  /** The sit-down's or stand-up's joints now, over the steady pose `steady` (the seated one, or the standing one). */
+  private transAt(steady: J): J {
+    const tr = this.trans!;
+    const st = tr.stool;
+    const C = st ? st.climb : 0;
+    const rise = st ? st.h : 0;
+    // where the person's place is from the seat meanwhile: on it sitting down; standing up, over the feet (behind the
+    // stool, off it). Every hz below is from the seat, then from the place.
+    const sh = tr.up ? (st ? -st.behind : tr.reach) : 0;
+    // down: from where the body was to the seated pose as it is now (its idle, a hand's work); up: from where it was
+    // (seated) to standing as it is now. ground: standing where it begins or ends (on a stool: behind it, on the floor);
+    // stand: standing where the getting down starts (on the stool's top)
+    const ground = tr.up ? { ...steady, hz: st ? -st.behind : tr.reach } : tr.from;
+    const stand = st ? { ...ground, hz: tr.reach, hy: ground.hy + rise } : ground;
+    const seated = tr.up ? { ...tr.from, hz: tr.from.hz + sh } : steady;
+    const { keys, planted, knee } = this.floorKeys(stand, seated, tr.style, tr.reach, rise);
+    const end = C + keys[keys.length - 1][0];
+    // the time along the sit-down (the stand-up runs it backwards, at 1/0.88 the speed)
+    const T = tr.up ? Math.max(0, end - tr.t / 0.88) : tr.t;
+    if (st && T < C) {
+      const o = this.climbAt(T, ground, stand, st.h);
+      o.hz -= sh;
+      return o;
+    }
+    // (the getting down, from standing on the floor or on the stool's top)
+    const t = T - C;
+    const ts = keys.map((k) => k[0]);
+    const vals: number[] = new Array(keys.length);
+    let seg = 0;
+    while (seg < keys.length - 2 && t > keys[seg + 1][0]) seg++;
+    const out = { ...keys[seg][1] };
+    for (const key of KEYS) {
+      for (let i = 0; i < keys.length; i++) vals[i] = keys[i][1][key];
+      out[key] = pchip(ts, vals, t);
+    }
+    const landAt = keys.findIndex((k) => k[0] === planted[1]);
+    const cross = PersonModel.CROSS_KEYS;
+    if (tr.style === "sukha" && landAt > 0 && cross.L.length && cross.R.length) {
+      // the legs cross one after the other, each on its own keys from the landing (in mirror image both feet slid into
+      // the middle and met there, then the shins went through each other). Each thigh's keys are its angle against the
+      // floor: the pelvis rolls back up under it meanwhile.
+      const pre = keys.slice(0, landAt + 1);
+      for (const [names, rows] of [[LEG_L, cross.L], [LEG_R, cross.R]] as const) {
+        const tt = [...pre.map((k) => k[0]), ...rows.map((r) => r[0]), PersonModel.CROSS_END, ts[ts.length - 1]];
+        for (let c = 0; c < names.length; c++) {
+          const nm = names[c];
+          const v = (j: J) => j[nm] + (c === 0 ? j.hx : 0);
+          const vv = [...pre.map((k) => v(k[1])), ...rows.map((r) => r[c + 1]), v(seated), v(seated)];
+          out[nm] = pchip(tt, vv, t) - (c === 0 ? out.hx : 0);
+        }
+      }
+    }
+    const ramp = (x: number, w: number) => Math.min(1, Math.max(0, x / w));
+    // cross-legged, while the feet stand on their spot each shin keeps to its own curve between the keys and the foot
+    // lies flat under it: the thigh and the knee each on its own curve bent the knee ahead of the thigh between the
+    // squat and the deep squat (both made with the shin as far forward as an ankle bends, 0.75 rad), the ankle stopped
+    // at its limit and the foot tipped onto its toes, 2.5 cm into the floor
+    const wf = tr.style === "sukha" && landAt > 0 ? Math.min(ramp(t - planted[0] + 0.15, 0.15), ramp(planted[1] - t, 0.15), ramp(t, 0.15)) : 0;
+    if (wf > 0) {
+      const pre = keys.slice(0, landAt + 1);
+      const pt = pre.map((k) => k[0]);
+      for (const [th, kn, an] of [["tLx", "kL", "aL"], ["tRx", "kR", "aR"]] as const) {
+        const shin = pchip(pt, pre.map((k) => -k[1][th] - k[1].hx - k[1][kn]), t);
+        out[kn] += (-out[th] - out.hx - shin - out[kn]) * wf;
+        out[an] += (shin - out[an]) * wf;
+      }
+    }
+    // between the keys the hips go where the legs put them, so the feet (or the knees) stay on their spot: a straight
+    // blend of the hips' height dropped them 7 cm under the legs' arc and the feet went into the floor. Eased in from
+    // the pose it started from and out into the crossing (or the steady seat).
+    const w = Math.min(ramp(t - planted[0] + 0.15, 0.15), ramp(planted[1] + 0.2 - t, 0.2), tr.style === "sukha" ? ramp(t, 0.15) : 1);
+    if (w > 0) {
+      // (the thigh's angle in the world: the pelvis's own roll back adds to it.) Landed cross-legged, the hips ease out
+      // of the landing's fit: the legs going on to cross don't move them. (Over the first 0.1 s after it the left leg
+      // still stands on its foot as the knee closes, and the hips keep to it: held at the landing's fit at once, the
+      // foot sank 1.7 cm in two frames.)
+      const fit = (lj: J) => {
+        const th = -(lj.tLx + lj.hx), splay = Math.abs(lj.tLy);
+        if (tr.style === "vajra") {
+          const c = this.kneelChain(th, splay);
+          return { hy: c.hy, hz: knee - c.back };
+        }
+        const c = this.legChain(th, lj.kL, splay);
+        return { hy: c.hy + rise, hz: tr.reach - c.fwd };
+      };
+      let f = fit(out);
+      if (tr.style === "sukha" && landAt > 0 && t > planted[1]) {
+        const g = fit(keys[landAt][1]);
+        const k = Math.min(1, (t - planted[1]) / 0.12);
+        const e = k * k * (3 - 2 * k);
+        f = { hy: f.hy + (g.hy - f.hy) * e, hz: f.hz + (g.hz - f.hz) * e };
+      }
+      out.hy += (f.hy - out.hy) * w;
+      out.hz += (f.hz - out.hz) * w;
+    }
+    out.hz -= sh;
+    return out;
+  }
+
+  /**
+   * Stepping up onto a stool from behind it, `t` s along (a stand-up plays it backwards: stepping back down off it):
+   * the right foot up onto it just past its back edge, the left past that to where the sit-down starts, the right in
+   * beside it, the hips going forward and up over the foot that takes the weight (the one behind pushing off from its
+   * toes, its heel up). `low`: standing behind it on the floor; `high`: standing on its top, `h` m up. Each foot goes
+   * where it is put (the leg found from the hips to it, added to the standing leg), so it rises clear of the edge
+   * before it goes over it and comes down flat on the top; the rest of the body is the standing pose, leaning into the
+   * climb a little with the arms swinging against the steps.
+   */
+  private climbAt(t: number, low: J, high: J, h: number): J {
+    const s = this.s, T = 0.42 * s, S = 0.42 * s;
+    const u = (t / PersonModel.CLIMB) * 1.75;
+    const z0 = low.hz, z2 = high.hz, zR = z0 + 0.35 * s;
+    const ss = (x: number) => {
+      const c = Math.min(1, Math.max(0, x));
+      return c * c * (3 - 2 * c);
+    };
+    const prog = (a: number, b: number) => Math.min(1, Math.max(0, (u - a) / (b - a)));
+    // a foot's swing from (za, ya) to (zb, yb) between u0 and u1: up first (the toes are at the stool's edge as it
+    // leaves the floor behind it), over, then down flat; before it, the heel coming up as the weight goes forward
+    // (heel: how high, by u0); pitch: the toes up (+) or down (-)
+    const swing = (u0: number, u1: number, za: number, ya: number, zb: number, yb: number, lift: number, lead: number, heel = 0) => {
+      const q = prog(u0, u1);
+      // (the foot rolls up onto its ball: the toes down by as much as the heel is up, over the ball's 15 cm)
+      const roll = (e: number) => -Math.asin(Math.min(0.9, e / (0.15 * s)));
+      if (q <= 0) {
+        const hk = heel > 0 ? ss((u - (u0 - 0.25)) / 0.25) : 0;
+        return { z: za, y: ya + heel * hk, pitch: roll(heel * hk) };
+      }
+      const top = Math.max(ya, yb) + lift;
+      const up = ss(q / 0.42);
+      const down = ss((q - 0.62) / 0.38);
+      const y0 = ya + heel;
+      const y = q < 0.62 ? y0 + (top - y0) * up : top + (yb - top) * down;
+      const z = za + (zb - za) * ss((q - lead) / (0.92 - lead));
+      // (the toes come up off their push as the foot leaves, then level as it lands)
+      const pitch = roll(heel) * (1 - ss(q / 0.3)) + 0.18 * Math.sin(Math.PI * q);
+      return { z, y, pitch };
+    };
+    const R1 = swing(0.12, 0.58, z0, 0, zR, h, 0.07 * s, 0.3);
+    const L = swing(0.82, 1.3, z0, 0, z2, h, 0.08 * s, 0.25, 0.07 * s);
+    const R2 = swing(1.24, 1.6, zR, h, z2, h, 0.045 * s, 0.1, 0.04 * s);
+    const R = u < 1.0 ? R1 : R2;
+    // the hips: forward over the right foot as it takes the weight, up as the left leaves the floor, on to the spot
+    const ts = [0, 0.15, 0.58, 0.82, 1.05, 1.3, 1.6, 1.75];
+    const hz = pchip(ts, [z0, z0 + 0.02 * s, z0 + 0.14 * s, z0 + 0.26 * s, zR + 0.03 * s, (zR + z2) / 2 + 0.03 * s, z2 - 0.01 * s, z2], u);
+    const y0 = low.hy;
+    const hy = pchip(ts, [y0, y0 - 0.012, y0 - 0.03, y0 + 0.008, y0 + h - 0.03, y0 + h - 0.02, y0 + h - 0.008, y0 + h], u);
+    const o = { ...low, hz, hy };
+    // each leg: from the hips to its foot. The standing leg's own reach to its foot (its joints as they stand), moved
+    // by how far the foot has gone from where it stood and the hips from where they stood, solved again (so it starts
+    // and ends exactly as it stands, on the floor and on the stool's top)
+    const put = (th: "tLx" | "tRx", kn: "kL" | "kR", an: "aL" | "aR", f: { z: number; y: number; pitch: number }) => {
+      const a0 = -low[th], k0 = low[kn];
+      const dz = T * Math.sin(a0) + S * Math.sin(a0 - k0) + (f.z - z0) - (hz - z0);
+      const dy = T * Math.cos(a0) + S * Math.cos(a0 - k0) - f.y + (hy - y0);
+      const D = Math.max(0.3 * s, Math.min((T + S) * 0.9995, Math.hypot(dz, dy)));
+      const knee = Math.PI - Math.acos(Math.max(-1, Math.min(1, (T * T + S * S - D * D) / (2 * T * S))));
+      const a1 = Math.atan2(dz, Math.max(0.05, dy)) + Math.acos(Math.max(-1, Math.min(1, (T * T + D * D - S * S) / (2 * T * D))));
+      o[th] = -a1;
+      o[kn] = knee;
+      // (the foot as it stood, turned with the shin, and rolled or tipped as the step does)
+      o[an] = low[an] + (a1 - knee) - (a0 - k0) - f.pitch;
+    };
+    put("tLx", "kL", "aL", L);
+    put("tRx", "kR", "aR", R);
+    // leaning into it, the arms swinging against the legs (the left forward with the right foot's step, and so on)
+    const lean = Math.sin(Math.PI * prog(0.1, 1.65));
+    o.sp = low.sp + 0.1 * lean;
+    o.hd = low.hd - 0.06 * lean;
+    const armL = 0.22 * Math.sin(Math.PI * prog(0.1, 0.7)) - 0.2 * Math.sin(Math.PI * prog(0.8, 1.35)) + 0.12 * Math.sin(Math.PI * prog(1.2, 1.62));
+    o.sLx = low.sLx - armL;
+    o.sRx = low.sRx + armL;
+    return o;
+  }
 
   /** Pranam hands: palms pressed flat together in front of the heart, fingers and thumbs straight up. Solved on
    *  Arjun by measuring the skin itself, with the hands held at heart height (wrists ~24 cm below the neck, fingertips
@@ -1236,6 +1868,7 @@ export class PersonModel {
   update(dt: number, speed: number) {
     if (this.forceSpeed !== null) speed = this.forceSpeed;
     this.dtNow = dt;
+    this.easeSole(dt);
     // the parts' sizes from the worn body, once it has been drawn (its skeleton then matches the joints as they are
     // now, before this frame moves them)
     if (this.skin && this.measureIn > 0 && --this.measureIn === 0) {
@@ -1252,6 +1885,7 @@ export class PersonModel {
     // face and breath only, until they get up
     if (this.pose === "fallen" && this.fallJ) {
       this.skin?.update(this.shoesOn, this.j, this.face, Wind.gust, dt);
+      this.clothOnFloor();
       return;
     }
     this.poseT += dt;
@@ -1593,10 +2227,18 @@ export class PersonModel {
             tLy: -0.02, tRy: 0.02,
           });
         }
+        // (the knees a little apart, the feet where they were set down: under the hips)
+        this.feetUnderKnees(j);
+        if (this.seatGest) this.seatedGesture(j, dt);
         break;
       case "sit":
-        Object.assign(j, PersonModel.SUKHASANA);
-        j.sp = 0.04 + Math.sin(this.t * 0.9) * 0.01;
+        if (this.floorStyle() === "vajra") {
+          Object.assign(j, PersonModel.VAJRASANA);
+          j.hy = (PersonModel.VAJRASANA.hy ?? 0.215) * this.s;
+        } else Object.assign(j, PersonModel.SUKHASANA);
+        // (on a stool, up on its top)
+        j.hy += this.seatRise();
+        j.sp = (this.floorStyle() === "vajra" ? 0.03 : 0.04) + Math.sin(this.t * 0.9) * 0.01;
         j.hd = 0.08;
         if (this.breath >= 0) {
           // dhyana: tall spine, chest and shoulders rise with each breath in, chin slightly down
@@ -1679,15 +2321,45 @@ export class PersonModel {
     if (this.tune) Object.assign(j, this.tune);
     // sitting down cross-legged: the shins fold across only as the thighs come up, the left a little before the right
     // (folded at once, both shins swung in under the body while it still stood, and passed through each other)
-    if (this.j && (j.kLz > 0.3 || j.kRz < -0.3)) {
+    if (this.j && !this.trans && (j.kLz > 0.3 || j.kRz < -0.3 || j.tLt > 0.3 || j.tRt > 0.3)) {
       const lift = Math.min(1, Math.max(0, -this.j.tLx / 1.3));
       const l = lift * lift * (3 - 2 * lift), r = l * l * l;
-      j.kLz *= l; j.aLz *= l; j.kRz *= r; j.aRz *= r;
+      j.kLz *= l; j.aLz *= l; j.tLt *= l; j.kRz *= r; j.aRz *= r; j.tRt *= r;
     }
     this.seatBlend = Math.max(0, this.seatBlend - dt);
+    if (this.btrans) {
+      // down onto a bench or up off it (benchAt), then the steady pose
+      this.btrans.t += dt;
+      const done = this.btrans.t >= this.btrans.len;
+      const bj = done ? j : this.benchAt(j);
+      if (done) this.btrans = null;
+      this.seatBlend = 0;
+      this.apply(bj, done ? Math.min(1, dt * 11) : 1);
+      this.animateCloth(0, swing, sw);
+      this.animateMouth(dt);
+      return;
+    }
+    if (this.trans) {
+      // getting down onto the floor or up off it: the keys, exactly (the steady pose's own arms come in at the end)
+      this.trans.t += dt;
+      const done = this.trans.t >= this.trans.len;
+      const tj = done ? j : this.transAt(j);
+      if (done) {
+        // (up off a stool: it was for that sitting only)
+        if (this.trans.up) this.stool = null;
+        this.trans = null;
+      }
+      this.seatBlend = 0;
+      this.apply(tj, done ? Math.min(1, dt * 11) : 1);
+      this.animateCloth(0, swing, sw);
+      this.animateMouth(dt);
+      return;
+    }
     // (a clap is quick: at the usual blend the palms, chasing a beat that turns every half second, stopped 3 cm short)
     const quick = this.pose === "clap" && this.poseT > 0.6;
-    this.apply(j, Math.min(1, dt * (this.pose === "fallen" ? 6 : this.seatBlend > 0 ? 4 : quick ? 24 : 11)));
+    const snap = this.snap;
+    this.snap = false;
+    this.apply(j, snap ? 1 : Math.min(1, dt * (this.pose === "fallen" ? 6 : this.seatBlend > 0 ? 4 : quick ? 24 : 11)));
     this.animateCloth(moving ? speed : 0, swing, sw);
     this.animateMouth(dt);
   }
@@ -2224,17 +2896,30 @@ export class PersonModel {
         j[key] = target[key];
         // (remembered, so a jump to the next pose's targets is seen)
         this.lastTarget.set(key, target[key]);
+        this.lastSpeed.delete(key);
       }
       this.kNow = -1;
     } else {
+      // (the jump's threshold is a speed, set in a 60 fps frame: at a phone's 20-30 fps a hand that the puja's or the
+      // havan's solver carries steadily at 3-6 rad/s moves its target 0.15-0.3 rad a frame, and was taken for a jump
+      // every frame, its ease restarting each time: the arm stood still until the motion slowed)
+      const jf = Math.max(1, dt * 60);
       for (const key of KEYS) {
         const goal = target[key];
         // a jump in the target: the joint sets off gently instead of at full speed in the first frame (a smoothed
         // blend starts at its fastest, which read as a snap whenever a pose, a habit or a warm-up began or ended)
+        // (a target already moving fast, steadily, has not jumped: one carried round by the puja's solver at 8 rad/s
+        // was taken for a jump every frame, its ease restarting each time, and the shoulder stood still for four
+        // frames, then raced 1.3 rad behind to catch up. A jump leaps well past the speed it had a frame before: a
+        // steady motion changes its speed by a few percent a frame, a new pose by far more, even one begun while the
+        // hand was already moving, a shopkeeper's arranging into his walk)
         const last = this.lastTarget.get(key);
         const gk = this.gaitK > 0 && GAIT_KEYS.has(key) ? this.gaitK : 0;
-        if (last !== undefined && Math.abs(goal - last) > (key === "hy" || key === "hz" ? JUMP_HIPS : JUMP_ANGLE) * (1 + 5 * gk)) this.easeT.set(key, 0);
+        const step = last === undefined ? 0 : Math.abs(goal - last);
+        const was = (this.lastSpeed.get(key) ?? 0) * dt;
+        if (last !== undefined && step > (key === "hy" || key === "hz" ? JUMP_HIPS : JUMP_ANGLE) * (1 + 5 * gk) * jf && step > 1.6 * was) this.easeT.set(key, 0);
         this.lastTarget.set(key, goal);
+        this.lastSpeed.set(key, step / dt);
         if (gk > 0.5) this.easeT.delete(key); // (a steady run's targets move fast; nothing there is a new pose)
         let e = this.easeT.get(key);
         let ke = kk + (Math.min(1, dt * 45) - kk) * gk;
@@ -2273,12 +2958,14 @@ export class PersonModel {
     // reaches: neither foot touched the ground). Fades out into the run, whose flight is its own. Measured on the
     // rig's soles, against the same body's standing soles; close to the camera only. The correction is placed, not
     // kept in the joints (kept, the blend toward the stride's own height fought it every frame).
-    // (off on a flight of steps: there the stair gait sets each foot on its own tread)
-    if (this.pose === "none" && this.stairK === 0 && this.nearCamera(196)) {
+    // (off on a flight of steps: there the stair gait sets each foot on its own tread; on again as soon as the feet
+    // are off it, while the stair gait still fades: kept off, the walk's bob floated both feet 4 cm off the ground
+    // for the first steps past the foot of a flight)
+    if (this.pose === "none" && (this.stairK === 0 || !this.stairOn) && this.nearCamera(196)) {
       // (standing: the hard minimum; walking: a soft one, raised by its own bias for a flat foot's heel and toe, so the
       // hips ease from one foot onto the other; smoothed over ~55 ms)
       const low = (this.moving ? this.soleLow(SOLE_SOFT) + SOLE_SOFT * Math.LN2 : this.soleLow()) - this.hipPin;
-      if (!this.moving) this.standSole += (low - this.standSole) * Math.min(1, dt * 4);
+      if (!this.moving && !this.trans) this.standSole += (low - this.standSole) * Math.min(1, dt * 4);
       const want = this.moving ? (this.standSole - low) * (1 - this.runK) : 0;
       this.hipPin += (want - this.hipPin) * Math.min(1, dt * 18);
       this.place(j);
@@ -2291,7 +2978,7 @@ export class PersonModel {
 
   /** Each joint node set from the joint angles. */
   private place(j: J) {
-    this.hips.position.set(0, j.hy + this.footLift + this.stairLift + this.hipPin + this.runLift, j.hz);
+    this.hips.position.set(0, j.hy + this.footLift + this.stairLift + this.hipPin + this.runLift + this.soleLift(), j.hz);
     this.hips.rotation.set(j.hx, j.py, j.pr);
     this.spine.rotation.set(j.sp, j.tw, j.sz);
     this.head.rotation.set(j.hd, j.hdy, 0);
@@ -2303,12 +2990,31 @@ export class PersonModel {
     this.elL.rotation.set(j.eL, 0, j.eLz);
     this.elR.rotation.set(j.eR, 0, j.eRz);
     const L = this.stairK > 0 ? this.stairLegs : this.runLegK > 0 ? this.runLegs : null;
-    this.thL.rotation.set(L ? L.tLx : j.tLx, j.tLy, 0);
-    this.thR.rotation.set(L ? L.tRx : j.tRx, j.tRy, 0);
-    this.knL.rotation.set(L ? L.kL : j.kL, 0, j.kLz);
-    this.knR.rotation.set(L ? L.kR : j.kR, 0, j.kRz);
+    // the hip's turn shared between the thigh and the knee (the shin and foot end up the same either way): all at the
+    // hip stretched a dhoti's front between the thighs past tearing as they came down; all at the knee would twist the
+    // knee's skin
+    const kt = PersonModel.KNEE_TWIST, tl = L ? 0 : j.tLt, tr = L ? 0 : j.tRt;
+    this.thigh(this.thL, L ? L.tLx : j.tLx, j.tLy, tl * (1 - kt), 1);
+    this.thigh(this.thR, L ? L.tRx : j.tRx, j.tRy, tr * (1 - kt), -1);
+    this.knL.rotation.set(L ? L.kL : j.kL, -tl * kt, j.kLz);
+    this.knR.rotation.set(L ? L.kR : j.kR, tr * kt, j.kRz);
     this.anL.rotation.set(L ? L.aL : j.aL, 0, j.aLz);
     this.anR.rotation.set(L ? L.aR : j.aR, 0, j.aRz);
+  }
+
+  private static twistQ = new Quaternion();
+  /** How much of the hip's turn (tLt, tRt) the knee takes: half (tests/dhoti.test.ts: all at the hip a dhoti's front
+   *  stretched 3.8-4.1x sitting down, a tear; three quarters showed its inside on the phone bodies). */
+  static KNEE_TWIST = 0.5;
+  /** A thigh: its pitch and yaw, and first its turn `tw` about its own line (the hip rotating; `side` 1 left, -1
+   *  right, so + turns either knee out). A quaternion: the turn can't be one more Euler angle on the thigh. */
+  private thigh(n: TransformNode, x: number, y: number, tw: number, side: number) {
+    const q = n.rotationQuaternion ?? (n.rotationQuaternion = new Quaternion());
+    Quaternion.RotationYawPitchRollToRef(y, x, 0, q);
+    if (tw) {
+      Quaternion.RotationAxisToRef(Vector3.UpReadOnly, -side * tw, PersonModel.twistQ);
+      q.multiplyInPlace(PersonModel.twistQ);
+    }
   }
 
   private soleTmp = new Vector3();
@@ -2366,12 +3072,13 @@ export class PersonModel {
       this.contact.legs = this.pose !== "sit" && this.pose !== "dandavat";
       this.contact.hold =
         this.pose === "pranam" || this.pose === "dandavat" || this.pose === "clap" ||
-        this.seatGest === "pranam" || this.sitAct?.kind === "namaste";
+        this.seatGest === "pranam" || this.sitAct?.kind === "namaste" || this.joinHold;
       this.contact.world = this.nearCamera(36);
       this.contact.solve(this.dtNow);
     }
     this.skin?.update(this.shoesOn, this.j, this.face, Wind.gust, this.dtNow);
     this.keepFeetUp();
+    this.clothOnFloor();
     this.heartEyes();
     // where the hands really are, wrists bent, for next frame's contacts
     if (this.skin) {
@@ -2390,6 +3097,8 @@ export class PersonModel {
    *  tread, and how far the stair gait has taken over (0..1, easing in and out near a flight). */
   private stairLift = 0;
   private stairK = 0;
+  /** on a flight of steps now (the stair gait fades in and out over its own time) */
+  private stairOn = false;
   /** The legs as the stair gait sets them (used by place instead of the smoothed walk's, while it is on). */
   private stairLegs = { tLx: 0, kL: 0, aL: 0, tRx: 0, kR: 0, aR: 0 };
   /** 0 walking .. 1 running, this frame */
@@ -2524,6 +3233,7 @@ export class PersonModel {
   private stairGait(j: J, moving: boolean, r: number, dt: number) {
     const P = this.root.position;
     const on = (this.pose === "none" || this.pose === "talk" || this.pose === "call") && r < 0.5 && Stairs.near(P.x, P.z);
+    this.stairOn = on;
     this.stairK += ((on ? 1 : 0) - this.stairK) * Math.min(1, (dt || 0) * 6);
     if (this.stairK < 0.01) {
       this.stairK = 0;
@@ -2532,7 +3242,17 @@ export class PersonModel {
     }
     const K = this.stairK;
     const s = this.s;
-    const T = 0.42 * s, S = 0.42 * s, A = 0.07 * s;
+    // this body's own legs (SkinnedBody.legs, as the bench's sit-down uses them): the thigh and the shin, the thigh
+    // joints' place under the hips (oy) and in front of them (oz), and the ankle's height standing (A), its soles'
+    // thickness lifting the hips (sole). The rig's 0.42 m legs, 7 cm ankle and 2 cm joint drop are what it gives
+    // with no skin: the IK set a long-shinned skin's foot into its tread and held a short-legged one's over it.
+    const G = this.legGeo();
+    const T = G.T, S = G.S, A = G.A;
+    const sole = this.soleLift();
+    // the walk's own hip correction (hipPin: the stride's bob held down 3-6 cm) as it will be placed this frame: it
+    // fades out on the flight (update), and the legs counted from the hips without it put the feet that much into
+    // the ground for the first strides of every flight (up to 2 cm at its foot)
+    const pin = this.stairK > 0 && on ? (Math.abs(this.hipPin) < 0.001 ? 0 : this.hipPin * (1 - Math.min(1, (dt || 0) * 8))) : this.hipPin;
     const yaw = this.root.rotation.y;
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const rx = Math.cos(yaw), rz = -Math.sin(yaw);
@@ -2541,10 +3261,15 @@ export class PersonModel {
       { th: "tRx", kn: "kR", an: "aR", lat: this.thR.position.x, ph: this.phase + Math.PI },
     ] as const;
     // each foot: how far ahead of the hips the walk puts it, and the ground (relative to the body's place) under
-    // it and a little ahead of it (the nosing the swinging foot must clear)
+    // it and a little ahead of it (the nosing the swinging foot must clear). Where a foot comes down is the walk's,
+    // on the rig's legs, as the stride's lock onto the treads plans it (update: each ankle a little behind its tread's
+    // middle); the skin's own legs only reach there. (Measured from the skin's thigh joint, the first footfall moved
+    // 1-2 cm onto the first step's nosing: the toes on the tread lifted the whole foot level with it in front of the
+    // riser while the other foot swung, both feet 15 cm off the steps.)
+    const RT = 0.42 * s;
     const info = legs.map((L) => {
       const a1 = -j[L.th];
-      const f = T * Math.sin(a1) + S * Math.sin(a1 - j[L.kn]);
+      const f = RT * Math.sin(a1) + RT * Math.sin(a1 - j[L.kn]);
       const x = P.x + fx * (f + j.hz) + rx * L.lat;
       const z = P.z + fz * (f + j.hz) + rz * L.lat;
       // the foot stands on the highest ground under it, heel to toes (going up, the front of the foot on the tread)
@@ -2560,20 +3285,23 @@ export class PersonModel {
     // the walk's hips ride higher than a leg reaches to its tread (its stride bob): they come down until the leg
     // carrying the weight stands on its tread with the knee a little bent (else both feet hang over the steps)
     const reach = (T + S) * 0.97;
-    const base = j.hy + this.footLift + lift + STAIR_HIP;
+    // (the thigh joints' height over the body's place: the hips', less their drop to the joints, on the soles)
+    const base = j.hy + this.footLift + lift + STAIR_HIP + sole + G.oy + pin;
     // (going down, the leading foot must reach the lower tread as the weight comes onto it: each leg counts from
     // half its weight up)
     let drop = 0;
     info.forEach((I) => {
-      const need = base - (I.g + A) - Math.sqrt(Math.max(0, reach * reach - I.f * I.f));
+      const need = base - (I.g + A) - Math.sqrt(Math.max(0, reach * reach - (I.f - G.oz) ** 2));
       drop = Math.max(drop, Math.max(0, need) * (moving ? Math.min(1, I.w * 2) : 1));
     });
     lift -= drop;
     // (coming down onto the next tread the hips follow quicker than they rise, so the landing leg reaches it)
     this.stairLift += (lift * K - this.stairLift) * Math.min(1, (dt || 0) * (lift * K < this.stairLift ? 28 : 14));
-    const hipH = j.hy + this.footLift + this.stairLift + STAIR_HIP;
+    const hipH = j.hy + this.footLift + this.stairLift + STAIR_HIP + sole + G.oy + pin;
     legs.forEach((L, i) => {
-      const { f, g, ahead } = info[i];
+      const { g, ahead } = info[i];
+      // (forward of the thigh joint)
+      const f = info[i].f - G.oz;
       // the swinging foot (the swing half of its stride: cos < 0, progress sp 0..1 from toe-off to landing) rises
       // over the next tread's nosing and a little more; in double support and stance it is set on its tread
       const cyc = (((L.ph - Math.PI / 2) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
@@ -2600,6 +3328,39 @@ export class PersonModel {
 
   /** metres the hips are raised so this body's own feet rest on the ground, not in it (keepFeetUp) */
   private footLift = 0;
+  /** 0..1: how much of the body's own sole thickness (SkinnedBody.soleFit) lifts it now: all of it on its feet, none
+   *  seated or lying (there the seat or the floor carries it); eased between, so standing up or sitting down rises
+   *  and settles smoothly. */
+  private soleK = 1;
+  /** the feet carry the body now (not sitting on a seat, nor lying): getting down onto a floor too, until the seat
+   *  lands (easeSole) */
+  private feetCarry = true;
+  private soleLift() {
+    return this.skin ? this.skin.soleFit * this.soleK : 0;
+  }
+  private easeSole(dt: number) {
+    let onFeet = this.pose !== "sit" && this.pose !== "bench" && this.pose !== "dandavat" && this.pose !== "fallen";
+    this.feetCarry = onFeet;
+    // getting down onto the floor or up off it, the soles carry the body until the seat (or the knees) take it
+    const tr = this.trans;
+    if (tr) {
+      const C = tr.stool ? tr.stool.climb : 0;
+      const end = (tr.style === "vajra" ? 2.25 : 2.55) + C;
+      const t = tr.up ? end - tr.t / 0.88 : tr.t;
+      onFeet = t < (tr.style === "vajra" ? 0.9 : 1.5) + C;
+      // (and the feet are held to the floor a little past the landing; standing up, from as the legs uncross, so the
+      // lift is there when they press on it just before the seat lifts: taken up only then, a foot sank 2.4 cm for a
+      // few frames)
+      this.feetCarry = t < (tr.style === "vajra" ? 0.9 : tr.up ? 2.0 : 1.75) + C;
+    }
+    const bt = this.btrans;
+    if (bt) {
+      const k = bt.t / bt.len;
+      onFeet = bt.up ? k > 0.4 : k < 0.72;
+      this.feetCarry = bt.up ? k > 0.3 : k < 0.84;
+    }
+    this.soleK += ((onFeet ? 1 : 0) - this.soleK) * Math.min(1, dt * 5);
+  }
   /** the rig's lowest sole while standing still (root frame, m), and the walk's hip correction toward it (placed) */
   private standSole = -0.02;
   private hipPin = 0;
@@ -2615,14 +3376,83 @@ export class PersonModel {
     const dt = this.dtNow;
     const off = !skin || this.pose === "dandavat" || this.pose === "fallen" || this.moving || !(dt > 0) || this.stairK > 0.01;
     if (off) {
-      this.footLift = Math.max(0, this.footLift - 0.3 * (dt || 0));
+      // (eased off, as it eases on: dropped in two frames as a walk began, the whole body jolted)
+      this.liftWant = 0;
+      this.footLift = Math.max(0, this.footLift - Math.max(this.footLift * Math.min(1, (dt || 0) * 10), 0.01 * (dt || 0)));
       return;
     }
+    // (sitting on a stool, or getting down onto it, the feet rest on its top; stepping up onto it or down off it they
+    // are on the floor, its top or between: the lift holds as it was)
+    const base = this.footBase();
+    if (base === null) return;
     this.root.computeWorldMatrix(true).invertToRef(this.footInv);
-    const low = skin.footLow(this.footInv);
+    const low = skin.footLow(this.footInv) - base;
     if (!isFinite(low)) return;
-    if (low < -0.01) this.footLift = Math.min(0.15, this.footLift + (-0.01 - low));
-    else if (this.footLift > 0 && low > 0.004) this.footLift = Math.max(0, this.footLift - Math.min(low - 0.004, 0.3 * dt));
+    // (measured on the soles' own skin now: on the feet they rest on the ground within a few mm; seated, the hips are
+    // on their seat and only feet deep in the ground lift them)
+    // (getting down onto a floor the feet carry the body until the seat lands: held to the floor as closely as standing,
+    // else a body whose own legs are a little shorter than the keys' sank its feet 2.7 cm into it at the deep squat)
+    // (and while the legs cross or uncross on the seat, between the two: a foot sliding under the other knee pressed its
+    // outer edge 1.9 cm into the floor, just short of what lifts a seated body)
+    const seated = (this.pose === "sit" || this.pose === "bench") && !this.feetCarry;
+    const crossing = seated && !!this.trans;
+    const lo = crossing ? -0.008 : seated ? -0.02 : -0.004;
+    const to = crossing ? -0.005 : seated ? -0.015 : -0.002;
+    const rel = crossing ? -0.002 : seated ? -0.005 : 0.006;
+    // the lift the feet need (measured under this frame's lift), and the lift eased toward it: set at once, the whole
+    // body jumped a centimetre in one frame as a walk stopped, and every limb with it (a keeper's palm at 104 m/s²)
+    if (low < lo) this.liftWant = Math.min(0.15, this.footLift + (to - low));
+    else if (this.liftWant > 0 && low > rel) this.liftWant = Math.max(0, this.liftWant - Math.min(low - rel, 0.3 * dt));
+    // (quicker getting down or up, the feet carrying the body: a foot pressed into the floor as the legs uncross was
+    // caught only after it had sunk 2 cm)
+    this.footLift += (this.liftWant - this.footLift) * Math.min(1, dt * (this.trans ? 30 : 12));
+  }
+  /** the foot lift keepFeetUp eases toward */
+  private liftWant = 0;
+  /** what the feet rest on above the person's place (m): a stool's top once up on it; null while stepping up onto
+   *  it or down off it */
+  private footBase(): number | null {
+    const tr = this.trans;
+    if (!tr?.stool) return this.pose === "sit" ? this.seatRise() : 0;
+    const end = 2.55 + tr.stool.climb;
+    const t = tr.up ? end - tr.t / 0.88 : tr.t;
+    return t >= tr.stool.climb ? tr.stool.h : null;
+  }
+
+  private clothTmp = { y: 0, x: 0, z: 0, spread: 0 };
+  /** how far above the person's place the floor their cloth lies on is: a stool's top once they are coming down on
+   *  it (on their feet behind it or on its top the cloth hangs clear of both, so the change shows nowhere) */
+  private clothRise() {
+    const r = this.seatRise();
+    if (!r || this.pose !== "sit") return 0;
+    const tr = this.trans;
+    if (!tr?.stool) return r;
+    const end = 2.55 + tr.stool.climb;
+    const t = tr.up ? end - tr.t / 0.88 : tr.t;
+    return t > tr.stool.climb + 0.7 ? r : 0;
+  }
+  /**
+   * Sitting, squatting or lying on a floor, the cloth that would hang through it lies on it (clothFloor.ts): a saree's
+   * skirt and a dhoti's folds pool round the crossed legs. The floor is the one under the person (their root); on a
+   * bench or a vehicle's seat it is the floor under the feet. Standing and walking, nothing.
+   */
+  private clothOnFloor() {
+    const skin = this.skin;
+    if (!skin) return;
+    const p = this.pose;
+    const spread = p === "sit" ? 0.35 : p === "squat" ? 0.2 : p === "bench" ? 0.1 : p === "dandavat" || p === "fallen" ? 0.0001 : -1;
+    if (spread < 0) {
+      setClothFloor(skin.meshes, null);
+      return;
+    }
+    const at = this.root.getAbsolutePosition();
+    const f = this.clothTmp;
+    // (to the millimetre: a person sitting still binds their floor once, not every frame)
+    f.y = Math.round((at.y + this.clothRise()) * 1000) / 1000;
+    f.x = Math.round(at.x * 1000) / 1000;
+    f.z = Math.round(at.z * 1000) / 1000;
+    f.spread = spread;
+    setClothFloor(skin.meshes, f);
   }
 
   /** A fall under physics, while it lasts; then the pose it ended in (the joints as the pose system holds them). */
@@ -2657,6 +3487,7 @@ export class PersonModel {
     const shift = hipsW.subtract(this.root.getAbsolutePosition());
     shift.y = 0;
     const e = (n: TransformNode) => n.rotation;
+    const qe = (n: TransformNode) => (n.rotationQuaternion ? n.rotationQuaternion.toEulerAngles() : n.rotation);
     const ao = this.armOut;
     this.fallJ = {
       hy: Math.max(0.08, hipsW.y - this.root.getAbsolutePosition().y), hz: 0,
@@ -2666,7 +3497,7 @@ export class PersonModel {
       sLx: e(this.shL).x, sLy: e(this.shL).y, sLz: e(this.shL).z + ao,
       sRx: e(this.shR).x, sRy: e(this.shR).y, sRz: e(this.shR).z - ao,
       eL: e(this.elL).x, eLz: e(this.elL).z, eR: e(this.elR).x, eRz: e(this.elR).z,
-      tLx: e(this.thL).x, tLy: e(this.thL).y, tRx: e(this.thR).x, tRy: e(this.thR).y,
+      tLx: qe(this.thL).x, tLy: qe(this.thL).y, tRx: qe(this.thR).x, tRy: qe(this.thR).y, tLt: 0, tRt: 0,
       kL: e(this.knL).x, kLz: e(this.knL).z, kR: e(this.knR).x, kRz: e(this.knR).z,
     };
     if (this.j) Object.assign(this.j, this.fallJ);
@@ -2737,6 +3568,15 @@ export class PersonModel {
       j.sp += 0.2;
       j.hd = 0.22;
       if (T > 1.8) this.seatGest = null;
+    } else if (kind === "bless") {
+      // ashirvad from where they sit: the right palm raised and turned out (abhaya), the left still on the knee, a
+      // slow nod
+      const k = Math.min(1, T / 0.7);
+      const e = k * k * (3 - 2 * k);
+      const to: Partial<J> = { sRx: -0.55, sRy: -0.2, sRz: 0.05, eR: -1.75, eRz: 0.1, cR: -0.05, tR: 0.1, iR: 0, wfR: -0.35, wtR: 1.2, wdR: 0.2, fsR: -0.75 };
+      for (const key of Object.keys(to) as (keyof J)[]) j[key] += (to[key]! - j[key]) * e;
+      j.hd = 0.05 + 0.07 * Math.sin(T * 1.4) * e;
+      if (T > 4) this.seatGest = null;
     } else {
       const t = this.t;
       j.sRx = -0.55 + Math.sin(t * 2.7) * 0.12; j.sRz = 0.15;
@@ -2747,26 +3587,55 @@ export class PersonModel {
     }
   }
 
-  setPose(p: Pose) {
+  /** Take up pose `p`. instant: already in it, no sitting down or blending (a person placed where they sit). */
+  setPose(p: Pose, instant = false) {
     if (p !== "fallen") {
       this.fallJ = null;
       this.rag?.dispose();
       this.rag = null;
     }
-    // seated, a talk, offering or pranam is made with the arms only: the person stays sitting
-    if (this.pose === "sit" && (p === "talk" || p === "give" || p === "pranam")) {
+    // seated (on the floor or a bench), a talk, offering, pranam or blessing is made with the arms only: the person
+    // stays sitting (a sadhu stood all the way up to bless, and sat down again)
+    if ((this.pose === "sit" || this.pose === "bench") && (p === "talk" || p === "give" || p === "pranam" || p === "bless")) {
       if (this.seatGest !== p) this.seatGestT = 0;
       this.seatGest = p;
       return;
     }
     this.seatGest = null;
     if (p !== this.pose) {
+      // (a bench sit-down or stand-up under way gives way to whatever comes now: leaping clear of a car, a fall)
+      this.btrans = null;
+      // on the floor from standing, or up off it: played as it is done (not when first placed, nor out of sight
+      // of any skin: a person put down already sitting is just sitting)
+      const onFeet = (q: Pose) => !SEATED.includes(q) && q !== "fallen" && q !== "dandavat" && q !== "leap";
+      if (instant) {
+        this.trans = null;
+        this.snap = true;
+      } else if (this.j && this.skin && p === "sit" && onFeet(this.pose)) {
+        const style = this.floorStyle();
+        const stool = this.stoolTrans();
+        const len = (style === "vajra" ? 2.25 : 2.55) + (stool ? stool.climb : 0);
+        const reach = this.floorSitReach();
+        // the person's place moves back onto the seat behind the feet (the body stays where it stands); standing
+        // behind a stool, forward onto it
+        this.shiftPlace(stool ? stool.behind : -reach);
+        this.trans = { up: false, t: 0, len, style, reach, from: { ...this.j }, stool };
+      } else if (this.j && this.skin && this.pose === "sit" && onFeet(p)) {
+        const style = this.floorStyle();
+        const stool = this.stoolTrans();
+        const reach = this.floorSitReach();
+        const len = ((style === "vajra" ? 2.25 : 2.55) + (stool ? stool.climb : 0)) * 0.88;
+        // the person's place moves over the feet, ahead of the seat (the body is drawn from there, still seated); off
+        // a stool, behind it, where they step back down to
+        this.shiftPlace(stool ? -stool.behind : reach);
+        this.trans = { up: true, t: 0, len, style, reach, from: { ...this.j }, stool };
+      } else this.trans = null;
       if (this.pose === "dandavat" && p !== "dandavat" && this.poseDone) {
         const done = this.poseDone;
         this.poseDone = null;
         done();
       }
-      if (SEATED.includes(p) || SEATED.includes(this.pose)) this.seatBlend = 1.3;
+      if (!instant && (SEATED.includes(p) || SEATED.includes(this.pose))) this.seatBlend = 1.3;
       this.pose = p;
       this.poseT = 0;
       this.putStick();
@@ -2811,7 +3680,7 @@ export class PersonModel {
 
   /** True while a full-body pose is playing that must not be interrupted by walking. */
   get busy() {
-    return this.pose === "dandavat" || this.pose === "shoes";
+    return this.pose === "dandavat" || this.pose === "shoes" || this.trans !== null || this.btrans !== null;
   }
 
   get position(): Vector3 {
@@ -2820,6 +3689,8 @@ export class PersonModel {
 
   /** Development only: joint overrides applied on top of the current pose every frame. */
   tune: Partial<J> | null = null;
+  /** the hands are joined in a pose made from outside (the puja's namaste): the body contact leaves the arms be */
+  joinHold = false;
 
   /** Sitting ("bench") on a seat of a given height: the hips `h` m over the floor under the feet. `full`: sat right
    *  back on the cushion (the thighs rest on it, level; a child's feet hang), else perched on its edge. Null: the
@@ -2837,10 +3708,14 @@ export class PersonModel {
    */
   private seatLegs(j: J, h: number, full: boolean) {
     const s = this.s;
-    const T = 0.42 * s, S = 0.42 * s, A = 0.07 * s;
+    // the body's own legs (legGeo: a worn body's bones, its thigh joints on the hips; with the rig's 0.42 m bones an old
+    // woman's feet were 2 cm into the ground and 4 cm off where they were meant to be), and the ankle over the floor
+    // counting its soles (a thick-soled body's shoes went 2-3 cm into a vehicle's floor, and keepFeetUp lifted the
+    // rider off the cushion to free them)
+    const L = this.legGeo();
     const phi = Math.max(0, Math.min(0.42, (0.56 * s - h) * 2.2));
-    const kneeY = A + S * Math.cos(phi);
-    let th = Math.acos(Math.max(-0.45, Math.min(0.995, (h - kneeY) / T)));
+    const kneeY = L.A + L.S * Math.cos(phi);
+    let th = Math.acos(Math.max(-0.45, Math.min(0.995, (h + L.oy - kneeY) / L.T)));
     let kn = th - phi;
     if (full && th < 1.5) {
       // the floor is further than the legs reach with the thighs on the cushion: they rest level, the shins hang
@@ -2851,7 +3726,11 @@ export class PersonModel {
     j.hz = -0.02;
     j.tLx = j.tRx = -th;
     j.kL = j.kR = kn;
-    j.aL = j.aR = 0.02 + (kn - th) * 0.8;
+    // the soles flat on the floor (0.02 + 0.8 (kn - th) put the toes down and the heels up: 1-2 cm into it); clear of
+    // it, the feet relax, the toes dropping
+    const hang = this.ankleAt(L, h, -0.02, 0, th, kn).y - L.A;
+    const flat = th - kn, relaxed = 0.02 + (kn - th) * 0.8;
+    j.aL = j.aR = flat + (relaxed - flat) * Math.min(1, Math.max(0, hang / 0.05));
   }
 
   /** The joints as last applied (smoothed): the model studio shows them. */

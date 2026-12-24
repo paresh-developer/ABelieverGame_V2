@@ -11,14 +11,14 @@ import type { ThirdPersonCamera } from "../player/ThirdPersonCamera";
 import type { Hud } from "../ui/Hud";
 import { buildShivaMurti } from "../world/ShivaMurti";
 import { LAYER_PUJA, LOK_BIT, LokDarshan } from "./LokDarshan";
-import { devNumber, panchang, sankalpa } from "./Panchang";
+import { ARJUN, devNumber, panchang, sankalpa } from "./Panchang";
 import { PujaAudio } from "./PujaAudio";
-import { AARTI_CIRCLES, PANCHAMRIT, type PujaLength, type PujaMode, type PujaStep, STEPS, stepsFor } from "./PujaData";
+import { AARTI_CIRCLES, PANCHAMRIT, SHUDDHODAKA, STEPS, stepsFor, type PujaLength, type PujaMode, type PujaStep } from "./PujaData";
 import { PujaFx } from "./PujaFx";
 import { PujaKit, hump, smooth, span } from "./PujaKit";
 import { BOWLS, type HandProp, PujaProps } from "./PujaProps";
 import { PujaRig } from "./PujaRig";
-import { DECK, FLOOR, KALASH, GANESHA, LINGA, MURTI, PANDIT, PANDIT_YAW, SEAT, SEAT_YAW, THALI } from "./place";
+import { DECK, FLOOR, KALASH, GANESHA, LINGA, MURTI, PANDIT, PANDIT_YAW, SEAT, SEAT_YAW, STOOL, THALI } from "./place";
 
 export interface PujaDeps {
   hud: Hud;
@@ -75,6 +75,8 @@ const VIEWS: { shot: Shot | "auto"; name: string }[] = [
 const FONT = '"Nirmala UI", "Segoe UI", sans-serif';
 const DOOR = new Vector3(0, DECK, 13.35);
 const WATER = new Color3(0.78, 0.9, 1.0);
+/** The longest a step waits for its mantra to be said to its end (s; the sankalpa is the longest, about 30 s). */
+const SAID_MAX = 45;
 /** Where the tilak sits off the face, and where the kalava sits up the forearm from the hand (tuned to the Blender body). */
 /** Wrist turn that shows a flower held up between the fingers to the camera (measured on the Blender body). */
 const HOLD_UP_WT = -0.8;
@@ -136,9 +138,14 @@ export class PujaScene {
   private shot: Shot = "faces";
   private standHold = 0;
   private ghT = 0;
+  /** how much the bell in the left hand is being rung now (0..1) */
+  private ringK = 0;
   private bellT = 0;
   private drumT = 0;
   private lastSeg = -1;
+  /** The abhishek's bath whose line has been said, and whether a bath's line is being said now. */
+  private saidSeg = -1;
+  private lineOn = false;
   private dress = { cloth: false, janeu: false };
   private speaking = false;
   private finishing = 0;
@@ -161,14 +168,14 @@ export class PujaScene {
   }
 
   get label(): string | null {
-    if (this.active) return null;
+    if (this.active || this.entering) return null;
     return `[E] ${tr("Sit for puja with Pandit-ji")}`;
   }
 
   // ------------------------------------------------------------------ starting and ending
   async start() {
     const d = this.d;
-    if (this.active) return;
+    if (this.active || this.entering) return;
     const why = d.blocked();
     if (why) return d.hud.toast(tr(why), false);
     const p = panchang(new Date());
@@ -195,18 +202,18 @@ export class PujaScene {
     this.length = which === 0 ? "shodash" : "panch";
     this.mode = (["guided", "flow", "watch"] as const)[Math.min(2, how)];
     this.custom = null;
-    this.begin();
+    void this.begin();
   }
 
   /** A story puja; resolves true once it is complete, false if Arjun got up before the end. */
   runCustom(c: CustomPuja): Promise<boolean> {
-    if (this.active) return Promise.resolve(false);
+    if (this.active || this.entering) return Promise.resolve(false);
     this.custom = c;
     this.mode = c.mode;
     this.length = "panch";
     return new Promise((done) => {
       this.customDone = done;
-      this.begin();
+      void this.begin();
     });
   }
 
@@ -214,9 +221,60 @@ export class PujaScene {
     return !!this.custom?.solo;
   }
 
-  private begin() {
+  /** walking into the garbhagriha and sitting down, before the puja begins */
+  private entering = false;
+
+  /**
+   * Into the garbhagriha together: Pandit-ji leads down the steps to his place by the linga, Arjun comes to his
+   * asana; each turns to face the way and sits down (no cut: the user saw them sit only by appearing seated), and the
+   * puja begins once both are sitting. False if it could not (Arjun got up on the way).
+   */
+  private async enter(): Promise<boolean> {
     const d = this.d;
+    const pr = d.priest();
+    d.player.enabled = false;
+    d.cinematic(true);
+    let priestSat: Promise<void> = Promise.resolve();
+    if (this.solo) this.priestHome = null;
+    else {
+      this.priestHome = { pos: pr.position.clone(), yaw: pr.yaw };
+      pr.frozen = false;
+      pr.model.talking = false;
+      const h = DECK - 0.05;
+      // (round the far side of the samagri, to step up onto his stool from behind it)
+      pr.model.stool = { h: STOOL.h, back: STOOL.back };
+      priestSat = pr.sitDown(PANDIT, PANDIT_YAW, [
+        new Vector3(0.7, h, 12.6), new Vector3(0.5, h + 0.05, 14.3), new Vector3(0.45, FLOOR, 15.4), new Vector3(1.2, FLOOR, 17.9),
+      ]);
+    }
+    // Arjun a step behind him, on his left, down the steps and up onto his stool facing the linga
+    d.player.model.stool = { h: STOOL.h, back: STOOL.back };
+    const sat = await d.player.sitOnFloor(SEAT, SEAT_YAW, true, [
+      new Vector3(-0.3, DECK, 13.9), new Vector3(-0.35, FLOOR, 15.7), new Vector3(-0.1, FLOOR, 17.6),
+    ]);
+    // (turned back before he sat: no stool under him anywhere else)
+    if (!sat && d.player.model.pose !== "sit") d.player.model.stool = null;
+    await priestSat;
+    if (!this.solo) pr.frozen = true;
+    return sat;
+  }
+
+  private async begin() {
+    const d = this.d;
+    if (this.entering) return;
+    this.entering = true;
     const b = this.build();
+    const sat = await this.enter().finally(() => (this.entering = false));
+    if (!sat) {
+      d.player.enabled = true;
+      d.cinematic(false);
+      this.walkPriestHome();
+      const done = this.customDone;
+      this.customDone = null;
+      this.custom = null;
+      done?.(false);
+      return;
+    }
     this.active = true;
     this.finishing = 0;
     this.fired.clear();
@@ -228,32 +286,22 @@ export class PujaScene {
     b.props.resetBowls();
     b.fx.reset();
     // today's sankalpa, with Arjun's name and gotra
-    const sk = sankalpa(panchang(new Date()), { name: "Arjun", nameDev: "अर्जुन", gotra: "Bharadvaja", gotraDev: "भारद्वाज", full: this.length === "shodash" });
+    const sk = sankalpa(panchang(new Date()), { ...ARJUN, full: this.length === "shodash" });
     const c = this.custom;
     const list = c ? c.ids.map((id) => STEPS.find((s) => s.id === id)!).filter(Boolean) : stepsFor(this.length);
     this.steps = list.map((s) => {
-      const out = s.id === "sankalpa" ? { ...s, mantra: sk.mantra, lat: sk.lat, meaning: sk.meaning } : { ...s };
+      const out = s.id === "sankalpa" ? { ...s, mantra: sk.mantra, lat: sk.lat, parts: sk.parts, meaning: sk.meaning } : { ...s };
       if (c?.why?.[s.id]) out.why = c.why[s.id];
       return out;
     });
     this.completed = false;
-    // Arjun sits on the asana
-    d.player.enabled = false;
-    d.player.teleport(SEAT.add(new Vector3(0, 0.03, 0)), SEAT_YAW);
-    d.player.model.setPose("sit");
+    // Arjun on the asana, Pandit-ji beside the linga (in a solo puja he is not here: his place stays empty)
     this.arjun = new PujaRig(d.player.model);
-    // Pandit-ji sits beside the linga (in a solo puja he is not here: his place stays empty)
     const pr = d.priest();
-    if (this.solo) {
-      this.priestHome = null;
-    } else {
-      this.priestHome = { pos: pr.position.clone(), yaw: pr.yaw };
-      pr.frozen = true;
-      pr.place(PANDIT.add(new Vector3(0, 0.03, 0)), PANDIT_YAW);
-      pr.model.setPose("sit");
-    }
     this.pandit = new PujaRig(pr.model);
     this.pandit.muted = this.solo;
+    // (nobody sits on his stool in a puja he is not at)
+    b.props.panditStool.setEnabled(!this.solo);
     // not the murti: its materials are the town's (frozen, shared), which must not change their lights
     b.fx.lightOnly([...b.kit.meshes, ...this.personMeshes()] as Mesh[]);
     d.audio.pujaOn = true;
@@ -290,16 +338,11 @@ export class PujaScene {
     this.arjun.release();
     if (!this.pandit.muted) this.pandit.release();
     d.player.model.breath = -1;
-    d.player.model.setPose("none");
-    d.player.teleport(DOOR, 0);
+    // up off the asana the way he sat down, then he walks out himself (his feet wait while he gets up)
+    d.player.standUp();
     d.player.enabled = true;
-    const pr = d.priest();
-    pr.model.talking = false;
-    if (this.priestHome) {
-      pr.model.setPose("none");
-      pr.frozen = false;
-      pr.place(this.priestHome.pos, this.priestHome.yaw);
-    }
+    d.priest().model.talking = false;
+    this.walkPriestHome();
     d.voice.stop();
     d.audio.pujaOn = false;
     d.cam.override = null;
@@ -309,6 +352,22 @@ export class PujaScene {
     this.customDone = null;
     this.custom = null;
     done?.(this.completed);
+  }
+
+  /** Pandit-ji gets up (if sitting) and walks back up the steps to where he was before the puja. */
+  private walkPriestHome() {
+    const home = this.priestHome;
+    this.priestHome = null;
+    if (!home) return;
+    const pr = this.d.priest();
+    pr.frozen = false;
+    // (off his stool the way he got on, which clears it; not yet on it, it is cleared now)
+    if (pr.model.pose !== "sit") pr.model.stool = null;
+    pr.model.setPose("none");
+    const h = DECK - 0.05;
+    const pts = [new Vector3(1.2, FLOOR, 17.9), new Vector3(0.45, FLOOR, 15.4), new Vector3(0.5, h + 0.05, 14.3), new Vector3(0.7, h, 12.6), home.pos];
+    const next = (i: number) => (i < pts.length ? pr.walkTo(pts[i], () => next(i + 1)) : pr.turn(home.yaw));
+    next(0);
   }
 
   private personMeshes(): AbstractMesh[] {
@@ -379,29 +438,51 @@ export class PujaScene {
     this.u = 0;
     this.holdK = 1;
     this.lastSeg = -1;
+    this.saidSeg = -1;
     const s = this.step;
     this.shot = this.shotFor(s);
     this.showPanel(s);
     this.chant(s);
   }
 
-  /** Pandit-ji says the step's mantra (recorded or the device's own voice). */
+  /**
+   * Pandit-ji says the step's mantra. A mantra is Sanskrit in every language: his own recorded voice says it from the
+   * Devanagari (scripts/voice/make_voices.py; the sankalpa in pieces, as it is made from today's date). Only a line
+   * with no recording is left to the device's voice, which reads the transliteration in English.
+   */
   private chant(s: PujaStep) {
     const d = this.d;
     const pr = d.priest();
+    const voice = this.voiceProfile();
     const text = lang() === "en" ? s.lat : s.mantra;
     this.speaking = true;
     if (!this.solo) pr.model.talking = true;
-    d.voice.speak(text, voiceProfile(this.custom?.speaker ?? "Pandit-ji", false), () => {
+    const done = () => {
       this.speaking = false;
       pr.model.talking = false;
+    };
+    const vol = this.solo ? 0.8 : 0.95;
+    if (s.parts) d.voice.speakParts(s.parts, text, voice, done, true, vol, this.voiceAt());
+    else d.voice.speak(d.voice.has(s.mantra, voice) ? s.mantra : text, voice, done, true, vol, this.voiceAt());
+  }
+
+  /** A line of a mantra said during the offering (each of the panchamrit's five baths): recorded, as chant(). */
+  private say(dev: string, lat: string) {
+    const pr = this.d.priest();
+    const voice = this.voiceProfile();
+    if (!this.solo) pr.model.talking = true;
+    this.lineOn = true;
+    const text = this.d.voice.has(dev, voice) ? dev : lang() === "en" ? lat : dev;
+    this.d.voice.speak(text, voice, () => {
+      pr.model.talking = false;
+      this.lineOn = false;
     }, true, this.solo ? 0.8 : 0.95, this.voiceAt());
   }
 
-  private say(text: string) {
-    const pr = this.d.priest();
-    if (!this.solo) pr.model.talking = true;
-    this.d.voice.speak(text, voiceProfile(this.custom?.speaker ?? "Pandit-ji", false), () => (pr.model.talking = false), true, this.solo ? 0.8 : 0.95, this.voiceAt());
+  /** Whose voice says the mantras: Pandit-ji's, or the custom puja's speaker (Arjun himself; Pappa on the phone is Pandit-ji). */
+  private voiceProfile() {
+    const who = this.custom?.speaker ?? "Pandit-ji";
+    return voiceProfile(who.startsWith("Pappa") ? "Pandit-ji" : who, false);
   }
 
   /** Arjun's own puja: Pandit-ji's voice comes from where he sits (never too faint to follow); on the phone it has no place. */
@@ -472,7 +553,7 @@ export class PujaScene {
       this.arjun.namaste(1);
       this.arjun.look(LINGA.pos.add(new Vector3(0, 0.7, 0)));
       this.pandit.namaste(1);
-      this.pandit.look(d.player.model.root.position.add(new Vector3(0, 0.8, 0)));
+      this.pandit.look(this.arjun.point("head"));
       this.arjun.commit();
       this.pandit.commit();
       this.camera(dt);
@@ -499,6 +580,8 @@ export class PujaScene {
       const rate = s.hold && this.guided && this.actorIsArjun(s) ? (holding ? 1 : 0) : 1;
       this.holdK += (rate - this.holdK) * Math.min(1, dt * 5);
       this.u = Math.min(1, this.u + (dt / s.dur) * rate);
+      // the sankalpa's water and rice are let go as the resolve is finished ("…karishye"), not while it is still said
+      if (s.action === "sankalpa" && this.speaking && this.pt < SAID_MAX) this.u = Math.min(this.u, 0.85);
       ui.prompt.text = s.hold && this.guided && this.actorIsArjun(s) ? (holding ? `${Math.round(this.u * 100)}%` : tr("Hold E to keep offering")) : "";
       if (this.u >= 1) {
         this.phase = "rest";
@@ -506,7 +589,8 @@ export class PujaScene {
         ui.prompt.text = "";
         this.markDot(this.idx);
       }
-    } else if (this.pt > 1.1) {
+    } else if (this.pt > 1.1 && (!this.speaking || this.pt > SAID_MAX)) {
+      // (the next step's mantra waits for this one to be said to its end: it used to cut a long one off mid-word)
       this.next();
       return;
     }
@@ -576,7 +660,10 @@ export class PujaScene {
         // three sips from the right palm; Pandit-ji pours a spoonful into it each time
         const c = Math.min(2.999, u * 3);
         const f = c - Math.floor(c);
-        const receive = chest.add(fwd.scale(0.16)).add(right.scale(0.06)).add(up.scale(-0.12));
+        // the cupped palm held out toward Pandit-ji for the water (before his chest, it was 20 cm past Pandit-ji's
+        // reach); in a solo puja he pours from the uddharani himself, the palm before his chest
+        const toward = arjunActs && !this.solo ? 1 : 0;
+        const receive = chest.add(fwd.scale(0.16 + 0.06 * toward)).add(right.scale(0.06 + 0.26 * toward)).add(up.scale(-0.12));
         const mouth = A.point("mouth").add(fwd.scale(0.06)).add(up.scale(-0.04));
         const toMouth = hump(f, 0.45, 0.85, 0.15);
         A.reach(1, Vector3.Lerp(receive, mouth, toMouth), 0.35);
@@ -584,11 +671,21 @@ export class PujaScene {
         A.set({ hd: -0.12 * toMouth + 0.15 * (1 - toMouth) });
         if (arjunActs && working) {
           const pr = this.pandit;
-          if (!P.isHeld("spoon")) P.take("spoon", pr.model, 1);
-          const pour = hump(f, 0.08, 0.4, 0.08);
-          pr.reach(1, receive.add(up.scale(0.12)).add(right.scale(0.05)), 0.25);
-          pr.shape(1, "pinch");
-          pr.look(receive);
+          // (taken as his hand comes, laid back on the tray as it goes: held on in the chanting hand, it hung off it)
+          if (!P.isHeld("spoon") && u < 0.9) P.take("spoon", pr.model, 1);
+          if (u >= 0.93 && P.isHeld("spoon")) P.put("spoon");
+          const pour = hump(f, 0.12, 0.42, 0.08);
+          // his hand comes across from the chanting to Arjun's palm, and goes back at the end (it switched in a
+          // frame: the elbow's target jumped 1.3 rad)
+          const near = hump(u, 0, 1, 0.07);
+          pr.blend(near, () => {
+            pr.reach(1, receive.add(up.scale(0.12)).add(right.scale(0.05)), 0.25, true);
+            pr.shape(1, "pinch");
+            pr.look(receive);
+          });
+          // turned and leaning in toward Arjun's palm, on his left
+          pr.lean(0.05 + 0.25 * near);
+          pr.twist(-0.3 * near);
           P.tilt.set("spoon", { pitch: 0.2 + pour * 0.9, roll: 0, yaw: -1.2 });
           const tip = P.tipOf("spoon").add(new Vector3(0, -0.01, 0));
           fx.pour(tip, new Vector3(0, -1, 0), pour > 0.5 ? 0.35 : 0, WATER, 0.004);
@@ -635,27 +732,33 @@ export class PujaScene {
         const g = GANESHA.add(new Vector3(0, 0.62, 0));
         A.look(g);
         const off = hump(u, 0.45, 0.85, 0.12);
-        if (off > 0.05) {
-          if (!P.isHeld("akshat")) P.take("akshat", am, 1);
-          const toG = g.subtract(chest);
-          toG.y = 0;
-          toG.normalize();
-          A.reach(1, chest.add(toG.scale(0.38)).add(up.scale(-0.05)), 0.3);
+        const toG = g.subtract(chest);
+        toG.y = 0;
+        toG.normalize();
+        // (taken once: it was taken again as soon as it was thrown, and held in the hand going back to namaste)
+        if (off > 0.05 && u < 0.72 && !P.isHeld("akshat")) P.take("akshat", am, 1);
+        // the hands joined; the right one goes out to Ganesha with the akshat and back, the left stays at the heart
+        // (a namaste(0) after the reach once set both arms: the right hand never left the chest, and the hands
+        // switched apart in one frame)
+        A.namaste(1);
+        A.blend(Math.min(1, off * 2.5), () => {
+          // (thrown from before the chest, toward him: the hand once went 38 cm across toward him, out of reach)
+          A.reach(1, Vector3.Lerp(chest.add(fwd.scale(0.15)), chest.add(fwd.scale(0.2)).add(toG.scale(0.2)).add(up.scale(-0.02)), off), 0.3, true);
           A.shape(1, "pinch");
-          A.namaste(0, 0);
-          A.lean(0.15 * off);
-          if (u > 0.72 && this.once("throw")) {
-            const hand = P.tipOf("akshat");
-            P.put("akshat", true);
-            fx.drop("grain", hand, 10, toG.scale(0.7).add(new Vector3(0, 0.6, 0)), 0.03);
-            fx.drop("marigold", hand, 1, toG.scale(0.9).add(new Vector3(0, 0.8, 0)), 0.02);
-          }
-        } else A.namaste(1);
+        });
+        A.lean(0.15 * off);
+        if (off > 0.05 && u > 0.72 && this.once("throw")) {
+          const hand = P.tipOf("akshat");
+          P.put("akshat", true);
+          fx.drop("grain", hand, 10, toG.scale(0.7).add(new Vector3(0, 0.6, 0)), 0.03);
+          fx.drop("marigold", hand, 1, toG.scale(0.9).add(new Vector3(0, 0.8, 0)), 0.02);
+        }
         break;
       }
       case "sankalpa": {
         // water, akshat and a flower in the cupped right hand, held through the resolve, then let go
-        if (!P.isHeld("flower")) P.take("flower", am, 1);
+        // (until it is let go into the thali: taken again at once, a fresh flower stood in the fingers after it fell)
+        if (!P.isHeld("flower") && u < 0.86) P.take("flower", am, 1);
         // held up in front of the chest, where the resolve is spoken over it
         const hand = chest.add(fwd.scale(0.22)).add(up.scale(0.0)).add(right.scale(-0.02));
         const release = span(u, 0.86, 0.95);
@@ -679,11 +782,17 @@ export class PujaScene {
         const top = KALASH.add(new Vector3(0, 0.34, 0));
         A.look(top);
         const off = hump(u, 0.15, 0.85, 0.15);
-        if (!P.isHeld("akshat") && off > 0.05 && u < 0.6) P.take("akshat", am, 1);
-        A.reach(1, Vector3.Lerp(chest.add(fwd.scale(0.15)), top.add(up.scale(0.1)), off), 0.25);
-        A.shape(1, "pinch");
-        A.namaste(0);
-        A.lean(0.2 * off);
+        // (taken before the sprinkle at 0.55 only: taken until 0.6, it was taken again once sprinkled)
+        if (!P.isHeld("akshat") && off > 0.05 && u < 0.5) P.take("akshat", am, 1);
+        // (the left hand at the heart, the right out over the kalash: a namaste after the reach once set both arms)
+        // (turned and leaning a little toward it: the right hand over a kalash by the left knee)
+        A.namaste(1);
+        A.blend(Math.min(1, off * 2.5), () => {
+          A.reach(1, Vector3.Lerp(chest.add(fwd.scale(0.15)), A.inReach(1, top.add(up.scale(0.12))), off), 0.25, true);
+          A.shape(1, "pinch");
+        });
+        A.lean(0.05 + 0.3 * off);
+        A.twist(-0.3 * off);
         if (u > 0.55 && this.once("sprinkle")) {
           const hand = P.tipOf("akshat");
           P.put("akshat", true);
@@ -706,10 +815,11 @@ export class PujaScene {
         const raise = hump(u, 0.05, 0.5, 0.15);
         const give = hump(u, 0.45, 0.9, 0.15);
         const brow = A.point("forehead").add(fwd.scale(0.16));
-        const at = Vector3.Lerp(Vector3.Lerp(chest.add(fwd.scale(0.14)), brow, raise), over(0.14, L.top - FLOOR + 0.1), give);
+        const at = Vector3.Lerp(Vector3.Lerp(chest.add(fwd.scale(0.14)), brow, raise), A.inReach(1, over(0.14, L.top - FLOOR + 0.1)), give);
         // the flower held up in the right fingers, the left hand joined under it
-        A.reach(1, at.add(right.scale(0.02)), 0.3);
-        A.reach(0, at.add(right.scale(-0.02)).add(up.scale(-0.06)), 0.3);
+        // (soft: the crown is past the arms' reach, and locked elbows bent all at once as the hands drew back)
+        A.reach(1, at.add(right.scale(0.02)), 0.3, true);
+        A.reach(0, at.add(right.scale(-0.02)).add(up.scale(-0.06)), 0.3, true);
         A.shape(1, "pinch", { wt: HOLD_UP_WT });
         A.shape(0, "cup");
         reachLean(give);
@@ -734,7 +844,7 @@ export class PujaScene {
         break;
       }
       case "abhishek": {
-        const list = [...PANCHAMRIT.map((x) => ({ col: Color3.FromHexString(x.colour), flow: x.flow, thick: x.thick, dev: x.dev, lat: x.lat })), { col: WATER, flow: 1.1, thick: 0.009, dev: "शुद्धोदक स्नानं समर्पयामि", lat: "Shuddhodaka snanam samarpayami" }];
+        const list = [...PANCHAMRIT.map((x) => ({ col: Color3.FromHexString(x.colour), flow: x.flow, thick: x.thick, dev: x.dev, lat: x.lat })), { col: WATER, flow: 1.1, thick: 0.009, ...SHUDDHODAKA }];
         const n = list.length;
         const c = Math.min(n - 0.001, u * n);
         const seg = Math.floor(c);
@@ -748,9 +858,14 @@ export class PujaScene {
           }
           if (this.lastSeg === -1) for (let i = 0; i < seg && i < 5; i++) P.drainBowl(i, 1);
           this.lastSeg = seg;
-          this.say(lang() === "en" ? L1.lat : L1.dev);
           this.ui!.lat.text = `${L1.dev}  ·  ${L1.lat}`;
           if (seg === n - 1) this.lotaColour(WATER);
+        }
+        // each bath's line once the step's own mantra, and the bath before's line, have been said to their end (the
+        // first used to cut the mantra off, and then be cut off by the second)
+        if (working && seg !== this.saidSeg && !this.speaking && !this.lineOn) {
+          this.saidSeg = seg;
+          this.say(L1.dev, L1.lat);
         }
         if (seg < 5) {
           // milk, curd, ghee, honey, sugar: each poured from its own katori, held at the rim
@@ -771,22 +886,26 @@ export class PujaScene {
         break;
       }
       case "tilak": {
-        // three lines of chandan across the linga with three fingers, left to right
-        const k = span(u, 0.18, 0.88);
+        // three lines of chandan across the linga's face with three fingertips, over the three lines of ash, each from
+        // his left to his right along the stone's curve; between two the fingers lift off and go back for the next.
+        // (The palm was aimed 3 cm off the stone along a straight chord, right to left, while each line grew from its
+        // middle: the fingers floated off the curved face, then jumped 20 cm back across for the next line.)
+        const k = span(u, 0.18, 0.82);
         const line = Math.min(2, Math.floor(k * 3));
-        const sweep = k * 3 - line;
-        const toSeat = SEAT.subtract(L.pos);
-        toSeat.y = 0;
-        toSeat.normalize();
-        const side = new Vector3(toSeat.z, 0, -toSeat.x);
-        const onStone = lmid.add(toSeat.scale(L.r + 0.03)).add(new Vector3(0, 0.02 + line * 0.045, 0)).add(side.scale((sweep - 0.5) * 0.2));
+        const f3 = k * 3 - line;
+        const draw = smooth(Math.min(1, f3 / 0.75));
+        const back = line < 2 ? smooth(span(f3, 0.75, 1)) : 0;
+        const lift = Math.sin(back * Math.PI);
+        // (from the top line down; coming back, the fingertips drop to the next line's height)
+        const top = 2 - line;
+        const onStone = Vector3.Lerp(PujaFx.tripundraPoint(top, draw * (1 - back), 0.002 + 0.05 * lift), PujaFx.tripundraPoint(Math.max(0, top - 1), 0, 0.002 + 0.05 * lift), back);
         const reachK = hump(u, 0.06, 0.95, 0.12);
         if (!P.isHeld("chandan") && u > 0.05 && u < 0.9) P.take("chandan", am, 1);
-        A.reach(1, Vector3.Lerp(chest.add(fwd.scale(0.15)), onStone, reachK), 0.3);
+        A.touch(1, Vector3.Lerp(chest.add(fwd.scale(0.22)), onStone, reachK), "three", 0.3);
         A.shape(1, "three");
         reachLean(reachK);
-        A.look(lmid);
-        fx.tripundraAt(k);
+        A.look(Vector3.Lerp(lmid, onStone, 0.5));
+        fx.tripundraAt((line + draw) / 3);
         if (u > 0.9) P.put("chandan", true);
         break;
       }
@@ -797,14 +916,20 @@ export class PujaScene {
         const f = k - i;
         const id: HandProp = i === 1 ? "flower" : "bilva";
         const thali = THALI.add(new Vector3(0, 0.1, 0));
-        const above = over(0.1, L.top - FLOOR + 0.12);
-        const toThali = 1 - smooth(span(f, 0.22, 0.5));
+        const above = A.inReach(1, over(0.1, L.top - FLOOR + 0.12));
+        // each time from the chest down to the thali, up to the crown, and back to the chest (the next began at the
+        // thali while the last had ended at the chest: the hand jumped there in a frame, the shoulder 1.6 rad)
+        const rest = chest.add(fwd.scale(0.15));
+        const down = smooth(span(f, 0, 0.2));
+        const up = smooth(span(f, 0.22, 0.5));
         const back = smooth(span(f, 0.78, 1));
-        if (f > 0.2 && f < 0.72 && !P.isHeld(id)) P.take(id, am, 1);
-        A.reach(1, Vector3.Lerp(Vector3.Lerp(thali, above, 1 - toThali), chest.add(fwd.scale(0.15)), back), 0.3);
+        // (taken before it is laid at 0.68: taken until 0.72, the laid leaf was taken up again)
+        if (f > 0.2 && f < 0.66 && !P.isHeld(id)) P.take(id, am, 1);
+        A.reach(1, Vector3.Lerp(Vector3.Lerp(Vector3.Lerp(rest, thali, down), above, up), rest, back), 0.3, true);
         A.shape(1, "pinch");
-        reachLean((1 - toThali) * (1 - back));
-        A.look(Vector3.Lerp(thali, ltop, 1 - toThali));
+        reachLean(Math.max(0.4 * down * (1 - up), up * (1 - back)));
+        // (and the eyes back to the thali as the hand comes back for the next: they had jumped there from the crown)
+        A.look(Vector3.Lerp(Vector3.Lerp(thali, ltop, up), thali, i < 2 ? back : 0));
         if (f > 0.68 && this.once(`leaf${i}`)) {
           const hand = P.tipOf(id);
           P.put(id, true);
@@ -864,17 +989,28 @@ export class PujaScene {
         const n = AARTI_CIRCLES.length;
         const c = Math.min(n - 0.001, span(u, 0.08, 0.92) * n);
         const i = Math.floor(c);
-        const [hf, sz] = AARTI_CIRCLES[i];
+        // the last quarter of each circle glides into the next one's height and size (the feet's circles, the navel's,
+        // the face's: the hand jumped between them in a frame, the shoulder 0.9 rad)
+        const glide = smooth(span(c - i, 0.75, 1));
+        const nx = AARTI_CIRCLES[Math.min(n - 1, i + 1)];
+        const hf = AARTI_CIRCLES[i][0] + (nx[0] - AARTI_CIRCLES[i][0]) * glide;
+        const sz = AARTI_CIRCLES[i][1] + (nx[1] - AARTI_CIRCLES[i][1]) * glide;
+        // (from the feet at the pitha to the crown: up to 35 cm over the crown, the face's circle was out of reach)
         const low = L.yoniTop - 0.05;
-        const high = L.top + 0.35;
-        const centre = new Vector3(L.pos.x + toA.x * 0.36, low + hf * (high - low), L.pos.z + toA.z * 0.36);
-        const r = 0.05 + sz * 0.2;
+        const high = L.top + 0.12;
+        // (a little toward the right hand that waves it: centred on the linga, the big circles' left side was out of
+        // the right arm's reach by 11 cm, the elbow locked straight, then bent 0.3 rad a frame coming back)
+        const centre = new Vector3(L.pos.x + toA.x * 0.36, low + hf * (high - low), L.pos.z + toA.z * 0.36).addInPlace(right.scale(0.05 * sz));
+        const r = 0.05 + sz * 0.17;
         const th = (c - i) * Math.PI * 2;
         const circ = centre.add(right.scale(Math.sin(th) * r)).add(up.scale(Math.cos(th) * r));
-        A.reach(1, Vector3.Lerp(chest.add(fwd.scale(0.16)), circ, k), 0.35);
+        // soft: the elbow keeps its bend at the circle's far side
+        A.reach(1, Vector3.Lerp(chest.add(fwd.scale(0.16)), A.inReach(1, circ), k), 0.35, true);
         A.shape(1, "fist");
         reachLean(k * 0.8);
         A.look(Vector3.Lerp(lmid, circ, 0.4));
+        // the chest turns a little with the circle, as the arm carrying the flame across the body takes the shoulder
+        A.twist(0.22 * Math.sin(th) * sz * k);
         A.face({ smile: 0.25 * k, lidL: 0.1, lidR: 0.1 });
         this.ghanta(A, dt, ringing);
         fx.camphor(working ? P.tipOf("aarti") : null);
@@ -907,9 +1043,12 @@ export class PujaScene {
         const raise = hump(u, 0.04, 0.62, 0.15);
         const throwK = hump(u, 0.55, 0.78, 0.08);
         const brow = A.point("forehead").add(fwd.scale(0.18));
-        const at = Vector3.Lerp(Vector3.Lerp(chest.add(fwd.scale(0.14)), brow, raise), over(0.3, L.top - FLOOR + 0.25), throwK);
-        A.reach(1, at.add(right.scale(0.035)), 0.3);
-        A.reach(0, at.add(right.scale(-0.035)), 0.3);
+        // (the far point within both arms' reach: drawn within the right's only, the left stopped 8 cm short)
+        // (offered forward and down onto the crown from a little above it: tossed from 25 cm over the crown, higher than
+        // his own brow, both raised arms were pinned at their limits and still 5-7 cm short)
+        const at = Vector3.Lerp(Vector3.Lerp(chest.add(fwd.scale(0.14)), brow, raise), A.inReach(0, A.inReach(1, over(0.32, L.top - FLOOR + 0.1))), throwK);
+        A.reach(1, at.add(right.scale(0.035)), 0.3, true);
+        A.reach(0, at.add(right.scale(-0.035)), 0.3, true);
         A.shape(1, "cup");
         A.shape(0, "cup");
         reachLean(throwK);
@@ -922,7 +1061,8 @@ export class PujaScene {
           fx.drop("marigold", hand, 5, v, 0.14);
           pa.ghanti(0.1);
         }
-        if (u > 0.8) A.namaste(1);
+        // (the cupped hands come together into namaste over a second: switched at once, the wrists turned 2 rad in a frame)
+        A.blend(smooth(span(u, 0.78, 0.9)), () => A.namaste(1));
         break;
       }
       case "kshama": {
@@ -946,15 +1086,8 @@ export class PujaScene {
         const toPr = pm.root.position.subtract(ar.model.root.position);
         toPr.y = 0;
         toPr.normalize();
-        // Pandit-ji shifts across on his knees to sit close beside Arjun, turned to him (and stays there to the end)
-        if (!this.solo) {
-          const scoot = smooth(span(u, 0, 0.07));
-          const to = SEAT.subtract(PANDIT);
-          to.y = 0;
-          const at = PANDIT.add(to.scale(0.42 * scoot)).add(new Vector3(0, 0.03, 0));
-          const face = Math.atan2(SEAT.x - at.x, SEAT.z - at.z);
-          this.d.priest().place(at, PANDIT_YAW + (face - PANDIT_YAW) * scoot);
-        }
+        // (on their stools side by side they stay where they are: Pandit-ji turns in to Arjun from the waist and leans
+        // across, and Arjun turns and leans to him: below)
         const tilakK = hump(u, 0.03, 0.27, 0.07);
         const kalavaK = hump(u, 0.28, 0.56, 0.06);
         const prasadK = hump(u, 0.56, 0.78, 0.05);
@@ -962,69 +1095,95 @@ export class PujaScene {
         // Arjun: hands joined, leaning a little toward Pandit-ji for the tilak, eyes lowered
         ar.look(Vector3.Lerp(pr.point("head"), head.add(afwd.scale(1)).add(up.scale(-0.4)), headK));
         ar.face({ lidL: 0.35 + 0.5 * Math.max(tilakK, headK), lidR: 0.35 + 0.5 * Math.max(tilakK, headK), smile: 0.15 + 0.15 * prasadK });
-        if (kalavaK > 0.02) {
-          // the right hand held out, wrist toward Pandit-ji; the left hand at the heart
-          const wristAt = ar.point("chest").add(afwd.scale(0.24)).add(toPr.scale(0.16)).add(up.scale(-0.12));
+        // (the hands joined between, each gesture faded in over them and out again: switched outright, a namaste
+        // flashed in for a frame between two, the wrists turning 2 rad)
+        ar.namaste(1);
+        ar.blend(kalavaK, () => {
+          // the right hand held well out to Pandit-ji, wrist toward him; the left hand at the heart (on their stools he
+          // is 85 cm away: held out only 16 cm his way, the wrist was 13 cm past his reach at full stretch)
+          const wristAt = ar.point("chest").add(afwd.scale(0.2)).add(toPr.scale(0.3)).add(up.scale(-0.12));
           ar.reach(1, Vector3.Lerp(ar.point("chest").add(afwd.scale(0.15)), wristAt, kalavaK), 0.3);
           ar.shape(1, "relax", { wt: 0.2 });
           ar.reach(0, ar.point("chest").add(afwd.scale(0.12)).add(aright.scale(-0.03)), 0.25);
           ar.shape(0, "open", { wt: -0.5 });
-        } else if (prasadK > 0.02) {
+        });
+        ar.blend(prasadK, () => {
           // cupped right hand (the left under it) to receive prasad, then touched to the forehead
           const lift = smooth(span(u, 0.7, 0.76));
-          const cupAt = ar.point("chest").add(afwd.scale(0.22)).add(toPr.scale(0.08)).add(up.scale(-0.1));
+          // (held out his way, as the wrist was: 12 cm past his reach before)
+          const cupAt = ar.point("chest").add(afwd.scale(0.2)).add(toPr.scale(0.25)).add(up.scale(-0.1));
           const at = Vector3.Lerp(Vector3.Lerp(ar.point("chest").add(afwd.scale(0.15)), cupAt, prasadK), head.add(afwd.scale(0.08)), lift);
           ar.reach(1, at, 0.3);
-          ar.reach(0, at.add(up.scale(-0.04)).add(aright.scale(-0.04)), 0.3);
+          // (the left cupped beside it and a little under, the two palms together: straight under it, held out his way,
+          // the left fell 3.5 cm short across the body)
+          ar.reach(0, at.add(up.scale(-0.03)).add(aright.scale(-0.07)), 0.3);
           ar.shape(1, "cup");
           ar.shape(0, "cup");
-        } else {
-          ar.namaste(1);
-        }
+        });
         ar.lean(0.12 * tilakK + 0.28 * headK);
-        // and turns a little toward Pandit-ji for the tilak
-        if (tilakK > 0.02) ar.set({ tw: 0.25 * tilakK });
+        // and turns a little toward Pandit-ji for the tilak, and as he holds his hands out to him (the left hand under
+        // the cupped right, held out his way, fell 3.5 cm short across the body)
+        const toward = Math.max(tilakK, 0.6 * kalavaK, prasadK);
+        if (toward > 0.02) ar.set({ tw: 0.25 * toward });
         ar.set({ hd: 0.1 * tilakK + 0.32 * headK });
-        // Pandit-ji's hands
-        if (tilakK > 0.02) {
-          pr.reach(1, Vector3.Lerp(pr.point("chest").add(new Vector3(0, -0.08, 0)), head.add(toPr.scale(0.05)), tilakK), 0.3);
-          pr.shape(1, "pinch", { wt: 0.2, t: 0.1 });
-          pr.lean(0.5 * tilakK);
+        // Pandit-ji's hands: joined between, each gesture faded in over them and out again
+        pr.namaste(1);
+        pr.look(ar.point("head"));
+        pr.blend(tilakK, () => {
+          // the kumkum on the pad of his thumb, pressed on Arjun's brow where the tilak stays, and drawn up it (the
+          // palm was aimed 5 cm before the brow and fell 7 cm short of that: a lean of 0.5 dropped his shoulder until
+          // the brow was 34 cm above it, the arm pinned at its limit)
+          const stroke = smooth(span(u, 0.09, 0.16));
+          const spot = this.tilakSpot().addInPlace(new Vector3(0, -0.012 + 0.024 * stroke, 0));
+          pr.touch(1, Vector3.Lerp(pr.point("chest").add(new Vector3(0, -0.08, 0)), spot, tilakK), "thumb", 0.3);
+          pr.shape(1, "tilak");
+          pr.lean(0.15 * tilakK);
           pr.look(head);
           if (u > 0.15 && this.once("tilak")) this.wearTilak();
-        } else if (kalavaK > 0.02) {
+        });
+        pr.blend(kalavaK, () => {
           // both hands at Arjun's wrist, winding the thread round three times
           const wrist = this.wristOf(ar);
           const wind = Math.sin(span(u, 0.31, 0.53) * Math.PI * 6);
-          pr.reach(1, wrist.add(new Vector3(0, 0.03 + wind * 0.015, 0)).add(toPr.scale(0.04)), 0.3);
-          pr.reach(0, wrist.add(new Vector3(0, -0.03 - wind * 0.015, 0)).add(toPr.scale(0.04)), 0.3);
+          // (the right hand over the wrist, the left under its near side: straight under it, his left arm crossed his
+          // body and was pinned at its limit, 5 cm short)
+          const pry = pm.root.rotation.y;
+          const prLeft = new Vector3(-Math.cos(pry), 0, Math.sin(pry));
+          // (the hands come out from his chest as Arjun's wrist comes out to him: aimed at the wrist from the first, it
+          // was out of reach while still at Arjun's chest, and the elbow snapped from straight to bent as it came)
+          const from = pr.point("chest").add(new Vector3(0, -0.06, 0));
+          pr.reach(1, Vector3.Lerp(from, wrist.add(new Vector3(0, 0.03 + wind * 0.015, 0)).add(toPr.scale(0.04)), kalavaK), 0.3);
+          pr.reach(0, Vector3.Lerp(from, wrist.add(new Vector3(0, -0.03 - wind * 0.015, 0)).add(toPr.scale(0.07)).add(prLeft.scale(0.08)), kalavaK), 0.3);
           pr.shape(1, "pinch");
           pr.shape(0, "pinch");
-          pr.lean(0.15 * kalavaK);
+          pr.lean(0.25 * kalavaK);
           pr.look(wrist);
+          // turned a little to the wrist, held out before him and a little to his left: both hands at it
+          pr.twist(-0.15 * kalavaK);
           if (u > 0.44 && this.once("kalava")) this.wearKalava();
-        } else if (prasadK > 0.02) {
+        });
+        pr.blend(prasadK, () => {
           const give = span(u, 0.58, 0.68);
           if (u < 0.68 && !P.isHeld("prasad")) P.take("prasad", pm, 1);
-          const into = ar.point("chest").add(afwd.scale(0.22)).add(toPr.scale(0.08)).add(up.scale(-0.04));
+          const into = ar.point("chest").add(afwd.scale(0.2)).add(toPr.scale(0.25)).add(up.scale(-0.04));
           pr.reach(1, Vector3.Lerp(pr.point("chest").add(new Vector3(0, -0.06, 0)), into, smooth(give) * prasadK), 0.3);
           pr.shape(1, "pinch");
+          pr.lean(0.2 * prasadK);
+          pr.twist(-0.1 * prasadK);
           pr.look(into);
           if (u > 0.68 && this.once("prasad")) {
             P.put("prasad");
             P.take("prasad", ar.model, 1);
           }
           if (u > 0.76 && this.once("prasadEaten")) P.put("prasad", true);
-        } else if (headK > 0.02) {
-          pr.reach(1, ar.point("head").add(new Vector3(0, 0.15, 0)), 0.3);
+        });
+        pr.blend(headK, () => {
+          pr.reach(1, ar.point("head").add(new Vector3(0, 0.15, 0)), 0.3, true);
           pr.shape(1, "open", { wt: -0.6, wf: 0.25 });
           pr.lean(0.35 * headK);
           pr.look(ar.point("head"));
           if (headK > 0.8 && this.once("happy")) d.player.model.express("happy", 3);
-        } else {
-          pr.namaste(1);
-          pr.look(ar.point("head"));
-        }
+        });
         break;
       }
       default:
@@ -1057,7 +1216,9 @@ export class PujaScene {
     if (!P.isHeld("ghanta")) P.take("ghanta", m, 0);
     R.reach(0, R.point("chest").add(fwd.scale(0.2)).add(right.scale(-0.27)).add(new Vector3(0, 0.02, 0)), 0.3);
     // the handle upright in a thumb-up fist, the bell hanging below; rung by the forearm's quick turn
-    const ring = ringing ? Math.sin(this.t * 17) : 0;
+    // (the ringing comes and goes over a fifth of a second: stopped outright, the wrist turned 0.3 rad in a frame)
+    this.ringK = Math.max(0, Math.min(1, this.ringK + (ringing ? dt : -dt) * 5));
+    const ring = Math.sin(this.t * 17) * this.ringK;
     R.shape(0, "bell", { wt: LOTA_WT + ring * 0.3, t: 0.9 });
     P.tilt.set("ghanta", { pitch: 0, roll: ring * 0.3, yaw: 0 });
     // (kept upright on the whole: the quick ringing turn is the forearm's, and the wrist lets it be)
@@ -1103,7 +1264,8 @@ export class PujaScene {
     const lota = id === "lota";
     const k = hump(u, 0.02, 0.98, 0.14);
     const tilt = hump(u, 0.18, 0.88, 0.16) * this.holdK;
-    R.reach(1, Vector3.Lerp(R.point("chest").add(fwd.scale(0.16)).add(new Vector3(0, -0.06, 0)), over, k), 0.35);
+    // (soft: at the linga's crown the arm is at full stretch, and a locked elbow bent 0.8 rad in a frame drawing back)
+    R.reach(1, Vector3.Lerp(R.point("chest").add(fwd.scale(0.16)).add(new Vector3(0, -0.06, 0)), R.inReach(1, over), k), 0.35, true);
     // (the lota's fist starts turned thumb-up, as a lota is held by its neck; the wrist does the rest, see below)
     R.shape(1, lota ? "fist" : "pinch", lota ? { wt: LOTA_WT, c: LOTA_C, t: 0.9 } : { wt: LOTA_WT, t: 0.9 });
     R.lean(0.05 + 0.34 * k);
@@ -1140,6 +1302,15 @@ export class PujaScene {
     const palm = m.rig().palmR;
     const s = m.height / 1.72;
     return Vector3.TransformCoordinates(palm.position.add(new Vector3(0, 0.07 * s + 0.02, -0.01)), el.getWorldMatrix());
+  }
+
+  /** Where on Arjun's brow the tilak goes (world): where wearTilak puts it. */
+  private tilakSpot(): Vector3 {
+    const m = this.d.player.model;
+    const head = m.rig().head;
+    head.computeWorldMatrix(true);
+    const hs = m.height / 1.72;
+    return Vector3.TransformCoordinates(new Vector3(0, TILAK_UP * hs, TILAK_OUT * hs), head.getWorldMatrix());
   }
 
   /** The kumkum tilak Pandit-ji puts on Arjun's forehead: it stays on after the puja. */

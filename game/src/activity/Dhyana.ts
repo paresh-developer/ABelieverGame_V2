@@ -59,6 +59,9 @@ export class Dhyana {
   private ui: { root: StackPanel; guide: Ellipse; ring: Ellipse; label: TextBlock; hint: TextBlock; dots: Ellipse[] };
   private flame: { light: PointLight; mesh: ReturnType<typeof MeshBuilder.CreateSphere> };
 
+  /** sitting on the asana (the walk onto it and the sitting down are over) */
+  private sat = false;
+
   constructor(private d: DhyanaDeps) {
     this.flame = this.buildAsana(d.scene);
     this.ui = this.buildUi();
@@ -85,9 +88,11 @@ export class Dhyana {
     this.finishing = 0;
     this.sessionStart = d.now();
     d.player.enabled = false;
-    d.player.teleport(POI.dhyana.add(new Vector3(0, 0.02, 0)), POI.dhyanaYaw);
-    d.player.model.setPose("sit");
-    d.player.model.breath = 0;
+    // he steps onto the asana, turns and sits down; the breathing begins once he is sitting
+    this.sat = false;
+    void d.player.sitOnFloor(POI.dhyana.add(new Vector3(0, 0.02, 0)), POI.dhyanaYaw).then((ok) => {
+      if (!ok && this.active) this.end();
+    });
     d.audio.startDhyana();
     d.cinematic(true);
     for (const dot of this.ui.dots) dot.background = "rgba(255,255,255,0.12)";
@@ -104,7 +109,8 @@ export class Dhyana {
     this.active = false;
     this.ui.root.isVisible = false;
     d.player.model.breath = -1;
-    d.player.model.setPose("none");
+    // up off the asana the way he sat down
+    d.player.standUp();
     d.player.enabled = true;
     d.cam.override = null;
     d.audio.stopDhyana();
@@ -118,6 +124,13 @@ export class Dhyana {
     const d = this.d;
     const inp = d.input;
     const wantsUp = (["forward", "back", "left", "right"] as const).some((a) => inp.held(a));
+    if (!this.sat) {
+      // (still stepping onto the asana and sitting down: the session's time starts once he sits)
+      if (d.hud.dialogueActive) return this.end();
+      if (!d.player.onFloor || d.player.model.settling) return;
+      this.sat = true;
+      d.player.model.breath = 0;
+    }
     if (d.hud.dialogueActive || (wantsUp && this.t > 0.5 - SETTLE)) return this.end();
 
     this.t += dt;

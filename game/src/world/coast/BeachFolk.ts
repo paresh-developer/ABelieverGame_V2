@@ -79,7 +79,7 @@ export class BeachFolk {
       const z = NETS.z - 3 + i * 4.6;
       const x = NETS.x + 1.3;
       const n = add("mender", fisherman(R, i), new Vector3(x, beachY(x, z), z), -Math.PI / 2);
-      n.model.setPose("sit");
+      n.model.setPose("sit", true);
     }
     // the bhel-chana-wala behind his cart
     const vend: PersonSpec = {

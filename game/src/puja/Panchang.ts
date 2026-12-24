@@ -59,8 +59,8 @@ export const TITHI = [
   ["Shashthi", "षष्ठी"], ["Saptami", "सप्तमी"], ["Ashtami", "अष्टमी"], ["Navami", "नवमी"], ["Dashami", "दशमी"],
   ["Ekadashi", "एकादशी"], ["Dwadashi", "द्वादशी"], ["Trayodashi", "त्रयोदशी"], ["Chaturdashi", "चतुर्दशी"],
 ] as const;
-const PURNIMA = ["Purnima", "पूर्णिमा"] as const;
-const AMAVASYA = ["Amavasya", "अमावस्या"] as const;
+export const PURNIMA = ["Purnima", "पूर्णिमा"] as const;
+export const AMAVASYA = ["Amavasya", "अमावस्या"] as const;
 
 /** Lunar months by the Sun's sidereal sign at the new moon that begins them (Mesha → Vaishakha …). */
 export const MONTHS = [
@@ -141,16 +141,35 @@ export function panchang(date: Date): Panchang {
 const DEV_DIGITS = "०१२३४५६७८९";
 export const devNumber = (n: number) => String(n).replace(/\d/g, (c) => DEV_DIGITS[+c]);
 
-/** The sankalpa Pandit-ji speaks, with today's date, Arjun's name and gotra. */
+/** Who does Arjun's puja: his name and the family's gotra, as the sankalpa says them. */
+export const ARJUN = { name: "Arjun", nameDev: "अर्जुन", gotra: "Bharadvaja", gotraDev: "भारद्वाज" } as const;
+
+/** The sankalpa's opening: the time since creation, and the place (the same every day). */
+export const SANKALPA_OPEN =
+  "ॐ विष्णुर्विष्णुर्विष्णुः। अद्य ब्रह्मणोऽह्नि द्वितीयपरार्धे श्रीश्वेतवाराहकल्पे वैवस्वतमन्वन्तरे अष्टाविंशतितमे कलियुगे कलिप्रथमचरणे " +
+  "जम्बूद्वीपे भरतखण्डे भारतवर्षे गुर्जरदेशे रत्नपुरनगरे";
+
+/** "<name>, I": अर्जुनः + अहं is अर्जुनोऽहं (a name ending in -a), शर्मा + अहं is शर्माहं (-ā); any other stays apart. */
+const iAm = (n: string) => (/[\u0915-\u0939]$/.test(n) ? `${n}ोऽहं` : n.endsWith("ा") ? `${n}हं` : `${n} अहं`);
+
+/**
+ * The sankalpa Pandit-ji speaks, with today's date, Arjun's name and gotra. `parts`: the pieces his voice is recorded
+ * in (scripts/voice/make_voices.py records every year, month, paksha, tithi and day), said one after another.
+ */
 export function sankalpa(p: Panchang, opts: { name: string; nameDev: string; gotra: string; gotraDev: string; full: boolean }) {
   const kind = opts.full ? "षोडशोपचार" : "पञ्चोपचार";
-  const mantra =
-    `ॐ विष्णुर्विष्णुर्विष्णुः। अद्य ब्रह्मणोऽह्नि द्वितीयपरार्धे श्रीश्वेतवाराहकल्पे वैवस्वतमन्वन्तरे अष्टाविंशतितमे कलियुगे कलिप्रथमचरणे ` +
-    `जम्बूद्वीपे भरतखण्डे भारतवर्षे गुर्जरदेशे रत्नपुरनगरे विक्रमसंवत् ${devNumber(p.samvat)} ${p.monthDev}मासे ${p.pakshaDev}पक्षे ${p.tithiDev}तिथौ ${p.varaDev} ` +
-    `${opts.gotraDev}गोत्रः ${opts.nameDev}ऽहं श्रीरत्नेश्वरमहादेवप्रीत्यर्थं ${kind}पूजनं करिष्ये॥`;
+  const parts = [
+    SANKALPA_OPEN,
+    `विक्रमसंवत् ${devNumber(p.samvat)}`,
+    `${p.monthDev}मासे ${p.pakshaDev}पक्षे`,
+    `${p.tithiDev}तिथौ`,
+    p.varaDev,
+    `${opts.gotraDev}गोत्रः ${iAm(opts.nameDev)} श्रीरत्नेश्वरमहादेवप्रीत्यर्थं ${kind}पूजनं करिष्ये॥`,
+  ];
+  const mantra = parts.join(" ");
   const lat =
     `Om Vishnur Vishnur Vishnuh. Today, in Jambudvipa, Bharatavarsha, the land of Gujarat, in the town of Ratnapur, ` +
     `Vikram Samvat ${p.samvat}, ${p.month} month, ${p.paksha} paksha, ${p.tithiName}, ${p.vara}: ` +
     `I, ${opts.name} of the ${opts.gotra} gotra, will perform the ${opts.full ? "sixteen-offering" : "five-offering"} puja for the joy of Shri Ratneshwar Mahadev.`;
-  return { mantra, lat, meaning: `Today is ${p.month} ${p.paksha} ${p.tithiName}, ${p.vara}, Vikram Samvat ${p.samvat}.` };
+  return { mantra, lat, parts, meaning: `Today is ${p.month} ${p.paksha} ${p.tithiName}, ${p.vara}, Vikram Samvat ${p.samvat}.` };
 }

@@ -7,6 +7,7 @@ import { randomTownsperson, type PersonSpec } from "../npc/PersonModel";
 import { STEP, type SandhyaAarti } from "../mission/sandhyaAarti";
 import { POI, TEMPLE } from "../world/layout";
 import { FLOOR } from "../puja/place";
+import { AHUTI_TO, HavanHands } from "./HavanHands";
 
 /** The havan kund under its mandap, in the east courtyard (centre of the kund, on the paving). */
 const HAVAN = new Vector3(14, 0.04, 15);
@@ -47,6 +48,11 @@ const LINE_S = 7.5;
 
 /** What the havan's acharya chants, an ahuti at each Svaha. */
 const MANTRAS = ["Om Agnaye Svaha!", "Om Namah Shivaya Svaha!", "Om Prajapataye Svaha!", "Om Tryambakam Yajamahe… Svaha!"];
+/** When each ahuti's "Svaha" falls, seconds from the start of its turn (the hands begin 2.2 s before it: HavanHands) */
+const SVAHA = [2.4, 2.6, 2.6, 3.2];
+/** Where "Svaha" falls in each mantra as the acharya says it (s; his recordings, voiceCast "acharya"): he begins the
+ *  mantra this much before the ahuti, so that the word and the offering into the fire come together. */
+const SVAHA_SAID = [1.22, 1.52, 1.46, 2.1];
 
 /** Townsfolk who come to Pandit-ji with a trouble, and what he tells them (a third item: only
  *  a woman ("f") asks this one). */
@@ -98,6 +104,19 @@ export class TempleLife {
   private havanOn = false;
   private kathaOn = false;
   private flare = 0;
+  /** the ahutis' hands (the acharya's sruva, the samagri in mrigi mudra) */
+  private hands!: HavanHands;
+  /** seconds since the acharya began the mantra he is on, and when its Svaha falls */
+  private hvT = 99;
+  private svaha = SVAHA[0];
+  /** the mantra of this ahuti, and whether the acharya has begun saying it */
+  private mantra = 0;
+  private said = true;
+  private flared = false;
+  /** the ghee bowl before the acharya, the samagri bowls of the yajman couple and of the east mat (Arjun's) */
+  private gheeBowl = new Vector3();
+  private samagriBowls: Vector3[] = [];
+  private eastBowl = new Vector3();
   private chantT = 3;
   private chantI = 0;
   private story = 0;
@@ -127,7 +146,7 @@ export class TempleLife {
     };
     const sitter = (spec: PersonSpec, at: Vector3, yaw: number): Sitter => {
       const npc = new Npc(s, spec, at, yaw);
-      npc.model.setPose("sit");
+      npc.model.setPose("sit", true);
       return { npc, at, yaw };
     };
     // the havan: the acharya on the west mat facing the fire, the yajman couple on the south mats
@@ -151,6 +170,7 @@ export class TempleLife {
       npc.model.root.setEnabled(false);
       this.devotees.push(npc);
     }
+    this.hands = new HavanHands(s, new Vector3(HAVAN.x, HAVAN.y + 0.1, HAVAN.z), low);
     this.showHavan(false);
     this.showKatha(false);
     this.register();
@@ -172,6 +192,8 @@ export class TempleLife {
     const { x, y, z } = HAVAN;
     // the vedi: a raised square of brick, plastered and drawn with rangoli at the corners
     box(s, "#c9a27a", 3.0, 0.1, 3.0, x, y, z);
+    // (solid: walked onto, not through: feet went into its bricks)
+    collider(s, 3.0, 0.1, 3.0, x, y, z);
     for (const [dx, dz] of [[-1.3, -1.3], [1.3, -1.3], [-1.3, 1.3], [1.3, 1.3]]) sphere(s, "#e74c3c", 0.18, x + dx, y + 0.1, z + dz, 4).scaling.y = 0.1;
     // the kund: a stepped brick pit, three tiers narrowing towards the fire
     const top = y + 0.1;
@@ -242,6 +264,18 @@ export class TempleLife {
     cyl(s, "#c9a227", 0.1, 0.14, 0.16, x - 0.75, y + 0.1, z + 0.35, 10);
     cyl(s, "#c9a227", 0.3, 0.3, 0.03, x - 0.75, y + 0.1, z - 0.35, 14);
     sphere(s, "#6e4b2a", 0.22, x - 0.75, y + 0.14, z - 0.35, 5).scaling.y = 0.3;
+    // the bowls the ahutis are taken from: ghee before the acharya (his sruva dips into it), samagri before each of
+    // the yajman couple and by the east mat, at the right hand of whoever sits there
+    const bowl = (bx: number, bz: number, fill: string) => {
+      cyl(s, "#c9a227", 0.15, 0.1, 0.055, bx, y + 0.1, bz, 12);
+      sphere(s, fill, 0.13, bx, y + 0.15, bz, 6).scaling.y = 0.22;
+      return new Vector3(bx, y + 0.1 + 0.05, bz);
+    };
+    // (at his right hand, he faces +x and his right is -z; out at 0.45 m, its sruva's handle comes to the hand before
+    // him: at 0.35 m the hand took it up from under the shoulder, the upper arm swung back 145 degrees)
+    this.gheeBowl = bowl(x - 0.7, z - 0.12, "#f2c14e");
+    this.samagriBowls = [bowl(x - 0.24, z - 0.8, "#6b4423"), bowl(x + 0.46, z - 0.8, "#6b4423")];
+    this.eastBowl = bowl(x + 0.8, z + 0.14, "#6b4423");
     sign(s, ["यज्ञशाला", "Yagnashala · Havan"], 1.6, 0.5, new Vector3(x, y + 2.35, z - 1.43), 0, "#a04000");
   }
 
@@ -282,6 +316,12 @@ export class TempleLife {
     for (const p of this.smoke) p.setEnabled(on);
     if (this.fireLight) this.fireLight.setEnabled(on);
     for (const y of this.yajman) y.npc.model.root.setEnabled(on);
+    // the acharya takes up his sruva, the couple their samagri (a breath apart); out, the hands rest again
+    if (on) {
+      this.hands.add(this.acharya.npc.model, "ghee", this.gheeBowl);
+      this.yajman.forEach((y, i) => this.hands.add(y.npc.model, "samagri", this.samagriBowls[i], 0.06 + i * 0.14));
+      this.hvT = 99;
+    } else this.hands.clear();
   }
 
   private showKatha(on: boolean) {
@@ -303,8 +343,9 @@ export class TempleLife {
     const far = new Vector3(0, -999, 0);
     g.interactions.add({
       id: "havan",
-      pos: () => (this.havanOn && !g.player.seated ? new Vector3(HAVAN.x + 1.15, MAT_Y, HAVAN.z) : far),
-      radius: 2.2,
+      // (from the east side only: the walk to the mat never crosses the fire or the acharya)
+      pos: () => (this.havanOn && !g.player.seated ? new Vector3(HAVAN.x + 1.9, MAT_Y, HAVAN.z) : far),
+      radius: 1.6,
       label: () => (this.havanOn && !this.offering ? "[E] Sit at the havan and offer an ahuti" : null),
       act: () => void this.offerAhuti(),
     });
@@ -313,9 +354,9 @@ export class TempleLife {
       pos: () => (this.kathaOn && !g.player.seated ? new Vector3(-12.6, DURRIE.y, 23.2) : far),
       radius: 2.8,
       label: () => (this.kathaOn ? "[E] Sit on the durrie and listen to the katha" : null),
-      act: () => {
-        g.player.sitAt(-12.6, 23.2, -Math.PI / 2, DURRIE.y);
-        g.player.model.setPose("sit");
+      act: async () => {
+        // he walks onto the durrie, turns to the vyas-peeth and sits down among the listeners
+        if (!(await g.player.sitOnFloor(new Vector3(-12.6, DURRIE.y + 0.02, 23.2), -Math.PI / 2))) return;
         this.listening = true;
         this.heard = 0;
         g.hud.toast(tr("You sit with the others and listen.") + "\n" + tr("(move to stand up)"), true);
@@ -333,19 +374,20 @@ export class TempleLife {
   private async offerAhuti() {
     const g = this.g;
     this.offering = true;
-    g.player.sitAt(HAVAN.x + 1.15, HAVAN.z, -Math.PI / 2, MAT_Y);
-    g.player.model.setPose("sit");
-    await this.sleep(1.4);
-    if (!g.player.seated) return void (this.offering = false);
-    g.player.model.setPose("give");
-    this.acharya.npc.say("Om Namah Shivaya Svaha!", 3);
-    await this.sleep(0.5);
-    this.flare = 1.2;
-    g.audio.at(HAVAN).pour(0.4);
-    await this.sleep(1.2);
-    if (g.player.seated) g.player.model.setPose("sit");
-    g.hud.toast(tr("Svaha! Your ahuti of ghee and samagri goes into the fire."), true);
-    g.deed("havan_ahuti");
+    // he steps onto the vedi, onto the east mat facing the fire, and sits down
+    if (!(await g.player.sitOnFloor(new Vector3(HAVAN.x + 1.15, MAT_Y, HAVAN.z), -Math.PI / 2))) return void (this.offering = false);
+    await this.sleep(0.4);
+    if (!g.player.seated || !this.havanOn) return void (this.offering = false);
+    // he offers with them at every Svaha while he sits there (HavanHands): the acharya begins the next mantra as soon
+    // as the ahuti on hand is over
+    this.hands.add(g.player.model, "samagri", this.eastBowl, 0.1);
+    const busy = Math.max(0, this.svaha + 0.25 + AHUTI_TO - this.hvT);
+    this.chantT = Math.min(this.chantT, busy + 0.3);
+    await this.sleep(this.chantT + SVAHA[this.chantI % MANTRAS.length] + 0.5);
+    if (g.player.seated && this.hands.has(g.player.model)) {
+      g.hud.toast(tr("Svaha! Your ahuti of ghee and samagri goes into the fire."), true);
+      g.deed("havan_ahuti");
+    }
     this.offering = false;
   }
 
@@ -550,21 +592,30 @@ export class TempleLife {
       p.scaling.setAll(0.6 + m.t * 2.2);
       p.visibility = 1 - m.t;
     }
-    // every few seconds the acharya chants, and at "Svaha" the yajman offer into the fire
+    // every few seconds the acharya chants, and at its "Svaha" each offers into the fire (HavanHands): the ghee from
+    // his sruva, the samagri from the couple's fingers, and Arjun's if he sits on the east mat
     this.chantT -= dt;
+    this.hvT += dt;
     if (this.chantT <= 0) {
       this.chantT = 6.5;
-      this.acharya.npc.say(MANTRAS[this.chantI++ % MANTRAS.length], 3);
-      setTimeout(() => {
-        if (!this.havanOn) return;
-        for (const y of this.yajman) y.npc.model.setPose("give");
-        this.acharya.npc.model.setPose("give");
-        this.flare = 1;
-        setTimeout(() => {
-          for (const y of this.yajman) y.npc.model.setPose("sit");
-          this.acharya.npc.model.setPose("sit");
-        }, 1100);
-      }, 1800);
+      this.hvT = 0;
+      this.flared = false;
+      const i = this.chantI++ % MANTRAS.length;
+      this.svaha = SVAHA[i];
+      this.mantra = i;
+      this.said = false;
+    }
+    if (!this.said && this.hvT >= this.svaha - SVAHA_SAID[this.mantra]) {
+      this.said = true;
+      this.acharya.npc.say(MANTRAS[this.mantra], 3.5);
+    }
+    const g = this.g;
+    if (this.hands.has(g.player.model) && !g.player.seated) this.hands.remove(g.player.model);
+    // (the fire answers the first offering of each Svaha: one flare and one hiss, not one per hand)
+    if (this.hands.update(this.hvT - this.svaha, dt) && !this.flared) {
+      this.flared = true;
+      this.flare = Math.max(this.flare, 1);
+      g.audio.at(HAVAN).pour(0.3);
     }
   }
 
