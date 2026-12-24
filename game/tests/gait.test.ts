@@ -4,6 +4,8 @@
  *    planted foot stays put (its ball's speed over the ground, while it is down);
  *  - the head rides smoothly (vertical acceleration) and bobs as a walk does;
  *  - the swinging hands pass the thighs, walking and running, without going into them;
+ *  - running (and sprinting), the planted foot stays put on the ground, a foot lands in front of the hips, and the
+ *    body is in the air between steps, without the head jolting;
  *  - standing still, nothing passes into anything.
  * The model is moved along at the speed it is told (as the player's capsule moves it).
  */
@@ -47,6 +49,9 @@ interface Gait {
   /** the head's vertical acceleration, rms (m/s²), and its bob (m) */
   accRms: number;
   bob: number;
+  /** share of frames with a foot on the ground (within 6 mm), and how far in front of the hips a foot lands (m) */
+  contact: number;
+  land: number;
 }
 
 /** How deep any hand point is under the leg skin (the nearest leg vertex within 3 cm, along its normal). */
@@ -79,8 +84,9 @@ function lowest(m: PersonModel) {
 
 function walk(m: PersonModel, speed: number, stand: number): Gait {
   const ball = ["ball_l", "ball_r"].map((n) => (m.skin!.root.getDescendants(false) as TransformNode[]).find((x) => x.name.endsWith(n))!);
-  let z = 0, lowMin = 9, lowMax = -9, skidSum = 0, skidN = 0, handIn = 0, handAt = "", accSum = 0, accN = 0, yMin = 9, yMax = -9;
+  let z = 0, lowMin = 9, lowMax = -9, skidSum = 0, skidN = 0, contactN = 0, frames = 0, landSum = 0, landN = 0, handIn = 0, handAt = "", accSum = 0, accN = 0, yMin = 9, yMax = -9;
   const prevBall: (Vector3 | null)[] = [null, null];
+  const wasUp = [false, false];
   let prevY: number | null = null, prevV: number | null = null;
   for (let i = 0; i < 6 / DT; i++) {
     z += speed * DT;
@@ -91,12 +97,17 @@ function walk(m: PersonModel, speed: number, stand: number): Gait {
     const low = Math.min(...lo);
     lowMin = Math.min(lowMin, low - stand);
     lowMax = Math.max(lowMax, low - stand);
+    frames++;
+    if (low < stand + 0.006) contactN++;
     for (const s of [0, 1]) {
       // planted: this foot is the lower one and as low as standing (within 5 mm)
       const down = lo[s] <= low + 0.002 && lo[s] < stand + 0.005;
       ball[s].computeWorldMatrix(true);
       const b = ball[s].getAbsolutePosition().clone();
       if (down && prevBall[s]) (skidSum += Math.hypot(b.x - prevBall[s]!.x, b.z - prevBall[s]!.z) / DT), skidN++;
+      // a landing: down again after being off the ground (2 cm up), not the feet trading places in a stance
+      if (lo[s] > stand + 0.02) wasUp[s] = true;
+      else if (down && wasUp[s]) (landSum += b.z - z), landN++, (wasUp[s] = false);
       prevBall[s] = down ? b : null;
     }
     if (i % 2 === 0) {
@@ -115,7 +126,7 @@ function walk(m: PersonModel, speed: number, stand: number): Gait {
     }
     prevY = y;
   }
-  return { lowMin, lowMax, skid: skidSum / Math.max(1, skidN), handIn, handAt, accRms: Math.sqrt(accSum / Math.max(1, accN)), bob: yMax - yMin };
+  return { lowMin, lowMax, skid: skidSum / Math.max(1, skidN), handIn, handAt, accRms: Math.sqrt(accSum / Math.max(1, accN)), bob: yMax - yMin, contact: contactN / Math.max(1, frames), land: landSum / Math.max(1, landN) };
 }
 
 describe("Arjun on foot", () => {
@@ -139,10 +150,24 @@ describe("Arjun on foot", () => {
       expect(g.bob, `${at}: head bob ${(g.bob * 100).toFixed(1)} cm`).toBeLessThan(0.055);
       expect(g.handIn, `${at}: ${g.handAt} by ${(g.handIn * 100).toFixed(1)} cm`).toBeLessThan(0.015);
     }
-    for (const speed of [3.0, SPEED.run]) {
+    for (const speed of [3.0, SPEED.run, SPEED.prana]) {
       const g = walk(m, speed, stand);
       out[speed] = g;
-      expect(g.handIn, `running at ${speed} m/s: ${g.handAt} by ${(g.handIn * 100).toFixed(1)} cm`).toBeLessThan(0.015);
+      const at = `running at ${speed} m/s`;
+      expect(g.handIn, `${at}: ${g.handAt} by ${(g.handIn * 100).toFixed(1)} cm`).toBeLessThan(0.015);
+      if (speed < SPEED.run) continue; // (3 m/s is half walk, half run: only the hands are checked there)
+      // the run (its own IK, see PersonModel.runGait): before it, at 4.5 m/s the knee hardly bent, the "planted" foot
+      // was dragged at 7.6 m/s and touched the ground 18% of the time (3 frames a step, close under the body); at the
+      // prana sprint it skidded 10.6 m/s
+      expect(g.skid, `${at}: the planted foot slides ${g.skid.toFixed(2)} m/s`).toBeLessThan(0.8);
+      expect(g.lowMin, `${at}: a sole ${(-g.lowMin * 100).toFixed(1)} cm under the ground`).toBeGreaterThan(-0.03);
+      // (a sprint is on the ground less: ~0.09 s a step, a quarter to a third of the time, as a real one)
+      expect(g.contact, `${at}: a foot on the ground ${(g.contact * 100).toFixed(0)}% of the time`).toBeGreaterThan(speed > SPEED.run ? 0.25 : 0.33);
+      expect(g.contact, `${at}: a foot on the ground ${(g.contact * 100).toFixed(0)}% of the time (no flight)`).toBeLessThan(0.7);
+      expect(g.land, `${at}: the foot lands ${(g.land * 100).toFixed(0)} cm in front of the hips`).toBeGreaterThan(0.05);
+      expect(g.land, `${at}: the foot lands ${(g.land * 100).toFixed(0)} cm in front of the hips (overstriding)`).toBeLessThan(0.5);
+      expect(g.accRms, `${at}: the head jolts (${g.accRms.toFixed(1)} m/s² rms)`).toBeLessThan(14);
+      expect(g.bob, `${at}: head bob ${(g.bob * 100).toFixed(1)} cm`).toBeLessThan(0.08);
     }
     if (process.env.CONTACT_STATS) console.log(JSON.stringify(out, null, 1));
     m.root.dispose();
