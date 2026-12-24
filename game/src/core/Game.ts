@@ -1463,7 +1463,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     this.engineSounds(dt);
     this.street.update(dt, this.focus());
     this.laari.update(dt, this.focus());
-    this.shops.update(dt, this.bazaarHour(), this.focus());
+    this.shops.update(dt, this.bazaarHour(), this.focus(), this.nightMix);
     this.animalTick(dt);
 
     this.hud.setStats(this.health, this.karma.sh, this.money, this.player.pranaUnlocked ? this.player.stamina : null, this.karma.blessed, this.karma.low);

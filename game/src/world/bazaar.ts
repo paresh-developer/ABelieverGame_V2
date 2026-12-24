@@ -725,6 +725,13 @@ export const PEOPLE: { kind: CKind; name: string; door: number; regular: ShopKin
   { kind: "ben", name: "Hansa-ben", door: 4, regular: ["hardware", "dairy", "medical"] },
   { kind: "kaka", name: "Jethalal-kaka", door: 1, regular: ["chai", "sweets", "kirana"] },
   { kind: "bhai", name: "Mukesh-bhai", door: 2, regular: ["medical", "mobile"] },
+  { kind: "ben", name: "Kokila-ben", door: 0, regular: ["sweets", "flowers", "kirana"] },
+  { kind: "kaka", name: "Harish-kaka", door: 0, regular: ["chai", "medical"] },
+  { kind: "bhai", name: "Pravin-bhai", door: 4, regular: ["hardware", "mobile", "chai"] },
+  { kind: "kid", name: "Raju", door: 2, regular: ["sweets", "kirana"] },
+  { kind: "ben", name: "Bhavna-ben", door: 1, regular: ["dairy", "kirana", "flowers"] },
+  { kind: "bhai", name: "Dinesh-bhai", door: 1, regular: ["chai", "dairy", "sweets"] },
+  { kind: "ben", name: "Meena-ben", door: 4, regular: ["medical", "kirana", "dairy"] },
 ];
 
 export class Bazaar {
@@ -736,6 +743,8 @@ export class Bazaar {
   /** Arjun's feet, set each frame; within reach of him people come down to shop */
   player: P = { x: 1e4, z: 1e4 };
   nearPlayer = false;
+  /** how many may be out shopping at once (the view lowers it on phones) */
+  maxOut = 11;
   /** spoken aloud by the view (near Arjun) */
   private R: () => number;
   private spawnT = 3;
@@ -765,7 +774,7 @@ export class Bazaar {
   addCustomer(p: { kind: CKind; name: string; door: number; regular: ShopKind[] }, body: CustomerBody): Customer {
     const c: Customer = {
       id: this.customers.length, kind: p.kind, name: p.name, body, door: p.door, regular: p.regular, state: "home", t: 0,
-      cool: 2 + this.R() * 6 * this.customers.length, shop: null, spot: null, path: [], goal: null, blockedT: 0, want: null,
+      cool: 0.5 + this.R() * 2.2 * this.customers.length, shop: null, spot: null, path: [], goal: null, blockedT: 0, want: null,
       pay: "note", got: [], log: [], gesture: "none", holding: "none", arrivedAt: 0,
     };
     this.customers.push(c);
@@ -808,8 +817,9 @@ export class Bazaar {
     s.event(`snap:${ph}`);
   }
 
+  /** Tube-light time: a deep room under a slab is dim long before the street is, so from late afternoon. */
   dusk() {
-    return this.hour >= 18.2 || this.hour < 6.8;
+    return this.hour >= 17.0 || this.hour < 6.9;
   }
 
   /** The nearest stair door to a shop. */
@@ -1496,26 +1506,30 @@ export class Bazaar {
   private trySpawn(dt: number) {
     this.spawnT -= dt;
     if (this.spawnT > 0) return;
-    this.spawnT = 1.5;
+    this.spawnT = 0.8;
     if (!this.nearPlayer) return;
     const active = this.customers.filter((c) => c.state !== "home").length;
-    if (active >= Math.min(4, this.customers.length)) return;
+    if (active >= Math.min(this.maxOut, this.customers.length)) return;
     const ready = this.customers.filter((c) => c.state === "home" && c.cool <= 0);
-    if (!ready.length || this.R() > 0.6) return;
+    if (!ready.length || this.R() > 0.9) return;
     const c = this.pick(ready);
     // which shop: a regular's shop on this side, open and with room
     const door = DOORS[c.door];
     // (nobody comes at lunch, with the shutter half down)
     const pool = this.shops.filter((s) => s.def.side === door.side && s.serviceable && s.phase === "open" && Bazaar.phaseAt(s.def, this.hour + 0.5) === "open" && this.freeSpot(s) !== null);
     if (!pool.length) return;
-    const fav = pool.filter((s) => c.regular.includes(s.id));
-    const s = fav.length && this.R() < 0.75 ? this.pick(fav) : this.pick(pool);
+    // a counter with nobody at it draws people first (a street of eight shops, not one queue)
+    const busy = (s: Shop) => this.customers.filter((o) => o.shop === s && o.state !== "home" && o.state !== "in").length;
+    const least = Math.min(...pool.map(busy));
+    const quiet = pool.filter((s) => busy(s) === least);
+    const fav = quiet.filter((s) => c.regular.includes(s.id));
+    const s = fav.length && this.R() < 0.75 ? this.pick(fav) : this.R() < 0.8 ? this.pick(quiet) : this.pick(pool);
     // the doorway's way out must be clear
     const dp = { x: door.side * (11 - DOOR_U), z: door.z - DOOR_LINE };
     if (this.customers.some((o) => o !== c && o.state !== "home" && o.state !== "in" && Math.hypot(o.body.x - dp.x, o.body.z - dp.z) < 1.2)) return;
     // (and of the helper boy, who goes in and out at these doors too)
     if (this.shops.some((o) => o.boyBody && o.boy.state !== "in" && Math.hypot(o.boyBody.x - dp.x, o.boyBody.z - dp.z) < 1.6)) return;
-    this.spawnT = 3 + this.R() * 6;
+    this.spawnT = 1.2 + this.R() * 2.5;
     c.shop = s;
     c.want = this.pick(s.def.items);
     c.pay = c.kind === "kid" ? "coin" : this.R() < 0.4 ? "upi" : c.regular.includes(s.id) && s.def.khata && this.R() < 0.35 ? "khata" : this.R() < 0.75 ? "note" : "coin";
@@ -1652,7 +1666,7 @@ export class Bazaar {
         if (this.walking(c, dt)) {
           c.body.vanish();
           c.shop = null;
-          c.cool = 25 + this.R() * 50;
+          c.cool = 12 + this.R() * 20;
           this.setState(c, "in");
           c.log.push("home");
         } else if (c.t > 60) {

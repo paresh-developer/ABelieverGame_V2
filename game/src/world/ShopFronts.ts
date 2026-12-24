@@ -1,8 +1,9 @@
-import { Mesh, MeshBuilder, type AbstractMesh, type Scene, Vector3 } from "@babylonjs/core";
+import { Color3, Color4, Mesh, MeshBuilder, type AbstractMesh, type Scene, Vector3 } from "@babylonjs/core";
 import { atlasPlane, box, cyl, mat, rng, sign, sphere } from "../core/helpers";
 import {
   COUNTER, CRATE, DOORS, LOTA, ROOM_D, SHELF_D, SHOPS, TUB, WALL, crateOut, counterSpan, outYaw, sackV, serveV, stripSpan, type ShopDef, type ShopKind,
 } from "./bazaar";
+import { interiorAtlas, shopGlowMats } from "./shopGlow";
 
 /**
  * The bazaar's shops dressed like a small Gujarat town's (bazaar.ts is the brain that keeps everyone clear of all of
@@ -389,6 +390,165 @@ function floorStock(s: ShopDef, k: ReturnType<typeof kit>, low: boolean) {
   }
 }
 
+// ---------------------------------------------------------------- the stock on the shelves
+
+/** One coloured piece of stock (a box, or a cylinder lying on its base), in the shop's frame. */
+type Piece = { kind: "box" | "cyl"; col: string; du: number; h: number; dv: number; u: number; y: number; v: number };
+
+/**
+ * The shelves filled for real: a front row of packets, cartons, tins, bottles, jars or steel dabbas on each shelf (the
+ * painted wall of goods stays behind as the back rows), with labels, lids and caps, a gap here and there where
+ * something sold. Every shop's stock becomes one vertex-coloured mesh with the inside's glowing material, so the whole
+ * street's shelves are one draw.
+ */
+function shelfStock(s: ShopDef, from: number, to: number): Piece[] {
+  const R = rng(Math.round(-s.z * 131) + s.w);
+  const out: Piece[] = [];
+  const rows = GOODS[s.id];
+  const levels = [0.45, 0.95, 1.45, 1.95];
+  const room = [0.46, 0.46, 0.46, 0.42];
+  const front = SHELF_D - 0.035;
+  levels.forEach((y0, li) => {
+    const row = rows[rows.length - 1 - li]; // the painted rows run top shelf first
+    const y = y0 + 0.0125;
+    const hMax = room[li];
+    const col = () => row.cols[Math.floor(R() * row.cols.length)];
+    let v = from + 0.04 + R() * 0.05;
+    while (v < to - 0.08) {
+      // a gap where something sold (and the odd bigger gap the keeper hasn't refilled)
+      if (R() < 0.07) {
+        v += 0.12 + R() * 0.2;
+        continue;
+      }
+      const c = col();
+      switch (row.kind) {
+        case "packets": {
+          // a facing of 2-4 identical packets, one behind the other, a label band across each
+          const w = 0.09 + R() * 0.07;
+          const h = Math.min(hMax - 0.04, 0.16 + R() * 0.16);
+          const d = 0.045 + R() * 0.03;
+          const n = 2 + Math.floor(R() * 2);
+          for (let k = 0; k < n; k++) out.push({ kind: "box", col: c, du: d, h: h - k * 0.004, dv: w, u: front - d / 2 - k * (d + 0.012), y, v: v + w / 2 });
+          out.push({ kind: "box", col: R() < 0.5 ? "#fdfefe" : "#f7dc6f", du: 0.004, h: h * 0.22, dv: w * 0.86, u: front + 0.002, y: y + h * 0.45, v: v + w / 2 });
+          v += w + 0.012;
+          break;
+        }
+        case "boxes": {
+          // cartons stacked two or three high
+          const w = 0.1 + R() * 0.12;
+          const h = 0.08 + R() * 0.07;
+          const d = 0.14 + R() * 0.12;
+          const n = Math.max(1, Math.min(Math.floor((hMax - 0.03) / h), 1 + Math.floor(R() * 3)));
+          for (let k = 0; k < n; k++) out.push({ kind: "box", col: k && R() < 0.3 ? col() : c, du: d, h: h - 0.004, dv: w, u: front - d / 2, y: y + k * h, v: v + w / 2 });
+          if (R() < 0.6) out.push({ kind: "box", col: "#fdfefe", du: 0.004, h: h * 0.3, dv: w * 0.5, u: front + 0.002, y: y + h * 0.35, v: v + w / 2 });
+          v += w + 0.008;
+          break;
+        }
+        case "tins": {
+          // a pyramid of tins: a row of two, one on top (or one tall stack)
+          const dm = 0.075 + R() * 0.05;
+          const h = 0.09 + R() * 0.07;
+          const lid = R() < 0.5 ? "#c9a227" : "#b3b6b7";
+          const stack = Math.max(1, Math.min(Math.floor((hMax - 0.02) / h), 1 + Math.floor(R() * 3)));
+          for (let k = 0; k < stack; k++) {
+            out.push({ kind: "cyl", col: c, du: dm, h: h - 0.012, dv: dm, u: front - dm / 2, y: y + k * h, v: v + dm / 2 });
+            out.push({ kind: "cyl", col: lid, du: dm * 0.98, h: 0.012, dv: dm, u: front - dm / 2, y: y + k * h + h - 0.012, v: v + dm / 2 });
+          }
+          v += dm + 0.01;
+          break;
+        }
+        case "bottles": {
+          // bottles: body and cap (the painted rows behind are the rest)
+          const dm = 0.055 + R() * 0.025;
+          const h = Math.min(hMax - 0.06, 0.17 + R() * 0.1);
+          const cap = R() < 0.5 ? "#fdfefe" : "#c0392b";
+          out.push({ kind: "cyl", col: c, du: dm, h: h * 0.86, dv: dm, u: front - dm / 2, y, v: v + dm / 2 });
+          out.push({ kind: "cyl", col: cap, du: dm * 0.45, h: h * 0.14, dv: dm * 0.45, u: front - dm / 2, y: y + h * 0.86, v: v + dm / 2 });
+          v += dm + 0.012;
+          break;
+        }
+        case "jars": {
+          // big plastic barnis of loose goods with red or yellow lids
+          const dm = 0.12 + R() * 0.05;
+          const h = Math.min(hMax - 0.05, 0.18 + R() * 0.08);
+          out.push({ kind: "cyl", col: c, du: dm, h, dv: dm, u: front - dm / 2, y, v: v + dm / 2 });
+          out.push({ kind: "cyl", col: R() < 0.5 ? "#c0392b" : "#f1c40f", du: dm * 0.9, h: 0.03, dv: dm * 0.9, u: front - dm / 2, y: y + h, v: v + dm / 2 });
+          v += dm + 0.02;
+          break;
+        }
+        case "steel": {
+          // steel dabbas and vessels, nested or lidded
+          const dm = 0.16 + R() * 0.12;
+          const h = Math.min(hMax - 0.04, 0.12 + R() * 0.14);
+          out.push({ kind: "cyl", col: c, du: dm, h, dv: dm, u: front - dm / 2 - 0.01, y, v: v + dm / 2 });
+          out.push({ kind: "cyl", col: "#d5d8dc", du: dm * 0.96, h: 0.015, dv: dm * 0.96, u: front - dm / 2 - 0.01, y: y + h, v: v + dm / 2 });
+          if (R() < 0.4) out.push({ kind: "cyl", col: "#e5e8e8", du: dm * 0.3, h: 0.025, dv: dm * 0.3, u: front - dm / 2 - 0.01, y: y + h + 0.015, v: v + dm / 2 });
+          v += dm + 0.02;
+          break;
+        }
+        default: {
+          // folded cloth (bolts lying flat, stacked)
+          const w = 0.22 + R() * 0.1;
+          for (let k = 0; k < 4; k++) out.push({ kind: "box", col: k ? col() : c, du: 0.3, h: 0.055, dv: w, u: front - 0.15, y: y + k * 0.06, v: v + w / 2 });
+          v += w + 0.02;
+        }
+      }
+    }
+  });
+  return out;
+}
+
+/** The pieces as one vertex-coloured mesh (the top a shade lighter, so the shelves read in the tube's light). */
+function stockMesh(scene: Scene, s: ShopDef, pieces: Piece[]): Mesh | null {
+  const parts: Mesh[] = [];
+  const shade = (hex: string, k: number) => {
+    const c = Color3.FromHexString(hex);
+    return new Color4(Math.min(1, c.r * k), Math.min(1, c.g * k), Math.min(1, c.b * k), 1);
+  };
+  for (const p of pieces) {
+    const side = shade(p.col, 1);
+    const topc = shade(p.col, 1.18);
+    const m =
+      p.kind === "box"
+        ? MeshBuilder.CreateBox("stock", { width: p.du, height: p.h, depth: p.dv, faceColors: [side, side, side, side, topc, side] }, scene)
+        : MeshBuilder.CreateCylinder("stock", { diameter: p.du, height: p.h, tessellation: p.du > 0.14 ? 8 : 6, faceColors: [side, side, topc] }, scene);
+    m.position.set(s.side * (11 - p.u), p.y + p.h / 2, s.z + p.v);
+    parts.push(m);
+  }
+  if (!parts.length) return null;
+  const merged = Mesh.MergeMeshes(parts, true, true);
+  if (!merged) return null;
+  merged.name = `shopStock_${s.id}`;
+  merged.material = shopGlowMats(scene).stock;
+  merged.isPickable = false;
+  return merged;
+}
+
+/** A calendar on the side wall (every Indian shop has one from the wholesaler: a saffron Om, the year's months). */
+function paintCalendar(ctx: CanvasRenderingContext2D, W: number, H: number) {
+  ctx.fillStyle = "#fdf2e9";
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#c0392b";
+  ctx.fillRect(0, 0, W, H * 0.12);
+  const g = ctx.createRadialGradient(W / 2, H * 0.33, 2, W / 2, H * 0.33, W * 0.38);
+  g.addColorStop(0, "#f9e79f");
+  g.addColorStop(1, "#e67e22");
+  ctx.fillStyle = g;
+  ctx.fillRect(W * 0.08, H * 0.14, W * 0.84, H * 0.4);
+  ctx.fillStyle = "#922b21";
+  ctx.font = `bold ${Math.round(H * 0.2)}px serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("ॐ", W / 2, H * 0.34);
+  ctx.fillStyle = "#fdfefe";
+  ctx.font = `bold ${Math.round(H * 0.07)}px sans-serif`;
+  ctx.fillText("શુભ લાભ 2027", W / 2, H * 0.06);
+  ctx.fillStyle = "#566573";
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 7; c++) ctx.fillRect(W * 0.1 + c * W * 0.115, H * 0.6 + r * H * 0.07, W * 0.08, H * 0.04);
+  ctx.fillStyle = "#c0392b";
+  ctx.fillRect(W * 0.1, H * 0.6, W * 0.08, H * 0.32);
+}
+
 /** One shop: the room, the shelves, the counter and its things, the shrine, the board and the chajja. */
 function buildShop(scene: Scene, s: ShopDef, low: boolean, cast: (m: AbstractMesh) => void) {
   const k = kit(scene, s);
@@ -401,9 +561,10 @@ function buildShop(scene: Scene, s: ShopDef, low: boolean, cast: (m: AbstractMes
   const steel = "#a5adb2";
 
   // ---- the room
-  bx("#a89a84", ROOM_D, 0.03, s.w - 0.1, ROOM_D / 2, 0, 0, { name: "shopFloor" });
+  const glow = shopGlowMats(scene);
+  bx("#a89a84", ROOM_D, 0.03, s.w - 0.1, ROOM_D / 2, 0, 0, { name: "shopFloor" }).material = glow.floor;
   for (const sg of [-1, 1]) cast(bx(s.col, ROOM_D + 0.05, 3.05, WALL, (ROOM_D + 0.05) / 2, 0, sg * (s.w / 2 - WALL / 2), { physics: true }));
-  bx("#d9d2c3", ROOM_D + 0.2, 0.14, s.w, (ROOM_D + 0.2) / 2, 3.02, 0);
+  bx("#d9d2c3", ROOM_D + 0.2, 0.14, s.w, (ROOM_D + 0.2) / 2, 3.02, 0).material = glow.ceil;
   // the shutter's drum and its guide rails (the shutter itself rolls in Bazaar.ts)
   cast(bx("#7f8a90", 0.3, 0.32, s.w - 0.35, ROOM_D + 0.03, 2.7, 0));
   for (const sg of [-1, 1]) bx("#5f686d", 0.07, 2.7, 0.07, ROOM_D + 0.01, 0, sg * (inner - 0.04));
@@ -421,20 +582,20 @@ function buildShop(scene: Scene, s: ShopDef, low: boolean, cast: (m: AbstractMes
   const shelfTo = fridge ? s1 - 0.5 : inner;
   const sw = shelfTo + inner;
   const sc = (shelfTo - inner) / 2;
-  for (const y of [0.45, 0.95, 1.45, 1.95, 2.4]) bx("#b7bec2", SHELF_D, 0.025, sw, SHELF_D / 2, y, sc);
-  for (let v = -inner + 0.03; v <= shelfTo + 0.01; v += Math.max(0.9, sw / Math.ceil(sw / 1.2))) bx(steel, 0.04, 2.45, 0.04, SHELF_D - 0.02, 0, Math.min(v, shelfTo - 0.03));
+  for (const y of [0.45, 0.95, 1.45, 1.95, 2.4]) bx("#b7bec2", SHELF_D, 0.025, sw, SHELF_D / 2, y, sc).material = glow.steel;
+  for (let v = -inner + 0.03; v <= shelfTo + 0.01; v += Math.max(0.9, sw / Math.ceil(sw / 1.2))) bx(steel, 0.04, 2.45, 0.04, SHELF_D - 0.02, 0, Math.min(v, shelfTo - 0.03)).material = glow.steel;
+  // a shelf's front lip (the price strip), so the rows stand on something
+  if (!low) for (const y of [0.45, 0.95, 1.45, 1.95]) bx("#f4f6f7", 0.012, 0.035, sw, SHELF_D, y - 0.005, sc).material = glow.steel;
   const goods = atlasPlane(scene, "shopGoods", sw, 1.95, 160, paintGoods(s.id), `goods|${s.id}`);
   goods.position = at(0.06, 0.45 + 1.95 / 2, sc);
   goods.rotation.y = yaw;
+  goods.material = interiorAtlas(scene, goods.material!);
+  // the front rows for real (phones keep the painted wall: it reads the same from the street)
+  if (!low) stockMesh(scene, s, shelfStock(s, -inner, shelfTo));
+  // the stock on top of the shelves: spare cartons up to the slab
   if (!low) {
-    // a few real things standing proud of the painted rows
-    const R = rng(Math.round(-s.z * 7));
-    const cols = GOODS[s.id][0].cols;
-    for (let i = 0; i < 6; i++) {
-      const v = -inner + 0.3 + R() * (sw - 0.6);
-      const y = [0.45, 0.95, 1.45][i % 3] + 0.025;
-      bx(cols[i % cols.length], 0.14, 0.18 + R() * 0.1, 0.1 + R() * 0.08, 0.3, y, v);
-    }
+    const R = rng(Math.round(-s.z * 17));
+    for (let v = -inner + 0.15; v < shelfTo - 0.35; v += 0.45 + R() * 0.35) bx(R() < 0.5 ? "#c9a66b" : "#d4b483", 0.36, 0.22 + R() * 0.22, 0.32 + R() * 0.12, 0.21, 2.425, v);
   }
   // the fridge at the flap end (cold drinks, milk pouches)
   if (fridge) {
@@ -601,6 +762,10 @@ function buildShop(scene: Scene, s: ShopDef, low: boolean, cast: (m: AbstractMes
   bx("#f2f3f4", 0.2, 0.13, 0.02, 0.7, 1.39, inner - 0.01); // switchboard
   // a calendar on the back wall by the shrine (every shop has one)
   if (!low) bx("#f9e79f", 0.01, 0.42, 0.3, 0.02, 2.48, inner - 0.45);
+  // and the wholesaler's calendar on the other side wall, over the sacks
+  const cal = atlasPlane(scene, "calendar", 0.34, 0.5, 96, paintCalendar, "calendar");
+  cal.position = at(1.05, 1.95, -inner + 0.012);
+  cal.rotation.y = s.side < 0 ? Math.PI : 0;
 
   // ---- the patla the crates stand on by day (the crates themselves are carried: Bazaar.ts)
   if (s.crates) {

@@ -218,6 +218,22 @@ describe("the bazaar's shops", () => {
     expect([...problems.values()]).toEqual([]);
   }, 240000);
 
+  it("a busy street through Mission 1's evening: about half the counters with someone at them, every shop selling", () => {
+    for (const seed of [7, 11]) {
+      const w = makeWorld(seed);
+      let samples = 0;
+      let serving = 0;
+      const sold = new Set<string>();
+      play(w, 17.4, 18.9, (t) => {
+        if (Math.round(t / DT) % 30) return;
+        samples++;
+        for (const s of w.bz.shops) if (s.serving) (serving++, sold.add(s.id));
+      });
+      expect(serving / samples, `seed ${seed}: counters busy on average`).toBeGreaterThan(3);
+      expect([...sold].sort(), `seed ${seed}: shops that served someone`).toEqual(w.bz.shops.map((s) => s.id).sort());
+    }
+  }, 240000);
+
   it("on other days too (other customers, other choices): never inside anything, never stuck", () => {
     const problems = new Map<string, string>();
     for (const seed of [11, 23, 42]) {

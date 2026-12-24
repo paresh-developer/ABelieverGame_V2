@@ -9,6 +9,7 @@ import {
   type Shop, type ShopKind, SPOT_U, STRIP_U, WALL, crateIn, crateOut, outYaw, serveV, toLocal,
 } from "./bazaar";
 import { paintShutter } from "./ShopFronts";
+import { ShopPools, setShopGlow } from "./shopGlow";
 
 /**
  * The bazaar's people and moving things (bazaar.ts is the brain; ShopFronts.ts the shops' static dressing).
@@ -887,6 +888,8 @@ export class ShopLife {
   private keepers: Keeper[] = [];
   private people: Person[] = [];
   private views: ShopView[] = [];
+  /** each lit shop's light spilling over its floor and out onto the pavement */
+  private pools: ShopPools;
   private boy: { npc: Npc; body: NpcBody } | null = null;
   private focus = new Vector3();
   private t = 0;
@@ -902,6 +905,11 @@ export class ShopLife {
     this.brain = new Bazaar({ shops, people: PEOPLE });
     for (const s of this.brain.shops) this.views.push(this.shopView(s));
     for (const s of this.views) this.paintShut(s);
+    // the pools run from the back wall (u 0) out past the counter and over the paving, across the room
+    this.pools = new ShopPools(
+      scene,
+      this.views.map(({ s: { def: d } }) => ({ x: d.side * 11, z: d.z, w: d.w - 0.5, yaw: -d.side * (Math.PI / 2) })),
+    );
     // the keepers: the mission's three, and the others in the town's bodies
     const R = rng(2412);
     for (const s of this.brain.shops) {
@@ -928,7 +936,9 @@ export class ShopLife {
       this.keepers.push({ s, npc, body, rig: new PujaRig(npc.model), own, props, shown: null, stool, stoolK: 0 });
     }
     // customers: the people above the shops, in the town's bodies (fewer on phones)
-    const n = level === "low" ? 3 : level === "medium" ? 5 : 7;
+    // (a busy street by evening: about half the counters with someone at them on medium and high)
+    const n = level === "low" ? 4 : level === "medium" ? 8 : 12;
+    this.brain.maxOut = level === "low" ? 3 : level === "medium" ? 6 : 11;
     PEOPLE.slice(0, n).forEach((p, i) => {
       const spec = this.customerSpec(p.kind, p.name, R, i);
       const park = new Vector3(0, -20, -60 - i);
@@ -987,7 +997,7 @@ export class ShopLife {
     const bar = MeshBuilder.CreateBox(`shutterBar_${d.id}`, { width: 0.05, height: 0.05, depth: 2 * inner - 0.1 }, sc);
     bar.material = mat(sc, "#4d5559");
     bar.isPickable = false;
-    const tube = MeshBuilder.CreateCylinder(`tube_${d.id}`, { diameter: 0.035, height: 1.2, tessellation: 6 }, sc);
+    const tube = MeshBuilder.CreateCylinder(`tube_${d.id}`, { diameter: 0.045, height: 1.2, tessellation: 8 }, sc);
     tube.rotation.x = Math.PI / 2;
     const tp = W(s, 1.75, serveV(d), 2.9);
     tube.position.copyFrom(tp);
@@ -1077,7 +1087,8 @@ export class ShopLife {
     return out;
   }
 
-  update(dt: number, hour: number, focus: Vector3) {
+  /** `night` 0..1: how dark the sky is besides the hour (the night toggle, the story's evenings) */
+  update(dt: number, hour: number, focus: Vector3, night = 0) {
     this.t += dt;
     this.frame++;
     this.focus.copyFrom(focus);
@@ -1105,7 +1116,26 @@ export class ShopLife {
       this.boy.npc.update(dt);
     }
     for (const v of this.views) this.stepView(v, dt, near(v.s.def.side * 11, v.s.def.z, 45));
+    this.glow(hour, night);
     this.stepArjun(dt);
+  }
+
+  /** The insides lit by their tubes: each shop's pool, and the inside surfaces' glow (by the open shops' tubes). */
+  private glow(hour: number, night: number) {
+    const ev = clamp01((hour - 16.8) / 1.8);
+    const morn = clamp01((7.2 - hour) / 1.2);
+    const dark = Math.max(clamp01(night), hour >= 16.8 ? ev : hour < 7.2 ? morn : 0);
+    let sum = 0;
+    let open = 0;
+    const levels = this.views.map((v) => {
+      const up = clamp01((v.shut - 0.15) / 0.5);
+      if (up > 0) open++;
+      const l = Bazaar.tube(v.s.light, this.t) * up;
+      sum += l;
+      return l;
+    });
+    setShopGlow(this.scene, open ? sum / open : 0, dark);
+    this.pools.set(levels, dark);
   }
 
   // ---------------------------------------------------------------- Arjun at a counter
@@ -1371,7 +1401,9 @@ export class ShopLife {
     if (close || Math.abs(v.shut - s.shutter) > 0.01) this.paintShut(v);
     // the tube
     const b = Bazaar.tube(s.light, this.t);
-    v.tubeMat.emissiveColor.set(0.9 * b, 0.95 * b, 1.0 * b);
+    // (bright enough to bloom where the graphics have bloom)
+    v.tubeMat.emissiveColor.set(1.7 * b, 1.8 * b, 1.9 * b);
+    v.tubeMat.disableLighting = b > 0.5;
     // the agarbatti: burning down after the morning's lighting, its smoke curling up
     const burning = s.agarbatti > 0 && s.present;
     v.stick?.setEnabled(burning);
