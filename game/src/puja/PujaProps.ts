@@ -3,6 +3,10 @@ import type { PersonModel } from "../npc/PersonModel";
 import { PujaKit } from "./PujaKit";
 import { FLOOR, GANESHA, KALASH, LINGA, SEAT, THALI } from "./place";
 
+/** A thing held fast in the fist (PropDef.follow), turned into the hand's frame: its up (+y) along the hand's x (the
+ *  knuckle line, toward the index), its front (+z: a lota's lip) along the hand's y (ahead, past the knuckles). */
+const IN_FIST = Quaternion.RotationQuaternionFromAxis(new Vector3(0, 0, 1), new Vector3(1, 0, 0), new Vector3(0, 1, 0));
+
 /** Things the hands pick up. */
 export type HandProp =
   | "lota" | "spoon" | "flower" | "bilva" | "akshat" | "dhoop" | "diya" | "aarti" | "ghanta" | "shankh"
@@ -27,6 +31,11 @@ interface PropDef {
   restYaw: number;
   /** Shown only while held (a single flower, a pinch of akshat…). */
   onlyHeld?: boolean;
+  /** Held fast in the fist: it turns with the hand, its axis through the fist's hollow (a lota pours by the wrist
+   *  turning it; kept upright by the wrist too, see PujaRig.steady), instead of keeping its own upright turn while
+   *  the fingers pass through its neck. `p` is its origin from the grip point in the hand's frame (x across the
+   *  knuckles from the little finger to the index, y from the wrist along the hand, z out of the palm's back). */
+  follow?: { p: Vector3 };
 }
 
 interface Held {
@@ -260,25 +269,26 @@ export class PujaProps {
     // copper lota: held at the neck; the lip is 2.6 cm above the origin, the belly below
     {
       const n = add("lota", "fist", [0, 0.0, 0.02], [tp.x - 0.22, F + 0.105, tp.z - 0.05]);
+      this.defs.get("lota")!.follow = { p: new Vector3(-0.018, 0.028, -0.04) };
       K.lathe("lota", [[0, -0.105], [0.035, -0.103], [0.062, -0.07], [0.066, -0.045], [0.05, -0.012], [0.032, 0.004], [0.03, 0.016], [0.04, 0.026]], K.copper(), n, [0, 0, 0], 24);
       K.cyl("lotaWater", 0.002, 0.058, 0.058, K.mat("#bfe3ff", { emissive: 0.3, spec: 0.8 }), n, [0, 0.012, 0], 16);
     }
     // panchapatra spoon (achamani)
     {
-      const n = add("spoon", "pinch", [0, -0.01, 0.03], [tp.x - 0.05, F + 0.02, tp.z - 0.14], 0.4);
+      const n = add("spoon", "pinch", [0, -0.01, 0.01], [tp.x - 0.05, F + 0.02, tp.z - 0.14], 0.4);
       K.box("spoonHandle", 0.008, 0.004, 0.11, K.brass(), n, [0, 0, 0.0]);
       K.sphere("spoonBowl", 0.026, K.brass(), n, [0, -0.004, 0.06], [1, 0.4, 1.2], 8);
     }
     // a single white flower (with akshat on it), shown while held
     {
-      const n = add("flower", "pinch", [0, 0.016, 0.014], [tp.x - 0.06, F + 0.03, tp.z - 0.07], 0, true);
+      const n = add("flower", "pinch", [-0.02, -0.004, -0.041], [tp.x - 0.06, F + 0.03, tp.z - 0.07], 0, true);
       this.blossom(n, new Vector3(0, 0, 0), "white", 0.062);
       // a few grains of akshat on it
       for (let i = 0; i < 4; i++) K.sphere("flowerAkshat", 0.006, K.mat("#fffaf0", { emissive: 0.3 }), n, [Math.cos(i * 1.7) * 0.007, 0.012, Math.sin(i * 1.7) * 0.007], [1, 0.6, 2], 4);
     }
     // both hands full of flowers (mantra pushpanjali): white, marigold, a rose and a hibiscus, heaped in the cupped palms
     {
-      const n = add("flowers", "both", [0, 0.03, 0.02], [tp.x - 0.06, F + 0.03, tp.z - 0.07], 0, true);
+      const n = add("flowers", "both", [0, 0.03, -0.06], [tp.x - 0.06, F + 0.03, tp.z - 0.07], 0, true);
       const heap: [number, number, number, "white" | "marigold" | "hibiscus" | "rose"][] = [
         [0, 0.02, 0, "white"], [0.045, 0.008, 0.012, "marigold"], [-0.045, 0.008, 0.01, "white"], [0.01, 0.006, 0.045, "rose"],
         [0.012, 0.004, -0.042, "marigold"], [-0.03, 0.012, -0.03, "white"], [0.035, 0.014, -0.025, "white"], [-0.025, 0.004, 0.04, "hibiscus"],
@@ -295,12 +305,13 @@ export class PujaProps {
     }
     // a pinch of akshat
     {
-      const n = add("akshat", "pinch", [0, 0.004, 0.006], [tp.x + 0.1, F + 0.03, tp.z + 0.06], 0, true);
+      const n = add("akshat", "pinch", [-0.005, -0.011, -0.004], [tp.x + 0.1, F + 0.03, tp.z + 0.06], 0, true);
       for (let i = 0; i < 6; i++) K.sphere("grain", 0.007, K.mat("#fffaf0", { emissive: 0.3 }), n, [Math.cos(i) * 0.006, 0, Math.sin(i * 1.7) * 0.006], [1, 0.6, 2], 4);
     }
     // three incense sticks, lit
     {
       const n = add("dhoop", "fist", [0, 0.0, 0.0], [tp.x + 0.14, F + 0.12, tp.z - 0.02], 0);
+      this.defs.get("dhoop")!.follow = { p: new Vector3(0, 0.02, -0.02) };
       for (let i = 0; i < 3; i++) {
         const s = K.cyl("dhoopStick", 0.22, 0.004, 0.004, K.mat("#5b2c1a"), n, [(i - 1) * 0.008, 0.08, 0], 5);
         s.rotation.z = (i - 1) * 0.06;
@@ -311,6 +322,7 @@ export class PujaProps {
     {
       // a brass ghee diya on a stem: a wide cup of golden ghee, a cotton wick at the spout, a tall flame
       const n = add("diya", "fist", [0, 0.0, 0.0], [tp.x + 0.0, F + 0.065, tp.z - 0.12], 0);
+      this.defs.get("diya")!.follow = { p: new Vector3(0.04, 0.03, 0.01) };
       K.cyl("diyaStem", 0.09, 0.022, 0.03, K.brass(), n, [0, 0.0, 0], 12);
       K.cyl("diyaFoot", 0.012, 0.075, 0.08, K.brass(), n, [0, -0.05, 0], 18);
       K.torus("diyaKnop", 0.03, 0.012, K.brass(), n, [0, 0.02, 0]);
@@ -323,7 +335,7 @@ export class PujaProps {
     }
     // the camphor aarti: a brass plate with a handle, camphor burning in the middle
     {
-      const n = add("aarti", "fist", [0, 0.0, 0.04], [tp.x - 0.2, F + 0.03, tp.z + 0.12], 0.3);
+      const n = add("aarti", "fist", [-0.012, 0.0, 0.065], [tp.x - 0.2, F + 0.03, tp.z + 0.12], 0.3);
       K.box("aartiHandle", 0.016, 0.01, 0.12, K.brass(), n, [0, 0, -0.02]);
       K.cyl("aartiPlate", 0.01, 0.13, 0.12, K.brass(), n, [0, 0.005, 0.1], 24);
       K.sphere("camphor", 0.025, K.mat("#ffffff", { emissive: 0.6 }), n, [0, 0.016, 0.1], [1, 0.6, 1], 6);
@@ -332,13 +344,14 @@ export class PujaProps {
     // the ghanti (bell) for the left hand
     {
       const n = add("ghanta", "fist", [0, 0.02, 0.0], [tp.x - 0.14, F + 0.08, tp.z + 0.13], 0);
+      this.defs.get("ghanta")!.follow = { p: new Vector3(0, 0.02, 0) };
       K.cyl("ghantaHandle", 0.08, 0.016, 0.02, K.brass(), n, [0, 0.0, 0], 10);
       K.sphere("ghantaKnob", 0.03, K.brass(), n, [0, 0.05, 0], [1, 1.3, 1], 8);
       K.lathe("ghantaBell", [[0.012, 0], [0.03, -0.02], [0.042, -0.06], [0.048, -0.075]], K.brass(), n, [0, -0.035, 0], 20);
     }
     // the shankh (conch), white with a pink mouth
     {
-      const n = add("shankh", "both", [0, 0.06, 0.08], [tp.x - 0.3, F + 0.03, tp.z + 0.02], 1.2);
+      const n = add("shankh", "both", [0, 0.01, 0.12], [tp.x - 0.3, F + 0.03, tp.z + 0.02], 1.2);
       const pts: Vector3[] = [];
       for (let i = 0; i <= 16; i++) {
         const u = i / 16;
@@ -349,7 +362,7 @@ export class PujaProps {
       K.sphere("shankhMouth", 0.05, K.mat("#f2a3a0", { emissive: 0.2 }), n, [0.0, 0.0, 0.07], [0.7, 1, 0.3], 10);
     }
     // a red cloth, folded
-    add("cloth", "palm", [0, 0.012, 0.02], [tp.x + 0.18, F + 0.02, tp.z + 0.12], 0.2);
+    add("cloth", "palm", [0.02, 0.032, -0.02], [tp.x + 0.18, F + 0.02, tp.z + 0.12], 0.2);
     K.box("clothFold", 0.09, 0.012, 0.06, K.mat("#c81d25", { emissive: 0.15 }), this.defs.get("cloth")!.node, [0, 0, 0]);
     K.box("clothBorder", 0.09, 0.013, 0.012, K.mat("#e0b030", { spec: 0.5 }), this.defs.get("cloth")!.node, [0, 0, 0.025]);
     // the janeu, coiled
@@ -358,7 +371,7 @@ export class PujaProps {
     K.torus("janeuCoil2", 0.042, 0.004, K.mat("#f5c518", { emissive: 0.3 }), this.defs.get("janeu")!.node, [0, 0.004, 0]);
     // the naivedya plate: sheera, a banana, a sweet
     {
-      const n = add("naivedya", "both", [0, 0.03, 0.1], [tp.x - 0.38, F + 0.01, tp.z - 0.12], 0);
+      const n = add("naivedya", "both", [0, 0.0, 0.02], [tp.x - 0.38, F + 0.01, tp.z - 0.12], 0);
       K.cyl("naivPlate", 0.01, 0.17, 0.16, K.brass(), n, [0, 0, 0], 24);
       K.sphere("sheera", 0.08, K.mat("#e7a93a", { emissive: 0.2 }), n, [0.02, 0.02, 0], [1, 0.45, 1], 12);
       for (let i = 0; i < 4; i++) K.sphere("kaju", 0.012, K.mat("#f1e3c2"), n, [0.02 + Math.cos(i * 1.6) * 0.022, 0.038, Math.sin(i * 1.6) * 0.022], [1, 0.6, 1.4], 4);
@@ -381,7 +394,7 @@ export class PujaProps {
     }
     // prasad: a little sheera on a piece of banana leaf, given at the end
     {
-      const n = add("prasad", "pinch", [0, 0.0, 0.02], [tp.x - 0.38, F + 0.03, tp.z - 0.12], 0, true);
+      const n = add("prasad", "pinch", [-0.02, -0.01, 0.0], [tp.x - 0.38, F + 0.03, tp.z - 0.12], 0, true);
       K.leaf("prasadLeaf", 0.06, 0.045, K.mat("#4a9a3c", { emissive: 0.08, spec: 0.3 }), n).position.z = -0.03;
       K.sphere("prasadSheera", 0.034, K.mat("#e9a83a", { emissive: 0.25 }), n, [0, 0.008, 0], [1, 0.5, 1], 8);
     }
@@ -393,7 +406,9 @@ export class PujaProps {
       BOWLS.forEach((id, i) => {
         const at = Vector3.TransformCoordinates(new Vector3(-0.19 + i * 0.095, 0.012, 0), tray.getWorldMatrix());
         // held at the near rim between thumb and fingers; the bowl sits in front of the hand
-        const n = add(id, "pinch", [0, -0.03, 0.048], [at.x, at.y, at.z], tray.rotation.y);
+        const n = add(id, "pinch", [-0.053, -0.01, 0.02], [at.x, at.y, at.z], tray.rotation.y);
+        // held fast by the rim (thumb inside it, fingers under), turned with the hand: the wrist tips it to pour
+        this.defs.get(id)!.follow = { p: new Vector3(-0.05, 0.04, 0.04) };
         K.lathe("katori", [[0, 0], [0.028, 0.003], [0.044, 0.02], [0.047, 0.034], [0.05, 0.036]], K.brass(), n, [0, 0, 0], 20);
         const look = id === "sugar"
           ? K.mat(cols[i], { emissive: 0.25, spec: 0.2 })
@@ -443,6 +458,7 @@ export class PujaProps {
     for (const h of [...this.held]) this.put(h.id);
   }
 
+  private basis = new Quaternion();
   private returning: { id: HandProp; t: number; from: Vector3; fromQ: Quaternion }[] = [];
 
   /** Where a prop's working end is now (the lota's lip, the flame, the incense tip), world. */
@@ -519,6 +535,17 @@ export class PujaProps {
       const off = Vector3.Zero();
       d.off.rotateByQuaternionToRef(Quaternion.RotationYawPitchRoll(yaw, 0, 0), off);
       const target = p.add(off);
+      const B = d.follow ? skin?.handBasis(h.side, this.basis) : null;
+      if (B && d.follow) {
+        // held fast: its up along the knuckle line (thumb side up), its lip ahead along the hand
+        h.k = Math.min(1, h.k + dt / 0.28);
+        const k = h.k * h.k * (3 - 2 * h.k);
+        const qT = B.multiply(IN_FIST);
+        const pT = p.add(d.follow.p.rotateByQuaternionToRef(B, new Vector3()));
+        Vector3.LerpToRef(h.from, pT, k, d.node.position);
+        d.node.rotationQuaternion = Quaternion.Slerp(h.fromQ, qT, k);
+        continue;
+      }
       h.k = Math.min(1, h.k + dt / 0.28);
       const k = h.k * h.k * (3 - 2 * h.k);
       Vector3.LerpToRef(h.from, target, k, d.node.position);

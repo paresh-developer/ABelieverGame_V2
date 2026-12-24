@@ -62,7 +62,9 @@ const SANCTUM_DOOR = new Vector3(0, DECK, 13.35);
 const GATE = new Vector3(0, 0, -13.2);
 const WEAVER = new Vector3(24.6, 0, 23.2);
 /** The queue for darshan: inside the gate, up the path to the steps. */
-const QUEUE = (i: number) => new Vector3(1.5, 0, -4.2 - i * 0.95);
+export const QUEUE = (i: number) => new Vector3(1.5, 0, -4.2 - i * 0.95);
+/** Where the townsfolk stand for the aarti Arjun leads: either side of Nandi (whose stone is at x ±0.58, z 8.1–10.1), clear of the mandapa seats at x ±4.4. */
+export const gatherSpot = (i: number) => new Vector3([-2.6, -1.3, 1.3, 2.6][i % 4], DECK, 9.6 - Math.floor(i / 4) * 1.1);
 
 const person = (name: string, glb: string, female: boolean, extra: Partial<PersonSpec> = {}): PersonSpec => ({
   name,
@@ -790,7 +792,7 @@ export class Story {
       if (on) {
         n.model.root.setEnabled(true);
         n.frozen = true;
-        n.place(new Vector3(-1.6 + (i % 3) * 1.5, DECK, 9.6 - Math.floor(i / 3) * 1.1), 0);
+        n.place(gatherSpot(i), 0);
         n.model.setPose("pranam");
       } else {
         n.model.setPose("none");

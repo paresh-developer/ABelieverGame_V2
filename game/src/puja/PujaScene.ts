@@ -1,4 +1,4 @@
-import { AbstractMesh, Color3, type IParticleSystem, Mesh, MeshBuilder, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import { AbstractMesh, Color3, type IParticleSystem, Mesh, MeshBuilder, Quaternion, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
 import { Control, Ellipse, Rectangle, StackPanel, TextBlock } from "@babylonjs/gui";
 import type { AudioSynth } from "../audio/AudioSynth";
 import { type Voice, voiceProfile } from "../audio/Voice";
@@ -78,6 +78,12 @@ const WATER = new Color3(0.78, 0.9, 1.0);
 /** Wrist turn that shows a flower held up between the fingers to the camera (measured on the Blender body). */
 const HOLD_UP_WT = -0.8;
 const TILAK_UP = 0.152;
+/** The shankh in both hands: how far each palm is from its middle, and the hands' shape round its shell. */
+/** The lota's fist: the forearm turned so the thumb is up (the neck upright in the fist), measured on Arjun. */
+const LOTA_WT = -1.1;
+const LOTA_C = 0.65;
+const SHANKH_HALF = 0.065;
+const SHANKH_HAND = { c: 0.6, wt: -0.5, t: 0.4 };
 const TILAK_OUT = 0.13;
 const KALAVA_UP = 0.05;
 const KALAVA_D = 0.086;
@@ -599,10 +605,11 @@ export class PujaScene {
         const pRight = new Vector3(Math.cos(pr.model.root.rotation.y), 0, -Math.sin(pr.model.root.rotation.y));
         const restAt = pr.point("lap").add(up.scale(0.12));
         const at = Vector3.Lerp(restAt, mouth, lift);
-        pr.reach(1, at.add(pRight.scale(0.05)), 0.3);
-        pr.reach(0, at.add(pRight.scale(-0.05)), 0.3);
-        pr.shape(1, "cup");
-        pr.shape(0, "cup");
+        // held by its sides, palms facing each other round the shell (cupped palms-up hands sat inside it)
+        pr.reach(1, at.add(pRight.scale(SHANKH_HALF)), 0.3);
+        pr.reach(0, at.add(pRight.scale(-SHANKH_HALF)), 0.3);
+        pr.shape(1, "cup", SHANKH_HAND);
+        pr.shape(0, "cup", SHANKH_HAND);
         pr.set({ hd: -0.25 * lift });
         P.tilt.set("shankh", { pitch: -0.35 * lift, roll: 0, yaw: 0 });
         if (lift > 0.9 && this.once("blow")) pa.shankh(Math.max(1.8, s.dur * 0.5));
@@ -709,7 +716,7 @@ export class PujaScene {
       case "water": {
         const h = s.id === "padya" ? L.yoniTop - FLOOR + 0.22 : s.id === "arghya" ? L.top - FLOOR + 0.1 : L.top - FLOOR + 0.16;
         const dist = s.id === "padya" ? 0.36 : 0.24;
-        this.pourFrom(A, "lota", over(dist, h), u, WATER, 0.007, 1);
+        this.pourFrom(A, "lota", over(dist, h), u, WATER, 0.007, 1, false, dt);
         break;
       }
       case "abhishek": {
@@ -735,7 +742,7 @@ export class PujaScene {
           // milk, curd, ghee, honey, sugar: each poured from its own katori, held at the rim
           P.drainBowl(seg, smooth(span(f, 0.3, 0.88)));
           this.pourFrom(A, BOWLS[seg], over(0.2, L.top - FLOOR + 0.13), f, L1.col, L1.thick, L1.flow, false);
-        } else this.pourFrom(A, "lota", over(0.22, L.top - FLOOR + 0.15), f, L1.col, L1.thick, L1.flow, f > 0.95);
+        } else this.pourFrom(A, "lota", over(0.22, L.top - FLOOR + 0.15), f, L1.col, L1.thick, L1.flow, f > 0.95, dt);
         break;
       }
       case "cloth":
@@ -804,7 +811,9 @@ export class PujaScene {
         const r = 0.11;
         const circ = centre.add(right.scale(Math.sin(th) * r)).add(up.scale(Math.cos(th) * r));
         A.reach(1, Vector3.Lerp(chest.add(fwd.scale(0.15)), circ, k), 0.35);
-        A.shape(1, "fist");
+        // the sticks / the lamp's stem upright in a thumb-up fist, kept upright by the wrist as the hand circles
+        A.shape(1, "fist", { wt: LOTA_WT, c: id === "dhoop" ? 0.95 : 0.8, t: 0.9 });
+        if (P.isHeld(id)) A.steady(1, P.upOf(id), Vector3.Up(), dt);
         reachLean(k * 0.8);
         A.look(lmid);
         this.ghanta(A, dt, ringing);
@@ -1032,9 +1041,13 @@ export class PujaScene {
     const fwd = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
     const right = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
     if (!P.isHeld("ghanta")) P.take("ghanta", m, 0);
-    R.reach(0, R.point("chest").add(fwd.scale(0.2)).add(right.scale(-0.2)).add(new Vector3(0, 0.02, 0)), 0.3);
-    R.shape(0, "bell", { wt: 0.2 + (ringing ? Math.sin(this.t * 17) * 0.5 : 0) });
-    P.tilt.set("ghanta", { pitch: 0, roll: ringing ? Math.sin(this.t * 17) * 0.4 : 0, yaw: 0 });
+    R.reach(0, R.point("chest").add(fwd.scale(0.2)).add(right.scale(-0.27)).add(new Vector3(0, 0.02, 0)), 0.3);
+    // the handle upright in a thumb-up fist, the bell hanging below; rung by the forearm's quick turn
+    const ring = ringing ? Math.sin(this.t * 17) : 0;
+    R.shape(0, "bell", { wt: LOTA_WT + ring * 0.3, t: 0.9 });
+    P.tilt.set("ghanta", { pitch: 0, roll: ring * 0.3, yaw: 0 });
+    // (kept upright on the whole: the quick ringing turn is the forearm's, and the wrist lets it be)
+    if (P.isHeld("ghanta")) R.steady(0, P.upOf("ghanta"), Vector3.Up().rotateByQuaternionToRef(Quaternion.RotationYawPitchRoll(yaw, 0, ring * 0.3), new Vector3()), dt);
     if (!ringing) return;
     this.ghT -= dt;
     if (this.ghT <= 0) {
@@ -1066,7 +1079,7 @@ export class PujaScene {
    * linga, tilt, pour, set it straight and bring it back. While you let go of E in a "hold" step the
    * vessel comes upright and stops pouring, so nothing pours on by itself.
    */
-  private pourFrom(R: PujaRig, id: HandProp, over: Vector3, u: number, col: Color3, thick: number, flow: number, last = false) {
+  private pourFrom(R: PujaRig, id: HandProp, over: Vector3, u: number, col: Color3, thick: number, flow: number, last = false, dt = 1 / 60) {
     const b = this.built!;
     const P = b.props;
     const m = R.model;
@@ -1077,7 +1090,8 @@ export class PujaScene {
     const k = hump(u, 0.02, 0.98, 0.14);
     const tilt = hump(u, 0.18, 0.88, 0.16) * this.holdK;
     R.reach(1, Vector3.Lerp(R.point("chest").add(fwd.scale(0.16)).add(new Vector3(0, -0.06, 0)), over, k), 0.35);
-    R.shape(1, lota ? "fist" : "pinch");
+    // (the lota's fist starts turned thumb-up, as a lota is held by its neck; the wrist does the rest, see below)
+    R.shape(1, lota ? "fist" : "pinch", lota ? { wt: LOTA_WT, c: LOTA_C, t: 0.9 } : { wt: LOTA_WT, t: 0.9 });
     R.lean(0.05 + 0.34 * k);
     R.look(new Vector3(LINGA.pos.x, LINGA.top, LINGA.pos.z));
     // toward the linga: the tilt is about the axis across the line from the hand to the linga
@@ -1087,6 +1101,12 @@ export class PujaScene {
     const turn = Math.atan2(to.x, to.z) - yaw;
     // a katori is shallow: it pours at a smaller tilt than the lota
     P.tilt.set(id, { pitch: tilt * (lota ? 1.75 : 1.25), roll: 0, yaw: turn });
+    {
+      // the lota (in the fist) and a katori (by its rim) are held fast: the wrist keeps it upright, then tips it
+      // toward the linga to pour
+      const want = Vector3.Up().rotateByQuaternionToRef(Quaternion.RotationYawPitchRoll(yaw + turn, tilt * (lota ? 1.75 : 1.25), 0), new Vector3());
+      R.steady(1, P.upOf(id), want, dt);
+    }
     const rate = this.phase === "do" ? smooth((tilt - 0.45) / 0.4) * flow : 0;
     const lip = P.tipOf(id);
     const dir = P.upOf(id).scale(0.3).add(lip.subtract(hand).normalize()).normalize();
