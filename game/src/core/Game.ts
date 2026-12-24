@@ -228,6 +228,7 @@ export class Game implements GameCtx {
       dairy: this.mission.dairyman,
     });
     this.shops.missionHas = (id) => this.mission.keeperBusy(id);
+    this.shops.setArjun(this.player.model);
     this.temple = new TempleLife(this, this.mission, lowGfx);
     this.hookVoices();
     this.registerGhat();

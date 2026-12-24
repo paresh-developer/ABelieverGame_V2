@@ -1,7 +1,7 @@
 import { Mesh, MeshBuilder, type AbstractMesh, type Scene, Vector3 } from "@babylonjs/core";
 import { atlasPlane, box, cyl, mat, rng, sign, sphere } from "../core/helpers";
 import {
-  COUNTER, CRATE, DOORS, ROOM_D, SHELF_D, SHOPS, WALL, crateOut, counterSpan, outYaw, sackV, serveV, stripSpan, type ShopDef, type ShopKind,
+  COUNTER, CRATE, DOORS, LOTA, ROOM_D, SHELF_D, SHOPS, TUB, WALL, crateOut, counterSpan, outYaw, sackV, serveV, stripSpan, type ShopDef, type ShopKind,
 } from "./bazaar";
 
 /**
@@ -63,11 +63,12 @@ const GOODS: Record<ShopKind, { cols: string[]; kind: "packets" | "boxes" | "tin
     { cols: ["#a04000", "#ba4a00", "#873600"], kind: "jars" },
     { cols: ["#d4ac0d", "#b7950b", "#c0392b", "#a93226"], kind: "tins" },
   ],
-  pan: [
-    { cols: ["#e74c3c", "#f1c40f", "#3498db", "#2ecc71"], kind: "packets" },
-    { cols: ["#a9cce3", "#f9e79f", "#abebc6", "#f5b7b1"], kind: "jars" },
-    { cols: ["#c0392b", "#196f3d", "#f39c12", "#1a5276"], kind: "bottles" },
-    { cols: ["#f4d03f", "#dc7633", "#5dade2"], kind: "packets" },
+  // phone boxes, chargers and covers in blister packs, earphones on cards
+  mobile: [
+    { cols: ["#fdfefe", "#f2f3f4", "#17202a", "#d6eaf8"], kind: "boxes" },
+    { cols: ["#e74c3c", "#2e86c1", "#f1c40f", "#17202a", "#8e44ad"], kind: "packets" },
+    { cols: ["#fdfefe", "#d0d3d4", "#212f3d"], kind: "boxes" },
+    { cols: ["#1abc9c", "#e67e22", "#2e86c1", "#c0392b"], kind: "packets" },
   ],
   dairy: [
     { cols: ["#f7dc6f", "#f4d03f", "#f1c40f"], kind: "tins" },
@@ -75,11 +76,12 @@ const GOODS: Record<ShopKind, { cols: string[]; kind: "packets" | "boxes" | "tin
     { cols: ["#f9e79f", "#fcf3cf", "#fdfefe"], kind: "jars" },
     { cols: ["#2e86c1", "#5dade2", "#fdfefe"], kind: "packets" },
   ],
-  cloth: [
-    { cols: ["#c0392b", "#f1c40f", "#8e44ad", "#16a085", "#e67e22"], kind: "cloth" },
-    { cols: ["#fdfefe", "#f5eef8", "#fef9e7", "#eaf2f8"], kind: "cloth" },
-    { cols: ["#1a5276", "#7b241c", "#145a32", "#4a235a", "#b9770e"], kind: "cloth" },
-    { cols: ["#e6b0aa", "#d7bde2", "#a9cce3", "#a3e4d7", "#f9e79f"], kind: "cloth" },
+  // paint tins, boxes of bulbs and locks, tools hanging, coils of wire
+  hardware: [
+    { cols: ["#c0392b", "#2e86c1", "#f4d03f", "#27ae60", "#fdfefe"], kind: "tins" },
+    { cols: ["#e67e22", "#fdfefe", "#2e4053", "#f1c40f"], kind: "boxes" },
+    { cols: ["#7f8c8d", "#95a5a6", "#566573", "#b3b6b7"], kind: "steel" },
+    { cols: ["#c0392b", "#1f618d", "#f39c12", "#1e8449"], kind: "packets" },
   ],
   chai: [
     { cols: ["#c8ccd0", "#b3b6b7", "#d5d8dc"], kind: "steel" },
@@ -197,7 +199,7 @@ function paintStrips(kind: ShopKind) {
   return (ctx: CanvasRenderingContext2D, W: number, H: number) => {
     const R = rng(kind.charCodeAt(1) * 31);
     ctx.clearRect(0, 0, W, H);
-    const cols = kind === "medical" ? ["#fdfefe", "#aed6f1", "#f9e79f"] : kind === "pan" ? ["#e74c3c", "#27ae60", "#f1c40f", "#8e44ad"] : ["#c0392b", "#1f618d", "#f39c12", "#7d3c98", "#16a085"];
+    const cols = kind === "medical" ? ["#fdfefe", "#aed6f1", "#f9e79f"] : kind === "mobile" ? ["#17202a", "#e74c3c", "#2e86c1", "#f1c40f", "#8e44ad", "#fdfefe"] : ["#c0392b", "#1f618d", "#f39c12", "#7d3c98", "#16a085"];
     const n = 7;
     const cw = W / n;
     for (let i = 0; i < n; i++) {
@@ -356,13 +358,19 @@ function floorStock(s: ShopDef, k: ReturnType<typeof kit>, low: boolean) {
       }
       return;
     }
-    case "cloth": {
-      // bolts of cloth stacked on their sides
-      const cols = ["#7b241c", "#1a5276", "#f4d03f", "#145a32", "#f5eef8"];
+    case "hardware": {
+      // paint tins stacked (the one in front is where he takes a dabbo from), a bundle of PVC pipe on its side
+      const cols = ["#c0392b", "#2e86c1", "#fdfefe", "#f4d03f", "#27ae60"];
       for (let i = 0; i < 5; i++) {
-        const m = cy(cols[i], 0.16, 0.16, 0.7, 0.9, 0.08 + (i % 2) * 0.16 + Math.floor(i / 2) * 0.16, sv - 0.25 + (i % 3) * 0.2, 8);
+        const v = sv - 0.28 + (i % 3) * 0.28;
+        const y = i < 3 ? 0 : 0.3;
+        cy(cols[i], 0.24, 0.24, 0.29, 0.85 + (i < 3 ? 0 : 0.0), y, i < 3 ? v : v + 0.14, 10);
+        cy("#b3b6b7", 0.245, 0.245, 0.012, 0.85, y + 0.29, i < 3 ? v : v + 0.14, 10);
+      }
+      for (let i = 0; i < (low ? 2 : 5); i++) {
+        const m = cy("#ecf0f1", 0.05, 0.05, 1.3, 0.45 + (i % 3) * 0.055, 0.03 + Math.floor(i / 3) * 0.05, sv, 6);
         m.rotation.x = Math.PI / 2;
-        m.position.y = 0.1 + Math.floor(i / 2) * 0.16;
+        m.position.y = 0.035 + Math.floor(i / 3) * 0.05;
       }
       return;
     }
@@ -425,8 +433,7 @@ function buildShop(scene: Scene, s: ShopDef, low: boolean, cast: (m: AbstractMes
     for (let i = 0; i < 6; i++) {
       const v = -inner + 0.3 + R() * (sw - 0.6);
       const y = [0.45, 0.95, 1.45][i % 3] + 0.025;
-      if (s.id === "cloth") bx(cols[i % cols.length], 0.3, 0.2, 0.28, 0.25, y, v);
-      else bx(cols[i % cols.length], 0.14, 0.18 + R() * 0.1, 0.1 + R() * 0.08, 0.3, y, v);
+      bx(cols[i % cols.length], 0.14, 0.18 + R() * 0.1, 0.1 + R() * 0.08, 0.3, y, v);
     }
   }
   // the fridge at the flap end (cold drinks, milk pouches)
@@ -461,13 +468,13 @@ function buildShop(scene: Scene, s: ShopDef, low: boolean, cast: (m: AbstractMes
   const cm = (c0 + c1) / 2;
   const cu = (COUNTER.u0 + COUNTER.u1) / 2;
   const cd = COUNTER.u1 - COUNTER.u0;
-  const glass = s.id === "sweets" || s.id === "medical";
+  const glass = s.id === "sweets" || s.id === "medical" || s.id === "mobile";
   const body = s.id === "chai" || s.id === "dairy" ? "#b8bec3" : wood;
   if (glass) {
     bx(wood, cd, 0.45, cl, cu, 0, cm, { physics: true }).scaling.y = 1;
     bx("#efe6d6", cd + 0.02, 0.03, cl + 0.02, cu, 0.45, cm);
     // trays of sweets (or rows of medicine boxes) behind the glass
-    const cols = s.id === "sweets" ? ["#c58b3a", "#efe0b9", "#e67e22", "#f4d03f", "#a04000", "#f5cba7"] : ["#fdfefe", "#d6eaf8", "#fadbd8", "#d5f5e3"];
+    const cols = s.id === "sweets" ? ["#c58b3a", "#efe0b9", "#e67e22", "#f4d03f", "#a04000", "#f5cba7"] : s.id === "mobile" ? ["#17202a", "#1c2833", "#212f3d", "#17202a"] : ["#fdfefe", "#d6eaf8", "#fadbd8", "#d5f5e3"];
     const n = Math.max(3, Math.floor(cl / 0.55));
     for (let i = 0; i < n; i++) {
       const v = c0 + (cl / n) * (i + 0.5);
@@ -512,9 +519,9 @@ function buildShop(scene: Scene, s: ShopDef, low: boolean, cast: (m: AbstractMes
   qr.rotation.y = yaw;
   bx("#3b3b3b", 0.04, 0.02, 0.1, COUNTER.u1 - 0.12, top, mid + 0.62);
 
-  // ---- jars of loose goods along the counter top (kirana, pan, sweets, chai)
-  if (s.id === "kirana" || s.id === "pan" || s.id === "sweets" || s.id === "chai") {
-    const fills = s.id === "kirana" ? ["#8b5a2b", "#d4ac0d", "#e67e22", "#7dbb3f", "#c0392b"] : s.id === "pan" ? ["#e74c3c", "#27ae60", "#f1c40f", "#8e44ad"] : ["#d68910", "#c58b3a", "#f5cba7"];
+  // ---- jars of loose goods along the counter top (kirana, sweets, chai; nails and screws at the hardware shop)
+  if (s.id === "kirana" || s.id === "hardware" || s.id === "sweets" || s.id === "chai") {
+    const fills = s.id === "kirana" ? ["#8b5a2b", "#d4ac0d", "#e67e22", "#7dbb3f", "#c0392b"] : s.id === "hardware" ? ["#7f8c8d", "#566573", "#a6acaf", "#b7950b"] : ["#d68910", "#c58b3a", "#f5cba7"];
     const n = s.id === "kirana" ? 5 : 3;
     for (let i = 0; i < n; i++) {
       const v = mid - 0.7 - i * 0.2;
@@ -533,11 +540,17 @@ function buildShop(scene: Scene, s: ShopDef, low: boolean, cast: (m: AbstractMes
     cy("#b0b0b0", 0.18, 0.26, 0.24, COUNTER.u0 + 0.25, top + 0.08, mid + 0.3, 10);
     bx("#c8ccd0", 0.22, 0.015, 0.3, COUNTER.u0 + 0.3, top, mid - 0.2);
     for (let i = 0; i < 6; i++) cy("#d6eaf8", 0.055, 0.045, 0.08, COUNTER.u0 + 0.24 + (i % 2) * 0.1, top + 0.015, mid - 0.32 + Math.floor(i / 2) * 0.11, 6);
+    // the steel tub of water the glasses are rinsed in
+    cy("#b3b6b7", 0.27, 0.22, 0.1, TUB.u, top, mid + TUB.dv, 12);
+    cy("#7fb3d5", 0.25, 0.25, 0.005, TUB.u, top + 0.085, mid + TUB.dv, 12);
   }
   // ---- the flower counter: loose marigolds and roses heaped, garlands hanging from the rod
   if (s.id === "flowers") {
     for (let i = 0; i < (low ? 4 : 8); i++) sphere(scene, i % 3 ? "#f39c12" : i % 2 ? "#f1c40f" : "#c0392b", 0.22, k.X(COUNTER.u0 + 0.25 + (i % 2) * 0.12), top + 0.06, k.Z(mid + 0.25 + Math.floor(i / 2) * 0.12), 5).scaling.y = 0.5;
     bx("#3b3b3b", 0.02, 0.02, 1.0, 1.25, 1.96, mid + 0.95);
+    // the little brass lota of water for the garlands
+    cy("#b88a2e", 0.06, 0.085, 0.1, LOTA.u, top, mid + LOTA.dv, 8);
+    cy("#b88a2e", 0.07, 0.05, 0.025, LOTA.u, top + 0.1, mid + LOTA.dv, 8);
     for (let i = 0; i < 4; i++) {
       const g = MeshBuilder.CreateTorus("garland", { diameter: 0.26, thickness: 0.06, tessellation: low ? 8 : 12 }, scene);
       g.position = at(1.25, 1.82, mid + 0.55 + i * 0.25);
@@ -546,23 +559,29 @@ function buildShop(scene: Scene, s: ShopDef, low: boolean, cast: (m: AbstractMes
       g.material = mat(scene, i % 2 ? "#f1c40f" : "#f39c12");
     }
   }
-  // ---- the pan counter: the leaves under a wet red cloth, the little brass katoris
-  if (s.id === "pan") {
-    bx("#a93226", 0.32, 0.03, 0.4, COUNTER.u0 + 0.25, top, mid);
-    for (let i = 0; i < 4; i++) cy("#b88a2e", 0.06, 0.05, 0.03, COUNTER.u0 + 0.12 + (i % 2) * 0.1, top, mid + 0.28 + Math.floor(i / 2) * 0.08, 6);
+  // ---- the mobile shop: two phones and a repair mat on the glass, a "Recharge" card, a rack of covers by the front
+  if (s.id === "mobile") {
+    bx("#1b2631", 0.22, 0.004, 0.3, COUNTER.u0 + 0.2, top, mid - 0.25);
+    for (let i = 0; i < 2; i++) bx("#17202a", 0.07, 0.01, 0.145, COUNTER.u0 + 0.12 + i * 0.12, top + 0.004, mid - 0.25, { name: "phone" });
+    bx("#2e86c1", 0.01, 0.16, 0.24, COUNTER.u1 - 0.05, top + 0.08, mid - 0.7);
+    bx("#555", 0.02, 1.0, 0.02, ROOM_D - 0.1, 1.0, c0 + 0.15);
+    const cols = ["#17202a", "#e74c3c", "#2e86c1", "#f1c40f", "#8e44ad"];
+    for (let i = 0; i < (low ? 3 : 8); i++) bx(cols[i % cols.length], 0.01, 0.15, 0.075, ROOM_D - 0.1, 0.65 + Math.floor(i / 2) * 0.17, c0 + 0.09 + (i % 2) * 0.12);
   }
-  // ---- the cloth shop: a white sheet on the floor behind the counter and a bolster against the shelves
-  if (s.id === "cloth") {
-    bx("#f4f1ea", 0.9, 0.01, 1.6, 0.95, 0.03, mid);
-    const bol = cy("#f4f1ea", 0.22, 0.22, 0.6, 0.6, 0.11, mid, 8);
-    bol.rotation.x = Math.PI / 2;
-    bol.position.y = 0.14;
-    // dupattas hanging at the front
-    for (const [i, col] of [[0, "#c0392b"], [1, "#8e44ad"], [2, "#f1c40f"]] as const) bx(col, 0.01, 0.9, 0.3, ROOM_D - 0.08, 1.5, c0 + 0.25 + i * 0.34);
+  // ---- the hardware shop: buckets and a coil of rope hanging at the front, a hand saw on the wall
+  if (s.id === "hardware") {
+    bx("#555", 0.02, 0.02, 1.2, ROOM_D - 0.08, 2.46, c0 + 0.7);
+    for (let i = 0; i < 3; i++) cy(["#2e86c1", "#c0392b", "#27ae60"][i], 0.26, 0.2, 0.24, ROOM_D - 0.1, 2.12, c0 + 0.3 + i * 0.36, 10);
+    if (!low) {
+      const rope = MeshBuilder.CreateTorus("rope", { diameter: 0.3, thickness: 0.05, tessellation: 10 }, scene);
+      rope.position = at(ROOM_D - 0.12, 1.7, c0 + 1.25);
+      rope.rotation.z = Math.PI / 2;
+      rope.material = mat(scene, "#c9a66b");
+    }
   }
 
   // ---- strips of sachets hanging at the front, over the wall end of the counter
-  if (s.id === "kirana" || s.id === "pan" || s.id === "medical") {
+  if (s.id === "kirana" || s.id === "mobile" || s.id === "medical") {
     bx("#555", 0.02, 0.02, 1.25, ROOM_D - 0.06, 2.46, c0 + 0.75);
     const st = atlasPlane(scene, "pouchStrips", 1.2, 0.8, 96, paintStrips(s.id), `strips|${s.id}`);
     st.position = at(ROOM_D - 0.06, 2.04, c0 + 0.75);

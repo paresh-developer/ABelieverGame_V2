@@ -268,6 +268,59 @@ describe("the bazaar's shops", () => {
     expect([...problems.values()]).toEqual([]);
   }, 120000);
 
+  it("Mission 1 at the counters: the garland sprinkled, the ghee ladled and weighed, the chai glass back and rinsed", async () => {
+    for (const [id, item, x, z, want] of [
+      ["flowers", "haar", -8.4, -73, ["sprinkle", "total", "handover"]],
+      ["dairy", "ghee", 8.4, -85, ["scoop", "weigh", "pack", "total", "handover"]],
+      ["chai", "chai", -8.4, -61, ["pour", "handover", "boil", "takeGlass", "rinse", "total"]],
+    ] as const) {
+      const w = makeWorld(5, { x, z });
+      play(w, 17.3, 17.5);
+      const s = w.bz.shop(id)!;
+      let tries = 0;
+      while (!w.bz.canEngage(id) && tries++ < 3000) play(w, 17.5, 17.5 + DT / 60);
+      expect(w.bz.engage(id), id).toBe(true);
+      const { total, handed } = w.bz.serveArjun(id, item);
+      let gotTotal = false, gotHand = false;
+      void total.then(() => (gotTotal = true));
+      void handed.then(() => (gotHand = true));
+      const kinds: string[] = [];
+      const problems = new Map<string, string>();
+      for (let i = 0; i < 1500 && !(gotHand && gotTotal); i++) {
+        play(w, 17.6, 17.6 + DT / 60, () => check(w, problems, i * DT));
+        await Promise.resolve();
+        if (kinds[kinds.length - 1] !== s.act.kind) kinds.push(s.act.kind);
+      }
+      expect(gotTotal && gotHand, `${id}: ${kinds.join(" ")}`).toBe(true);
+      // the steps in this order (others may come between: walks, turns)
+      let k = 0;
+      for (const a of kinds) if (a === want[k]) k++;
+      expect(k, `${id} chain ${kinds.join(" ")}`).toBe(want.length);
+      if (id === "chai") {
+        // the glass came back before the bill: nothing left in Arjun's hand, his glass rinsed
+        expect(s.arjunHas).toBe("none");
+      } else expect(s.arjunHas).toBe(id === "flowers" ? "garland" : "tin");
+      w.bz.arjunPays(id, "cash", item === "haar" ? 60 : item === "ghee" ? 120 : 10);
+      w.bz.release(id);
+      play(w, 17.7, 17.8);
+      expect([...problems.values()], id).toEqual([]);
+    }
+  }, 240000);
+
+  it("a customer's cutting chai: drunk at the stall, the glass handed back and rinsed before the next", () => {
+    const w = makeWorld(11, { x: -8, z: -62 });
+    let back = 0, rinse = 0;
+    play(w, 7.5, 10.5);
+    for (const c of w.bz.customers) {
+      back += c.log.filter((e) => e === "glassBack").length;
+      rinse += c.log.filter((e) => e === "rinse").length;
+    }
+    const chai = w.bz.shop("chai")!;
+    expect(chai.sold, "chai sold").toBeGreaterThan(0);
+    expect(back, "glasses back").toBeGreaterThan(0);
+    expect(rinse).toBe(back);
+  }, 120000);
+
   it("far from Arjun nobody comes down; the keepers keep their hours", () => {
     const w = makeWorld(9, { x: 0, z: 30 });
     play(w, 7.5, 10);

@@ -50,7 +50,7 @@ const DOOR_U = 0.25;
 /** The two lines through a stair door's corridor (out, in), either side of its middle. */
 const DOOR_LINE = 0.4;
 
-export type ShopKind = "chai" | "flowers" | "sweets" | "kirana" | "pan" | "medical" | "dairy" | "cloth";
+export type ShopKind = "chai" | "flowers" | "sweets" | "kirana" | "mobile" | "medical" | "dairy" | "hardware";
 export type Held =
   | "none" | "scoop" | "packet" | "parcel" | "box" | "jar" | "tin" | "pouch" | "garland" | "cone" | "glass" | "kettle"
   | "note" | "coins" | "toffee" | "phone" | "cloth" | "agarbatti" | "crate" | "pen" | "leaf" | "strip" | "fold" | "tiffin";
@@ -121,6 +121,12 @@ const I = (id: string, name: string, price: number, unit: string, at: Place, giv
   id, name, price, unit, at, give, stock, back, ...o,
 });
 
+/** The chai stall's tub of water the glasses are rinsed in, and the stove (u, v from the serving point, h). */
+export const TUB = { u: COUNTER.u0 + 0.22, dv: -0.5, h: COUNTER.h + 0.06 };
+export const STOVE = { u: COUNTER.u0 + 0.25, dv: 0.3, h: COUNTER.h + 0.3 };
+/** The flower stall's little lota of water, sprinkled on a garland before it is given (keeps it fresh). */
+export const LOTA = { u: COUNTER.u0 + 0.12, dv: -0.22, h: COUNTER.h + 0.08 };
+
 /** The eight shops of the market street (west at x -11..-13.1, east at 11..13.1; shop fronts from the building faces). */
 export const SHOPS: ShopDef[] = [
   {
@@ -165,13 +171,14 @@ export const SHOPS: ShopDef[] = [
     ],
   },
   {
-    id: "pan", title: ["Mahakal Pan House", "महाकाल पान · કોલ્ડ ડ્રિંક્સ", "Meetha Pan · Mukhwas"], keeper: "Raju", glb: "young_man", z: -64, side: 1, w: 8,
-    col: "#d6eaf8", awning: "#1abc9c", open: 9.0, close: 22.5, crates: true, scale: "none", khata: false, gadi: false, boy: false,
+    id: "mobile", title: ["Ratnapur Mobile Point", "રત્નપુર મોબાઇલ · मोबाइल", "Recharge · Repair · Cover"], keeper: "Raju", glb: "young_man", z: -64, side: 1, w: 8,
+    col: "#d6eaf8", awning: "#2e86c1", open: 10.0, close: 22.0, crates: false, scale: "none", khata: false, gadi: false, boy: false,
     items: [
-      I("pan", "meetha pan", 30, "pan", "counter", "leaf", 99, 99),
-      I("mukhwas", "mukhwas", 10, "pudi", "shelf", "strip", 30, 30),
-      I("soda", "soda", 20, "botal", "fridge", "jar", 12, 24),
-      I("toffee", "toffee", 1, "toffee", "jar", "toffee", 99, 99),
+      I("recharge", "recharge", 199, "plan", "counter", "note", 99, 99),
+      I("cable", "charging cable", 150, "nang", "shelf", "packet", 0, 0, { sub: "charger" }),
+      I("charger", "charger", 250, "nang", "shelf", "box", 8, 10),
+      I("cover", "mobile cover", 150, "nang", "shelf", "packet", 14, 20),
+      I("earphone", "earphone", 120, "jodi", "shelf", "packet", 9, 10),
     ],
   },
   {
@@ -189,21 +196,23 @@ export const SHOPS: ShopDef[] = [
     id: "dairy", title: ["Gokul Dairy", "ગોકુળ ડેરી · ઘી · દૂધ", "Dudh · Dahi · Ghee"], keeper: "Gopal-bhai", glb: "gopal", z: -85, side: 1, w: 9,
     col: "#e8f6f3", awning: "#2471a3", open: 6.0, close: 21.0, crates: true, scale: "digital", khata: true, gadi: false, boy: false, mission: true,
     items: [
-      I("ghee", "desi ghee", 120, "dabbo", "shelf", "tin", 10, 10),
+      I("ghee", "desi ghee", 120, "pav kilo", "can", "tin", 12, 10, { loose: true }),
       I("dudh", "dudh ni theli", 33, "theli", "fridge", "pouch", 30, 40),
-      I("dahi", "dahi", 40, "pav kilo", "can", "box", 12, 10, { loose: true }),
+      I("dahi", "dahi", 40, "pav kilo", "fridge", "box", 12, 10),
       I("chaas", "chaas", 15, "theli", "fridge", "pouch", 20, 20),
       I("paneer", "paneer", 90, "pav kilo", "fridge", "parcel", 6, 4, { loose: true }),
     ],
   },
   {
-    id: "cloth", title: ["Laxmi Textiles", "લક્ષ્મી ટેક્સટાઇલ્સ · कपड़ा", "Saree · Dhoti · Gamcha"], keeper: "Laxmidas-kaka", glb: "biz_bundi", z: -95, side: 1, w: 7,
-    col: "#ebdef0", awning: "#7d3c98", open: 10.0, close: 21.0, lunch: [13.0, 15.5], crates: false, scale: "none", khata: true, gadi: true, boy: false,
+    id: "hardware", title: ["Om Sai Hardware", "ૐ સાઈ હાર્ડવેર · हार्डवेयर", "Paint · Pipe · Tools"], keeper: "Shantilal-kaka", glb: "biz_bundi", z: -95, side: 1, w: 7,
+    col: "#e5e8e8", awning: "#7d3c98", open: 9.5, close: 21.0, lunch: [13.0, 15.5], crates: true, scale: "digital", khata: true, gadi: true, boy: false,
     items: [
-      I("gamcha", "gamchho", 80, "nang", "rack", "fold", 12, 12),
-      I("rumal", "rumal", 40, "jodi", "rack", "fold", 20, 20),
-      I("dhoti", "dhotiyu", 350, "nang", "rack", "fold", 5, 5),
-      I("dupatta", "dupatto", 250, "nang", "rack", "fold", 6, 4),
+      I("screw", "screw", 120, "pav kilo", "jar", "parcel", 0, 0, { loose: true, sub: "kheela" }),
+      I("kheela", "kheela", 80, "pav kilo", "jar", "parcel", 12, 10, { loose: true }),
+      I("bulb", "LED bulb", 90, "nang", "shelf", "box", 12, 12),
+      I("taalu", "taalu", 150, "nang", "shelf", "box", 6, 6),
+      I("rang", "rang no dabbo", 260, "litre", "can", "tin", 6, 6),
+      I("tape", "tape", 30, "nang", "shelf", "packet", 15, 15),
     ],
   },
 ];
@@ -311,7 +320,7 @@ export function spotL(s: ShopDef, n: SpotName): L {
 
 // ---------------------------------------------------------------- people
 
-export type Gesture = "none" | "talk" | "point" | "browse" | "payNote" | "payCoin" | "scan" | "take" | "namaste" | "wave" | "phoneEar";
+export type Gesture = "none" | "talk" | "point" | "browse" | "payNote" | "payCoin" | "scan" | "take" | "namaste" | "wave" | "phoneEar" | "sip" | "giveBack";
 export type CKind = "ben" | "kaka" | "bhai" | "kid";
 
 /** A body the bazaar moves (customer, keeper, helper boy): an Npc in the game, a stand-in in the tests. */
@@ -334,7 +343,7 @@ export type ActKind =
   | "idle" | "walk" | "turn" | "greet" | "listen" | "reach" | "scoop" | "weigh" | "pack" | "total" | "write" | "handover"
   | "takeMoney" | "change" | "checkUpi" | "bye" | "dust" | "arrange" | "phone" | "call" | "restock" | "pick" | "put" | "carry"
   | "agarbatti" | "pranam" | "touchStep" | "unlock" | "lift" | "pull" | "lock" | "light" | "sit" | "eat" | "pour" | "fold"
-  | "boil" | "leafFold" | "gone";
+  | "boil" | "leafFold" | "gone" | "sprinkle" | "takeGlass" | "rinse";
 export interface Act {
   kind: ActKind;
   /** seconds (for a walk, the most it may take before it is called stuck) */
@@ -398,7 +407,7 @@ export const LINES = {
   upsell: ["Biju kai? Aaje gol navo aavyo chhe.", "Kuch aur? Chai ni patti puri thai hoy to?", "Biju kai joie, {who}?"],
   upsellShop: {
     sweets: "Fafda pan garam chhe, lai jao!", flowers: "Agarbatti pan lai jao, mandir mate?", dairy: "Chaas pan thandi chhe, aapu?",
-    medical: "ORS pan rakho, garmi chhe.", pan: "Thandi soda?", cloth: "Rumal ni jodi pan juo, navi design.", kirana: "", chai: "",
+    medical: "ORS pan rakho, garmi chhe.", mobile: "Cover pan juo, navi design aavi chhe.", hardware: "Tape pan rakho, kaam aavse.", kirana: "", chai: "",
   } as Record<ShopKind, string>,
   upsellYes: ["Haan, aapo.", "Chalo, ae pan."],
   upsellNo: ["Na, bas.", "Bas, aatlu j."],
@@ -407,6 +416,8 @@ export const LINES = {
   haggleOk: ["Chalo, {lo}. Tamara mate.", "Saru, {lo} aapo."],
   haggleNo: ["Na {who}, bhaav fix chhe. Bahu ochhu kamaiye chhiye.", "Aa bhaav ma koi nahi aape, {who}."],
   upiAsk: ["UPI chalse?"],
+  sprinkle: ["Thodu paani chhantu, taaza rahe.", "Joi lo, kevo taaza haar chhe!"],
+  sipChat: ["Kadak chhe ne?", "Aaje garmi ochhi chhe.", "Ghare badha majama?"],
   upiOk: ["Haan, QR saame chhe. Scan karo."],
   upiDone: ["Aavi gaya, {amt}. Aabhar!"],
   khataAsk: ["Khata ma lakhi do, bhai."],
@@ -468,6 +479,8 @@ export class Shop {
   sold = 0;
   /** Arjun is being served here */
   arjun = false;
+  /** what the keeper has put in Arjun's hand (the chai glass until it comes back) */
+  arjunHas: Held = "none";
   readonly events: { t: number; what: string }[] = [];
   body: Body | null = null;
   boyBody: Body | null = null;
@@ -705,13 +718,13 @@ export interface BazaarOpts {
 
 /** The customers of the bazaar: who lives above which shop, and where they are known. */
 export const PEOPLE: { kind: CKind; name: string; door: number; regular: ShopKind[] }[] = [
-  { kind: "ben", name: "Sharda-ben", door: 1, regular: ["kirana", "dairy", "flowers"] },
-  { kind: "kaka", name: "Ramanlal-kaka", door: 3, regular: ["medical", "cloth", "dairy"] },
-  { kind: "bhai", name: "Nilesh-bhai", door: 2, regular: ["pan", "sweets"] },
+  { kind: "ben", name: "Sharda-ben", door: 1, regular: ["kirana", "chai", "flowers"] },
+  { kind: "kaka", name: "Ramanlal-kaka", door: 3, regular: ["medical", "hardware", "dairy"] },
+  { kind: "bhai", name: "Nilesh-bhai", door: 2, regular: ["mobile", "sweets"] },
   { kind: "kid", name: "Pinky", door: 0, regular: ["flowers", "sweets"] },
-  { kind: "ben", name: "Hansa-ben", door: 4, regular: ["cloth", "dairy", "medical"] },
-  { kind: "kaka", name: "Jethalal-kaka", door: 1, regular: ["sweets", "kirana"] },
-  { kind: "bhai", name: "Mukesh-bhai", door: 2, regular: ["medical", "pan"] },
+  { kind: "ben", name: "Hansa-ben", door: 4, regular: ["hardware", "dairy", "medical"] },
+  { kind: "kaka", name: "Jethalal-kaka", door: 1, regular: ["chai", "sweets", "kirana"] },
+  { kind: "bhai", name: "Mukesh-bhai", door: 2, regular: ["medical", "mobile"] },
 ];
 
 export class Bazaar {
@@ -1193,7 +1206,7 @@ export class Bazaar {
       const p = s.placeOf(it);
       const fetch: Act[] = [];
       fetch.push(...s.route({ u: STRIP_U, v: mid }, p.stand).map((q) => ({ ...s.walk(q), tag })));
-      if (it.loose && it.at === "sack") {
+      if (it.loose && (it.at === "sack" || it.at === "can")) {
         fetch.push({ kind: "scoop", t: 1.8, at: p.at, hold: "scoop", tag, fn: () => c.log.push("fetch") });
       } else if (it.give === "glass") {
         fetch.push({ kind: "pour", t: 2.4, at: { u: COUNTER.u0 + 0.2, v: mid + 0.3, h: COUNTER.h + 0.1 }, hold: "kettle", holdEnd: "glass", tag, fn: () => c.log.push("fetch") });
@@ -1211,7 +1224,9 @@ export class Bazaar {
         fetch.push({ kind: "pack", t: 2.6, at: { u: COUNTER.u0 + 0.3, v: mid, h: COUNTER.h }, hold: "none", holdEnd: it.give, tag, fn: () => c.log.push("pack") });
       } else if (it.give === "fold") {
         fetch.push({ kind: "fold", t: 2.8, at: { u: COUNTER.u0 + 0.3, v: mid, h: COUNTER.h }, hold: "fold", holdEnd: "fold", tag, fn: () => c.log.push("pack") });
-      } else if (it.give !== "glass" && it.give !== "leaf" && it.give !== "toffee") {
+      } else if (it.give === "garland") {
+        fetch.push(this.sprinkle(mid, tag, () => c.log.push("sprinkle")));
+      } else if (it.give !== "glass" && it.give !== "leaf" && it.give !== "toffee" && it.give !== "note") {
         fetch.push({ kind: "pack", t: 1.8, at: { u: COUNTER.u0 + 0.3, v: mid, h: COUNTER.h }, holdEnd: it.give, tag, fn: () => c.log.push("pack") });
       }
       // handed over on the palm, the customer takes it
@@ -1224,6 +1239,18 @@ export class Bazaar {
         c.log.push("take");
         cs("", "take", 0.1)();
       } });
+      // a cutting chai is drunk at the stall: sipped while he boils the next lot, the glass handed back and rinsed
+      if (it.give === "glass") {
+        fetch.push({ kind: "listen", t: 0.6, at, tag, fn: cs("", "sip", 0.1) });
+        fetch.push(...this.chaiBreak(mid, tag, () => {
+          cs("Lo, bhai.", "giveBack", 1.4)();
+        }, () => {
+          c.holding = "none";
+          c.gesture = "none";
+          c.body.gesture("none");
+          c.log.push("glassBack");
+        }, () => c.log.push("rinse")));
+      }
       return fetch;
     };
     acts.push(...take(item!));
@@ -1478,14 +1505,16 @@ export class Bazaar {
     const c = this.pick(ready);
     // which shop: a regular's shop on this side, open and with room
     const door = DOORS[c.door];
-    // (nobody comes at lunch, with the shutter half down; the chai stall has its own crowd)
-    const pool = this.shops.filter((s) => s.def.side === door.side && s.serviceable && s.phase === "open" && Bazaar.phaseAt(s.def, this.hour + 0.5) === "open" && s.def.id !== "chai" && this.freeSpot(s) !== null);
+    // (nobody comes at lunch, with the shutter half down)
+    const pool = this.shops.filter((s) => s.def.side === door.side && s.serviceable && s.phase === "open" && Bazaar.phaseAt(s.def, this.hour + 0.5) === "open" && this.freeSpot(s) !== null);
     if (!pool.length) return;
     const fav = pool.filter((s) => c.regular.includes(s.id));
     const s = fav.length && this.R() < 0.75 ? this.pick(fav) : this.pick(pool);
     // the doorway's way out must be clear
     const dp = { x: door.side * (11 - DOOR_U), z: door.z - DOOR_LINE };
     if (this.customers.some((o) => o !== c && o.state !== "home" && o.state !== "in" && Math.hypot(o.body.x - dp.x, o.body.z - dp.z) < 1.2)) return;
+    // (and of the helper boy, who goes in and out at these doors too)
+    if (this.shops.some((o) => o.boyBody && o.boy.state !== "in" && Math.hypot(o.boyBody.x - dp.x, o.boyBody.z - dp.z) < 1.6)) return;
     this.spawnT = 3 + this.R() * 6;
     c.shop = s;
     c.want = this.pick(s.def.items);
@@ -1661,6 +1690,21 @@ export class Bazaar {
    * Serve Arjun one item: the keeper fetches, weighs, packs and hands it over. Resolves when the parcel is in his hand
    * (`handed`), after the total is said (`total`): the game asks him how he pays in between.
    */
+  /** A garland from the rod: a few drops of water from the lota flicked over it, so it reaches the mandir fresh. */
+  private sprinkle(mid: number, tag: string, fn?: () => void): Act {
+    return { kind: "sprinkle", t: 2.2, at: { u: LOTA.u, v: mid + LOTA.dv, h: LOTA.h }, hold: "garland", holdEnd: "garland", tag, say: this.pick(LINES.sprinkle), fn };
+  }
+
+  /** While a cutting chai is drunk at the counter: he stirs the next lot on the stove and chats, takes the empty glass
+   *  back across the counter and rinses it in the tub. `ask` is the drinker holding it out, `back` when it is his. */
+  private chaiBreak(mid: number, tag: string, ask?: () => void, back?: () => void, rinsed?: () => void): Act[] {
+    return [
+      { kind: "boil", t: 6.5, at: { u: STOVE.u, v: mid + STOVE.dv, h: STOVE.h }, hold: "scoop", holdEnd: "none", tag, say: this.pick(LINES.sipChat), fn: ask },
+      { kind: "takeGlass", t: 1.5, at: { u: SPOT_U - 0.3, v: mid, h: 1.1 }, hold: "none", holdEnd: "glass", tag, fn: back },
+      { kind: "rinse", t: 1.8, at: { u: TUB.u, v: mid + TUB.dv, h: TUB.h }, hold: "glass", holdEnd: "none", tag, fn: rinsed },
+    ];
+  }
+
   serveArjun(id: ShopKind, itemId: string): { total: Promise<void>; handed: Promise<void> } {
     const s = this.shop(id)!;
     const d = s.def;
@@ -1674,7 +1718,7 @@ export class Bazaar {
     const p = s.placeOf(item);
     const acts: Act[] = [];
     acts.push(...s.route({ u: STRIP_U, v: mid }, p.stand).map((q) => ({ ...s.walk(q), tag })));
-    if (item.loose && item.at === "sack") acts.push({ kind: "scoop", t: 1.8, at: p.at, hold: "scoop", tag });
+    if (item.loose && (item.at === "sack" || item.at === "can")) acts.push({ kind: "scoop", t: 1.8, at: p.at, hold: "scoop", tag });
     else if (item.give === "glass") acts.push({ kind: "pour", t: 2.4, at: { u: COUNTER.u0 + 0.2, v: mid + 0.3, h: COUNTER.h + 0.1 }, hold: "kettle", holdEnd: "glass", tag });
     else if (item.give === "leaf") acts.push({ kind: "leafFold", t: 3.2, at: { u: COUNTER.u0 + 0.25, v: mid, h: COUNTER.h }, hold: "leaf", tag });
     else acts.push({ kind: "reach", t: 1.4, at: p.at, holdEnd: item.loose ? "scoop" : item.give, tag });
@@ -1683,29 +1727,53 @@ export class Bazaar {
       if (d.scale !== "none") acts.push({ kind: "weigh", t: 2.4, at: { u: COUNTER.u0 + 0.3, v: mid - 0.35, h: COUNTER.h + 0.05 }, hold: "scoop", holdEnd: "none", tag });
       acts.push({ kind: "pack", t: 2.4, at: { u: COUNTER.u0 + 0.3, v: mid, h: COUNTER.h }, hold: "none", holdEnd: item.give, tag });
     } else if (item.give === "fold") acts.push({ kind: "fold", t: 2.6, at: { u: COUNTER.u0 + 0.3, v: mid, h: COUNTER.h }, hold: "fold", holdEnd: "fold", tag });
-    acts.push({ kind: "total", t: 1.6, at: { u: COUNTER.u0 + 0.25, v: mid + 0.35, h: COUNTER.h }, tag, fn: () => totalDone() });
-    acts.push({ kind: "handover", t: 1.5, at: { u: SPOT_U - 0.25, v: mid, h: 1.05 }, holdEnd: "none", tag, fn: () => {
+    else if (item.give === "garland") acts.push(this.sprinkle(mid, tag));
+    else if (item.give !== "glass" && item.give !== "leaf" && item.give !== "note") acts.push({ kind: "pack", t: 1.8, at: { u: COUNTER.u0 + 0.3, v: mid, h: COUNTER.h }, holdEnd: item.give, tag });
+    const give: Act = { kind: "handover", t: 1.5, at: { u: SPOT_U - 0.25, v: mid, h: 1.05 }, holdEnd: "none", tag, fn: () => {
       const st = s.stock.get(item.id)!;
       st.on = Math.max(0, st.on - 1);
       s.sold++;
+      s.arjunHas = item.give;
       handDone();
-    } });
+    } };
+    const totalAct: Act = { kind: "total", t: 1.6, at: { u: COUNTER.u0 + 0.25, v: mid + 0.35, h: COUNTER.h }, tag, fn: () => totalDone() };
+    if (item.give === "glass") {
+      // the chai first, drunk at the stall, the glass back; then what it comes to
+      acts.push(give);
+      acts.push(...this.chaiBreak(mid, tag, undefined, () => (s.arjunHas = "none")));
+      acts.push(totalAct);
+    } else acts.push(totalAct, give);
     s.push(...acts);
     s.event(`arjun:serve:${item.id}`);
     return { total, handed };
   }
 
   /** Arjun pays (or doesn't): money to the galla (and change with a toffee), UPI, or the khata. */
-  arjunPays(id: ShopKind, how: "cash" | "upi" | "khata" | "none", amt: number) {
+  /** Arjun pays: the note taken from his fingers and put in the galla, the QR payment checked on the keeper's phone,
+   *  or the khata written. Resolves when that is done (at once if he walks off without paying). */
+  arjunPays(id: ShopKind, how: "cash" | "upi" | "khata" | "none", amt: number): Promise<void> {
     const s = this.shop(id)!;
     const mid = serveV(s.def);
     const tag = "deal";
+    let done!: () => void;
+    const paid = new Promise<void>((r) => (done = r));
     if (how === "cash") {
-      s.push({ kind: "takeMoney", t: 1.3, at: { u: SPOT_U - 0.3, v: mid, h: 1.05 }, holdEnd: "note", tag, fn: () => (s.galla += amt) });
+      s.push({ kind: "takeMoney", t: 1.3, at: { u: SPOT_U - 0.3, v: mid, h: 1.05 }, holdEnd: "note", tag, fn: () => {
+        s.galla += amt;
+        done();
+      } });
       s.push({ kind: "put", t: 0.8, at: { u: COUNTER.u0 + 0.2, v: mid + 0.6, h: COUNTER.h - 0.1 }, holdEnd: "none", tag });
-    } else if (how === "upi") s.push({ kind: "checkUpi", t: 2.6, at: { u: COUNTER.u0 + 0.3, v: mid + 0.6, h: COUNTER.h + 0.15 }, tag, fn: () => (s.upi += amt) });
-    else if (how === "khata") s.push({ kind: "write", t: 2.4, at: { u: COUNTER.u0 + 0.25, v: mid - 0.35, h: COUNTER.h }, hold: "pen", holdEnd: "none", tag, fn: () => s.khata.set("Arjun", (s.khata.get("Arjun") ?? 0) + amt) });
+    } else if (how === "upi") s.push({ kind: "checkUpi", t: 2.6, at: { u: COUNTER.u0 + 0.3, v: mid + 0.6, h: COUNTER.h + 0.15 }, tag, fn: () => {
+      s.upi += amt;
+      done();
+    } });
+    else if (how === "khata") s.push({ kind: "write", t: 2.4, at: { u: COUNTER.u0 + 0.25, v: mid - 0.35, h: COUNTER.h }, hold: "pen", holdEnd: "none", tag, fn: () => {
+      s.khata.set("Arjun", (s.khata.get("Arjun") ?? 0) + amt);
+      done();
+    } });
+    else done();
     s.event(`arjun:pay:${how}`);
+    return paid;
   }
 
   /** Arjun clears what he owes on the khata. */

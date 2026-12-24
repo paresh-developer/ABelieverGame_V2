@@ -17,7 +17,14 @@ export function counterSpot(id: ShopKind): Vector3 {
   return new Vector3(p.x, 0, p.z);
 }
 
-const within = <T>(p: Promise<T>, secs: number) => Promise.race([p, new Promise<void>((r) => setTimeout(r, secs * 1000))]);
+/** Wait for the keeper to get to a point in the deal, but no longer than `secs` of the bazaar's own time (a slow
+ *  frame rate slows him and the limit together; it is only there so a step that cannot finish never holds Arjun). */
+async function within(B: ShopLife["brain"], p: Promise<unknown>, secs: number) {
+  let done = false;
+  void p.then(() => (done = true));
+  const t0 = B.time;
+  while (!done && B.time - t0 < secs) await new Promise((r) => setTimeout(r, 50));
+}
 
 export interface BuyResult {
   item: ItemDef;
@@ -92,7 +99,7 @@ export async function buyAt(g: GameCtx, life: ShopLife, id: ShopKind, opts: { wa
     }
     // he fetches it, weighs and packs it; the total
     const serve = B.serveArjun(id, item.id);
-    await within(serve.total, 25);
+    await within(B, serve.total, 40);
     const pays: { label: string; hint?: string }[] = [
       { label: tr("Pay cash"), hint: `₹${price}` },
       { label: tr("Pay by UPI (scan the QR)"), hint: `₹${price}` },
@@ -103,14 +110,17 @@ export async function buyAt(g: GameCtx, life: ShopLife, id: ShopKind, opts: { wa
     const kind: BuyResult["paid"] = how === 0 ? "cash" : how === 1 ? "upi" : d.khata && how === 2 ? "khata" : "none";
     if ((kind === "cash" || kind === "upi") && g.money < price) {
       g.hud.toast(tr(`Not enough money (need ₹${price})`), false);
-      B.arjunPays(id, "khata", price);
+      const wrote = B.arjunPays(id, "khata", price);
       await g.hud.dialogue([{ speaker: keeper, text: "Kai vandho nahi, khata ma lakhi daish. Pachhi aapi dejo." }]);
-      await within(serve.handed, 8);
+      await within(B, serve.handed, 12);
+      await within(B, wrote, 10);
       return { item, paid: "khata", price };
     }
     if (kind === "cash" || kind === "upi") g.money -= price;
-    B.arjunPays(id, kind, price);
-    await within(serve.handed, 8);
+    const paid = B.arjunPays(id, kind, price);
+    await within(B, serve.handed, 12);
+    // (he stays at the counter till the keeper has the money: the note from his fingers, the QR checked)
+    await within(B, paid, 10);
     if (kind === "none") {
       npc?.say("Arre! Paisa? …Bhagwan dekh raha hai.", 3);
       g.deed(id === "chai" ? "chai_steal" : "shop_steal");

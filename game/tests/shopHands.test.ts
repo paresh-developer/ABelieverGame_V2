@@ -23,9 +23,9 @@ import { MODELS } from "../src/studio/models";
 import { PujaRig } from "../src/puja/PujaRig";
 import { type Sdf, box, cyl, measureSkin, sideOf, skinHands, union } from "./handProbe";
 import {
-  type Act, Bazaar, COUNTER, type CustomerBody, type Gesture, HOLD, type Held, SHOPS, SPOT_U, STRIP_U, type Body, outYaw, serveV, toWorld,
+  type Act, Bazaar, COUNTER, LOTA, STOVE, TUB, type CustomerBody, type Gesture, HOLD, type Held, SHOPS, SPOT_U, STRIP_U, type Body, outYaw, serveV, toWorld,
 } from "../src/world/bazaar";
-import { PROPS, type PropName, handFrame, keeperHands, seat } from "../src/world/ShopLife";
+import { type ArjunAtCounter, PROPS, type PropName, arjunHands, handFrame, keeperHands, seat } from "../src/world/ShopLife";
 
 const DT = 1 / 60;
 const PEN_HELD = 0.009;
@@ -120,12 +120,17 @@ function cases(d: (typeof SHOPS)[number]): Case[] {
     { act: { kind: "pour", t: 2.4, at: { u: COUNTER.u0 + 0.2, v: mid + 0.3, h: top + 0.1 }, hold: "kettle" }, held: "kettle", from: 0.35, to: 0.8 },
     { act: { kind: "eat", t: 1e9, hold: "tiffin" }, held: "tiffin", from: 0, to: 1, side: 0 },
     { act: { kind: "walk", t: 30, to: { u: STRIP_U, v: mid + 2 }, hold: "packet" }, held: "packet", from: 0.03, to: 1, speed: 1.0 },
+    // Mission 1's counters: the garland held up and sprinkled, the next chai stirred, the glass taken back and rinsed
+    { act: { kind: "sprinkle", t: 2.2, at: { u: LOTA.u, v: mid + LOTA.dv, h: LOTA.h }, hold: "garland" }, held: "garland", from: 0.3, to: 0.8 },
+    { act: { kind: "boil", t: 6.5, at: { u: STOVE.u, v: mid + STOVE.dv, h: STOVE.h }, hold: "scoop" }, held: "scoop", from: 0.2, to: 0.85 },
+    { act: { kind: "takeGlass", t: 1.5, at: { u: SPOT_U - 0.3, v: mid, h: 1.1 }, holdEnd: "glass" }, held: "glass", from: 0.55, to: 0.65 },
+    { act: { kind: "rinse", t: 1.8, at: { u: TUB.u, v: mid + TUB.dv, h: TUB.h }, hold: "glass" }, held: "glass", from: 0.3, to: 0.8 },
   ];
 }
 
 describe("the bazaar's keepers hold what they hold", () => {
   for (const id of ["shop_halfshirt", "chaiwala", "flowerSeller", "dairyman", "shop_kurta"]) {
-    it(`${id}: scoop, parcel, packet, note, pen, duster, phone, kettle, tiffin, carrying`, async () => {
+    it(`${id}: scoop, parcel, packet, note, pen, duster, phone, kettle, tiffin, carrying, garland, glass`, async () => {
       const m = await body(id);
       const { s, d, npc, rig } = counterKeeper(m);
       const problems: string[] = [];
@@ -360,5 +365,78 @@ describe("a whole deal on the real body", () => {
     // rate, so a new pose starts at its fastest: measured ~75 m/s², 1.2 m/s gained in a frame, position unbroken), but
     // a hand stopping dead against a limit or a target jumping was 144 and more
     expect(kick, `sharpest ${kick.toFixed(0)} m/s² (${kickAt})`).toBeLessThan(95);
+  }, 240000);
+});
+
+describe("Arjun's hands at a counter (his own body)", () => {
+  it("the garland, the note, the phone at the QR, the chai sipped and the glass handed back: held, not sunk", async () => {
+    const m = await body("arjun");
+    const bz = new Bazaar({ shops: ["chai"], people: [], rng: () => 0.5 });
+    const s = bz.shop("chai")!;
+    const d = s.def;
+    const mid = serveV(d);
+    // where Arjun stands to be served, facing the counter; the keeper behind it
+    const at = toWorld(d, SPOT_U + 0.25, mid);
+    m.root.position.set(at.x, 0.05, at.z);
+    m.root.rotation.y = outYaw(d) + Math.PI;
+    const kp = toWorld(d, STRIP_U, mid);
+    s.body = { x: kp.x, z: kp.z } as unknown as Body;
+    const A: ArjunAtCounter = { m, rig: new PujaRig(m), has: "none", hasT: 0 };
+    const meet = { u: SPOT_U - 0.25, v: mid, h: 1.05 };
+    const steps: { act: Act; keeper: Held; his: Held; held: Exclude<Held, "none" | "crate">; from: number; to: number; tilt: number; t?: number }[] = [
+      { act: { kind: "handover", t: 1.5, at: meet }, keeper: "garland", his: "none", held: "garland", from: 0.75, to: 1, tilt: 35 },
+      { act: { kind: "takeMoney", t: 1.4, at: meet }, keeper: "none", his: "none", held: "note", from: 0.2, to: 0.48, tilt: 999 },
+      { act: { kind: "checkUpi", t: 2.6, at: meet }, keeper: "phone", his: "none", held: "phone", from: 0.3, to: 0.75, tilt: 999 },
+      // the sip tips the glass to the lips (37° asked of the wrist, a little more as the arm comes up): over two sips
+      { act: { kind: "boil", t: 6.5, at: meet }, keeper: "scoop", his: "glass", held: "glass", from: 0.05, to: 1, tilt: 60 },
+      { act: { kind: "takeGlass", t: 1.5, at: meet }, keeper: "none", his: "glass", held: "glass", from: 0.15, to: 0.48, tilt: 35 },
+    ];
+    const problems: string[] = [];
+    const report: string[] = [];
+    for (const c of steps) {
+      s.act = c.act;
+      s.held = c.keeper;
+      s.arjunHas = c.his;
+      const how = HOLD[c.held] === "fist" ? "fist" : HOLD[c.held] === "pinch" ? "pinch" : "palm";
+      const prop = new TransformNode("prop", scene);
+      prop.rotationQuaternion = new Quaternion();
+      const shape = sdfOf(c.held);
+      let pen = 0, penAt = "", tilt = 0, n = 0;
+      const far: Record<string, number> = {};
+      const N = Math.round(c.act.t / DT);
+      for (let i = 0; i < N; i++) {
+        s.actT = i * DT;
+        A.rig.begin();
+        const held = arjunHands(A, s, DT);
+        A.rig.commit();
+        m.update(DT, 0);
+        const p = i / N;
+        if (p < c.from || p > c.to || i % 2) continue;
+        if (held !== c.held) {
+          problems.push(`${c.act.kind}: ${held} in his hand at ${p.toFixed(2)}, wanted the ${c.held}`);
+          break;
+        }
+        const f = handFrame(m, 1, how);
+        if (!f) throw new Error("no finger bones");
+        seat(prop, f, how);
+        prop.computeWorldMatrix(true);
+        const h = measureSkin(sideOf(skinHands(m), 1), shape, prop.getWorldMatrix());
+        n++;
+        if (h.pen > pen) (pen = h.pen), (penAt = `${h.penAt} at ${p.toFixed(2)}`);
+        for (const [dg] of need(how)) far[dg] = Math.max(far[dg] ?? -1, h.gap[dg] ?? 1);
+        if (how === "palm") tilt = Math.max(tilt, Math.acos(Math.min(1, f.axis.y)) * 57.3);
+      }
+      prop.dispose();
+      const tag = `${c.act.kind} with the ${c.held}`;
+      report.push(`${tag}: ${n} frames, pen ${(pen * 100).toFixed(1)} cm (${penAt}), tilt ${tilt.toFixed(0)}°, ${need(how).map(([dg]) => `${dg} ${((far[dg] ?? 0) * 100).toFixed(1)}`).join(", ")}`);
+      if (!n) problems.push(`${tag}: never measured`);
+      if (pen > PEN_HELD) problems.push(`${tag}: ${(pen * 100).toFixed(1)} cm into ${penAt}`);
+      if (how === "palm" && tilt > c.tilt) problems.push(`${tag}: the palm ${tilt.toFixed(0)}° off facing up`);
+      for (const [dg, lim] of need(how)) if ((far[dg] ?? 1) > lim) problems.push(`${tag}: ${dg} ${((far[dg] ?? 1) * 100).toFixed(1)} cm off`);
+    }
+    // (and the hand reached the counter: at the height of the handover his palm is out over it)
+    if (process.env.SHOP_HANDS) console.log(`arjun\n  ${report.join("\n  ")}`);
+    m.root.dispose();
+    expect(problems, `arjun:\n  ${report.join("\n  ")}`).toEqual([]);
   }, 240000);
 });

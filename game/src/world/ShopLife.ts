@@ -6,7 +6,7 @@ import { type PersonModel, type PersonSpec, randomTownsperson, skinTone, SKIN } 
 import { PujaRig, type HandShape } from "../puja/PujaRig";
 import {
   type Act, Bazaar, COUNTER, CRATE, type CustomerBody, type Customer, type Gesture, HOLD, type Held, PEOPLE, ROOM_D, SACK_H, SHOPS,
-  type Shop, type ShopKind, STRIP_U, WALL, crateIn, crateOut, outYaw, serveV, toLocal,
+  type Shop, type ShopKind, SPOT_U, STRIP_U, WALL, crateIn, crateOut, outYaw, serveV, toLocal,
 } from "./bazaar";
 import { paintShutter } from "./ShopFronts";
 
@@ -35,6 +35,8 @@ const env = (p: number, a = 0.35, b = 0.7) => (p < a ? ease(p / a) : p < b ? 1 :
 
 /** Hand shape for a hold. */
 const TRAY = { c: -0.06, t: -0.05, wt: -1.5, wf: -0.3 };
+/** The cutting glass at the lips: the fingers come up round it a little. */
+const TRAY_SIP = { c: 0.12, t: 0.2, wt: -1.5, wf: -0.3 };
 const SHAPE_OF: Record<string, HandShape> = { fist: "fist", palm: "flat", pinch: "pinch", both: "flat", none: "relax" };
 
 /** The keepers who are not the mission's: their looks (Blender bodies the town already loads). */
@@ -47,7 +49,7 @@ const KEEPER_SPECS: Partial<Record<ShopKind, PersonSpec>> = {
     name: "Haridas-bhai", glb: "shop_kurta", skin: skinTone(0.45, 0.1), top: "#f4f1ea", lower: "#f4f1ea", lowerStyle: "pants", hair: "short",
     hairColour: "#8a8580", beard: "#9a958d", beardStyle: "moustache", belly: 0.6, build: 1.1, extras: ["tilak", "glasses"], accent: "#a93226",
   },
-  pan: {
+  mobile: {
     name: "Raju", glb: "young_man", skin: skinTone(0.55, 0.0), top: "#1abc9c", lower: "#2c3e50", lowerStyle: "pants", hair: "short",
     hairColour: "#141210", beard: "#141210", beardStyle: "stubble", extras: ["kalava"], accent: "#1abc9c",
   },
@@ -55,8 +57,8 @@ const KEEPER_SPECS: Partial<Record<ShopKind, PersonSpec>> = {
     name: "Patel-saheb", glb: "biz_tie", skin: skinTone(0.35, 0.1), top: "#fdfefe", lower: "#34495e", lowerStyle: "pants", hair: "short",
     hairColour: "#2a2420", extras: ["glasses"], accent: "#27ae60",
   },
-  cloth: {
-    name: "Laxmidas-kaka", glb: "biz_bundi", skin: skinTone(0.4, 0.15), top: "#f5eef8", lower: "#f4f1ea", lowerStyle: "dhoti", hair: "short",
+  hardware: {
+    name: "Shantilal-kaka", glb: "biz_bundi", skin: skinTone(0.4, 0.15), top: "#d5d8dc", lower: "#f4f1ea", lowerStyle: "dhoti", hair: "short",
     hairColour: "#c9c5bd", beard: "#c9c5bd", beardStyle: "moustache", stoop: 0.05, extras: ["tilak", "glasses"], accent: "#7d3c98",
   },
 };
@@ -163,7 +165,8 @@ export const PROPS: Record<PropName, { col: string; parts: PropPart[] }> = {
   jar: { col: "#c0392b", parts: [{ k: "cyl", dT: 0.06, dB: 0.06, h: 0.13, y: 0.065 }] },
   tin: { col: "#f4d03f", parts: [{ k: "cyl", dT: 0.1, dB: 0.1, h: 0.13, y: 0.065 }] },
   pouch: { col: "#5dade2", parts: [{ k: "box", w: 0.12, h: 0.03, d: 0.17, y: 0.015 }] },
-  garland: { col: "#f39c12", parts: [{ k: "ring", R: 0.075, r: 0.025, y: 0.025 }] },
+  // (a haar coiled on the palm as it is handed over)
+  garland: { col: "#f39c12", parts: [{ k: "ring", R: 0.045, r: 0.02, y: 0.02 }] },
   cone: { col: "#d8d2bf", parts: [{ k: "cyl", dT: 0.09, dB: 0.03, h: 0.11, y: 0.055 }] },
   glass: { col: "#c58b3a", parts: [{ k: "cyl", dT: 0.055, dB: 0.045, h: 0.08, y: 0.04 }] },
   leaf: { col: "#3f7f2a", parts: [{ k: "box", w: 0.06, h: 0.02, d: 0.06, y: 0.01 }] },
@@ -310,8 +313,8 @@ interface Spring {
   last: [Vector3, Vector3];
   seen: [boolean, boolean];
 }
-const springs = new WeakMap<Shop, Spring>();
-function springOf(s: Shop): Spring {
+const springs = new WeakMap<object, Spring>();
+function springOf(s: object): Spring {
   let sp = springs.get(s);
   if (!sp) springs.set(s, (sp = { p: [new Vector3(), new Vector3()], v: [new Vector3(), new Vector3()], on: [false, false], last: [new Vector3(), new Vector3()], seen: [false, false] }));
   return sp;
@@ -325,6 +328,124 @@ function springStep(p: Vector3, v: Vector3, to: Vector3, dt: number) {
   const c2 = v.add(c1.scale(HAND_W));
   p.copyFrom(to).addInPlace(c1.add(c2.scale(dt)).scaleInPlace(e));
   v.copyFrom(c2.subtract(c1.add(c2.scale(dt)).scaleInPlace(HAND_W)).scaleInPlace(e));
+}
+
+/** Each hand's target through its spring (it starts from where the palm is, at the speed it is going, whenever the
+ *  hand takes up a reach); a hand not wanted is given back to the body's own pose. */
+function springHands(rig: PujaRig, m: PersonModel, key: object, want: [Vector3 | null, Vector3 | null], dt: number) {
+  const sp = springOf(key);
+  for (const side of [0, 1] as const) {
+    const w = want[side];
+    const pn = side ? m.palmR : m.palmL;
+    pn.computeWorldMatrix(true);
+    const now = pn.getAbsolutePosition();
+    const fresh = sp.seen[side] && dt > 0 && dt <= 0.25;
+    const vel = fresh ? now.subtract(sp.last[side]).scaleInPlace(1 / dt) : Vector3.Zero();
+    sp.last[side].copyFrom(now);
+    sp.seen[side] = true;
+    if (!w) {
+      sp.on[side] = false;
+      continue;
+    }
+    if (!sp.on[side] || !fresh) {
+      sp.p[side].copyFrom(now);
+      sp.v[side].copyFrom(vel);
+      sp.on[side] = true;
+    }
+    springStep(sp.p[side], sp.v[side], w, dt);
+    rig.reach(side, sp.p[side]);
+  }
+}
+
+/** Where a thing changes hands across a shop's counter: the keeper and whoever he serves both reach for it. */
+export function meetPoint(s: Shop) {
+  return W(s, SPOT_U - 0.25, serveV(s.def), 1.05);
+}
+
+/** A step from the counter toward whoever stands at it (world), `d` metres (less than 0: over the counter), and a little down. */
+function towards(s: Shop, d: number) {
+  const a = s.w(SPOT_U, 0), b = s.w(SPOT_U + 1, 0);
+  return new Vector3((b.x - a.x) * d, -0.03, (b.z - a.z) * d);
+}
+
+/** Arjun's body at a counter: what has been put in his hand, since when. */
+export interface ArjunAtCounter {
+  m: PersonModel;
+  rig: PujaRig;
+  has: Held;
+  hasT: number;
+}
+
+/** Arjun's hands while a keeper serves him, from the keeper's step: the hand out to meet his for the parcel (it is on
+ *  his palm as the keeper lets go, into the jhola after a moment), the note pinched out to him, the phone up at the
+ *  QR, the cutting chai sipped while the next lot boils and the glass held out for him to take back. Between
+ *  rig.begin() and rig.commit(); returns what is in Arjun's right hand. */
+export function arjunHands(A: ArjunAtCounter, s: Shop, dt: number): Held {
+  const { m, rig } = A;
+  const a = s.act;
+  const p = a.t < 1e8 ? clamp01(s.actT / a.t) : 0;
+  m.root.computeWorldMatrix(true);
+  const yaw = m.root.rotation.y;
+  const fwd = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+  const right = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+  const hs = m.height / 1.72;
+  const base = m.root.position;
+  const front = (f: number, r: number, y: number) => base.add(fwd.scale(f)).add(right.scale(r)).addInPlace(new Vector3(0, y * hs, 0));
+  const meet = meetPoint(s).addInPlace(towards(s, -0.2));
+  const chest = front(0.28, 0.12, 1.04);
+  if (s.arjunHas !== A.has) {
+    A.has = s.arjunHas;
+    A.hasT = 0;
+  }
+  A.hasT += dt;
+  let held: Held = A.has;
+  // (what was handed over goes into his jhola after a moment; the chai glass stays until it goes back)
+  if (held !== "glass" && A.hasT > 1.6) held = "none";
+  const want: [Vector3 | null, Vector3 | null] = [null, null];
+  const tray = (up = true) => trayHand(rig, m, 1, dt, up);
+  if (a.kind === "handover") {
+    want[1] = Vector3.Lerp(chest, meet, env(p, 0.42, 0.76));
+    if (p > 0.7) held = s.held;
+    if (held === "note" || held === "toffee") rig.shape(1, "pinch");
+    else tray();
+  } else if (a.kind === "takeMoney") {
+    held = p < 0.5 ? "note" : "none";
+    want[1] = Vector3.Lerp(chest, meet, p < 0.6 ? ease(p / 0.3) : 1 - ease((p - 0.6) / 0.4));
+    rig.shape(1, "pinch");
+  } else if (a.kind === "checkUpi") {
+    held = "phone";
+    want[1] = Vector3.Lerp(chest, front(0.36, 0.06, 1.24), env(p, 0.2, 0.8));
+    tray(false);
+  } else if (held === "glass" && a.kind === "takeGlass") {
+    if (p > 0.5) held = "none";
+    want[1] = Vector3.Lerp(chest, meet, p < 0.6 ? ease(p / 0.35) : 1 - ease((p - 0.6) / 0.4));
+    tray();
+  } else if (held === "glass") {
+    // sipping while he stirs the next lot
+    const c = (A.hasT % 3.4) / 3.4;
+    const k = a.kind === "boil" ? (c < 0.3 ? ease(c / 0.3) : c < 0.6 ? 1 : 1 - ease((c - 0.6) / 0.25)) : 0;
+    want[1] = Vector3.Lerp(chest, sipAt(m, fwd), k);
+    sipHand(rig, m, fwd, k, dt);
+  } else if (held !== "none") {
+    want[1] = chest;
+    tray();
+  }
+  if (s.body) rig.look(new Vector3(s.body.x, 1.55, s.body.z), 0.8);
+  springHands(rig, m, A, want, dt);
+  return held;
+}
+
+/** Where a cutting glass is held to drink from: just under and in front of the lips. */
+function sipAt(m: PersonModel, fwd: Vector3) {
+  return m.mouthPoint(new Vector3()).add(fwd.scale(0.07)).addInPlace(new Vector3(0, -0.06, 0));
+}
+
+/** The glass on the fingers, tipped toward the lips by k (0 held level at the chest, 1 drinking). */
+function sipHand(rig: PujaRig, m: PersonModel, fwd: Vector3, k: number, dt: number) {
+  rig.shape(1, "flat", TRAY_SIP);
+  const B = m.skin?.handBasis(1, tmpQ);
+  if (B) rig.steady(1, Vector3.Forward().rotateByQuaternionToRef(B, new Vector3()).scaleInPlace(-1), new Vector3(0, 1, 0).addInPlace(fwd.scale(-0.75 * k)).normalize(), dt);
+  rig.set({ hd: -0.12 * k });
 }
 
 /** The world point of a shop-frame point. */
@@ -619,6 +740,53 @@ export function keeperHands(k: { s: Shop; rig: PujaRig; npc: { position: Vector3
       lookAt(at);
       break;
     }
+    case "sprinkle": {
+      if (!at) break;
+      // the garland up on the right palm; the left dips its fingers in the lota and flicks the water over it
+      const g = env(p, 0.2, 0.85);
+      const up = front(0.42, 0.12, 1.02);
+      toward(1, up, g);
+      tray(1);
+      const c = (t * 1.5) % 1;
+      const k2 = c < 0.4 ? ease(c / 0.4) : 1 - ease((c - 0.4) / 0.6);
+      const over = up.add(new Vector3(0, 0.14, 0)).addInPlace(right.scale(-0.1));
+      toward(0, Vector3.Lerp(over, at.add(new Vector3(0, 0.07, 0)), k2), g);
+      rig.shape(0, c < 0.45 ? "three" : "open");
+      lookAt(up);
+      break;
+    }
+    case "boil": {
+      if (!at) break;
+      // the next lot stirred on the stove with the ladle, the other hand on the counter, a word with the drinker
+      const g = env(p, 0.15, 0.88);
+      const a2 = t * 4.2;
+      toward(1, at.add(new Vector3(Math.cos(a2) * 0.05, 0.06, Math.sin(a2) * 0.05)), g);
+      shapeHeld(1);
+      toward(0, front(0.34, -0.22, 0.97), g);
+      rig.shape(0, "flat");
+      lookAt(t % 3 < 1.6 ? at : rig.point("head").add(fwd.scale(1.5)), 0.7);
+      break;
+    }
+    case "takeGlass": {
+      if (!at) break;
+      // the empty glass taken back across the counter
+      const g = env(p, 0.42, 0.6);
+      toward(1, at, g);
+      tray(1);
+      lookAt(at);
+      break;
+    }
+    case "rinse": {
+      if (!at) break;
+      // dipped in the tub, swirled, lifted and shaken off
+      const g = env(p, 0.25, 0.82);
+      const sw = Math.sin(t * 9) * 0.03 * (p < 0.7 ? 1 : 0);
+      toward(1, at.add(new Vector3(0, p > 0.68 ? 0.12 : 0.04, 0)).addInPlace(right.scale(sw)), g);
+      tray(1);
+      rig.lean(0.18);
+      lookAt(at);
+      break;
+    }
     case "greet": {
       // a hand raised, open: "aavo, aavo"
       const g = env(p, 0.25, 0.65);
@@ -669,30 +837,7 @@ export function keeperHands(k: { s: Shop; rig: PujaRig; npc: { position: Vector3
     default:
       break;
   }
-  // each hand's target through its spring (it starts from where the palm is whenever the hand takes up a reach)
-  const sp = springOf(s);
-  for (const side of [0, 1] as const) {
-    const w = want[side];
-    // where the palm is now, and how fast it is going (a hand taken up mid-swing carries on from its swing)
-    const pn = side ? m.palmR : m.palmL;
-    pn.computeWorldMatrix(true);
-    const now = pn.getAbsolutePosition();
-    const fresh = sp.seen[side] && dt > 0 && dt <= 0.25;
-    const vel = fresh ? now.subtract(sp.last[side]).scaleInPlace(1 / dt) : Vector3.Zero();
-    sp.last[side].copyFrom(now);
-    sp.seen[side] = true;
-    if (!w) {
-      sp.on[side] = false;
-      continue;
-    }
-    if (!sp.on[side] || !fresh) {
-      sp.p[side].copyFrom(now);
-      sp.v[side].copyFrom(vel);
-      sp.on[side] = true;
-    }
-    springStep(sp.p[side], sp.v[side], w, dt);
-    rig.reach(side, sp.p[side]);
-  }
+  springHands(rig, m, s, want, dt);
   return { pose, hand };
 }
 
@@ -753,7 +898,7 @@ export class ShopLife {
     level: "low" | "medium" | "high",
     mission: Partial<Record<ShopKind, Npc>>,
   ) {
-    const shops = SHOPS.map((d) => d.id).filter((id) => !(low && (id === "sweets" || id === "cloth")));
+    const shops = SHOPS.map((d) => d.id).filter((id) => !(low && (id === "sweets" || id === "hardware")));
     this.brain = new Bazaar({ shops, people: PEOPLE });
     for (const s of this.brain.shops) this.views.push(this.shopView(s));
     for (const s of this.views) this.paintShut(s);
@@ -889,10 +1034,10 @@ export class ShopLife {
       }
       const root = new TransformNode(`crates_${d.id}`, sc);
       const cm = Mesh.MergeMeshes(parts, true)!;
-      cm.material = mat(sc, d.id === "kirana" ? "#8b5e3c" : d.id === "pan" ? "#c0392b" : "#2471a3");
+      cm.material = mat(sc, d.id === "kirana" ? "#8b5e3c" : d.id === "hardware" ? "#c0392b" : "#2471a3");
       cm.parent = root;
       const fm = Mesh.MergeMeshes(fill, true)!;
-      fm.material = mat(sc, d.id === "kirana" ? "#9b5a6e" : d.id === "pan" ? "#2e7d32" : "#e8f6f3");
+      fm.material = mat(sc, d.id === "kirana" ? "#9b5a6e" : d.id === "hardware" ? "#2e86c1" : "#e8f6f3");
       fm.parent = root;
       root.rotation.y = yaw;
       for (const m of [cm, fm]) m.isPickable = false;
@@ -960,6 +1105,44 @@ export class ShopLife {
       this.boy.npc.update(dt);
     }
     for (const v of this.views) this.stepView(v, dt, near(v.s.def.side * 11, v.s.def.z, 45));
+    this.stepArjun(dt);
+  }
+
+  // ---------------------------------------------------------------- Arjun at a counter
+
+  private arjun: (ArjunAtCounter & { props: Record<PropName, Mesh>; shown: Mesh | null; on: boolean }) | null = null;
+
+  /** The player's body: posed here while a keeper serves him (his hand out for the parcel, the note, the phone at the
+   *  QR, the chai sipped and the glass given back). */
+  setArjun(m: PersonModel) {
+    this.arjun = { m, rig: new PujaRig(m), props: makeProps(this.scene, "arjun"), shown: null, has: "none", hasT: 0, on: false };
+  }
+
+  /** Arjun at a counter this frame: his hands, and the thing in his hand on his fingers. */
+  private stepArjun(dt: number) {
+    const A = this.arjun;
+    if (!A) return;
+    const s = this.brain.shops.find((x) => x.arjun) ?? null;
+    if (!s) {
+      if (A.on) {
+        A.on = false;
+        A.has = "none";
+        A.rig.release();
+        springOf(A).on = [false, false];
+      }
+      this.showProp(A, null);
+      return;
+    }
+    A.on = true;
+    A.rig.begin();
+    const held = arjunHands(A, s, dt);
+    A.rig.commit();
+    if (held === "none" || held === "crate") return this.showProp(A, null);
+    const prop = A.props[held];
+    this.showProp(A, prop);
+    const how = HOLD[held] === "fist" ? "fist" : HOLD[held] === "pinch" ? "pinch" : "palm";
+    const f = handFrame(A.m, 1, how);
+    if (f) seat(prop, f, how);
   }
 
   /** The keeper this frame: the hands for his act, his things, the body moved on. */
@@ -1007,7 +1190,7 @@ export class ShopLife {
     let held: Held = s.held;
     const p = a.t < 1e8 ? clamp01(s.actT / a.t) : 0;
     // things that come into the hand during a step: the money as it is taken, the change from the galla, the phone
-    if (a.kind === "takeMoney" && p > 0.5) held = a.holdEnd ?? held;
+    if ((a.kind === "takeMoney" || a.kind === "takeGlass") && p > 0.5) held = a.holdEnd ?? held;
     if (a.kind === "change" && p > 0.6) held = a.holdEnd ?? held;
     if (a.kind === "pack" && p > 0.8) held = a.holdEnd ?? held;
     if ((a.kind === "reach" || a.kind === "pick") && p > 0.45) held = a.holdEnd ?? held;
@@ -1053,10 +1236,15 @@ export class ShopLife {
     const g = body.g;
     const pose = g === "talk" ? "talk" : g === "wave" ? "wave" : g === "namaste" ? "pranam" : "none";
     if (m.pose !== pose && !npc.leaping) m.setPose(pose);
+    // being served: her hand meets the keeper's where things change hands (the parcel, the money, the glass)
+    const sh = c.shop && c.shop.serving === c ? c.shop : null;
+    const sa = sh?.act;
+    const sp = sa && sa.t < 1e8 ? clamp01(sh!.actT / sa.t) : 0;
+    const meet = sh && (sa!.kind === "handover" || sa!.kind === "takeMoney" || sa!.kind === "takeGlass") ? { at: meetPoint(sh).addInPlace(towards(sh, -0.2)), p: sp, kind: sa!.kind } : null;
     if (close && !npc.leaping) {
       const rig = p.rig;
       rig.begin();
-      this.customerHands(p, g, body.gT, dt);
+      this.customerHands(p, meet?.kind === "handover" ? "take" : g, body.gT, dt, meet);
       rig.commit();
     } else m.tune = null;
     npc.update(dt);
@@ -1073,6 +1261,8 @@ export class ShopLife {
     // in the right hand: the money, the phone, or what was just handed over (a moment on the palm, then the bag)
     let held: Held = c.holding;
     if (g === "take" && body.gT > 1.3) held = "none";
+    if (meet?.kind === "handover" && meet.p > 0.7) held = sh!.held;
+    if ((meet?.kind === "takeMoney" || meet?.kind === "takeGlass") && meet.p > 0.5) held = "none";
     if (held !== "none" && held !== "crate") {
       const prop = p.props[held];
       this.showProp(p, prop);
@@ -1086,7 +1276,7 @@ export class ShopLife {
     } else this.showProp(p, null);
   }
 
-  private customerHands(p: Person, g: Gesture, t: number, dt: number) {
+  private customerHands(p: Person, g: Gesture, t: number, dt: number, meet: { at: Vector3; p: number; kind: string } | null = null) {
     const rig = p.rig;
     const npc = p.body.npc;
     const tray = (up = true) => trayHand(rig, npc.model, 1, dt, up);
@@ -1112,8 +1302,9 @@ export class ShopLife {
         break;
       case "payNote":
       case "payCoin": {
-        const k = ease(Math.min(1, t / 0.7));
-        rig.reach(1, Vector3.Lerp(front(0.25, 0.15, 0.95), front(0.5, 0.05, 1.1), k));
+        // out to where he takes it, drawn back once he has it
+        const k = ease(Math.min(1, t / 0.7)) * (meet ? 1 - ease((meet.p - 0.6) / 0.4) : 1);
+        rig.reach(1, Vector3.Lerp(front(0.25, 0.15, 0.95), meet?.at ?? front(0.5, 0.05, 1.1), k));
         if (g === "payNote") rig.shape(1, "pinch");
         else tray();
         break;
@@ -1128,11 +1319,26 @@ export class ShopLife {
         break;
       }
       case "take": {
-        // the open hand out for what is handed over, then drawn back with it on the palm
-        const k = env(Math.min(1, t / 1.4), 0.3, 0.6);
-        rig.reach(1, Vector3.Lerp(front(0.25, 0.15, 0.95), front(0.5, 0.05, 1.05), k));
+        // the open hand out to meet his as he hands it over, then drawn back with it on the palm (into the bag)
+        const k = meet ? env(meet.p, 0.42, 0.76) : 1 - ease(t / 0.6);
+        rig.reach(1, Vector3.Lerp(front(0.28, 0.12, 1.02), meet?.at ?? front(0.5, 0.05, 1.05), k));
         if (held === "toffee" || held === "note") rig.shape(1, "pinch");
         else tray();
+        break;
+      }
+      case "sip": {
+        // a cutting chai: held at the chest, lifted to the lips and tipped, a slow sip, down again
+        const c = (t % 3.4) / 3.4;
+        const k = c < 0.3 ? ease(c / 0.3) : c < 0.6 ? 1 : 1 - ease((c - 0.6) / 0.25);
+        rig.reach(1, Vector3.Lerp(front(0.28, 0.12, 1.12), sipAt(npc.model, fwd), k));
+        sipHand(rig, npc.model, fwd, k, dt);
+        break;
+      }
+      case "giveBack": {
+        // the empty glass held out across the counter
+        const k = ease(Math.min(1, t / 0.6)) * (meet ? 1 - ease((meet.p - 0.6) / 0.4) : 1);
+        rig.reach(1, Vector3.Lerp(front(0.28, 0.12, 1.08), meet?.at ?? front(0.5, 0.05, 1.08), k));
+        tray();
         break;
       }
       case "phoneEar":
