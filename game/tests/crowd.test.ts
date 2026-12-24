@@ -116,7 +116,7 @@ describe("the town's crowd and traffic", () => {
       peds.update(DT, player, "normal");
       Npc.player = player;
       // measure
-      const people = peds.walkers.filter((w) => w.npc.model.root.isEnabled() && w.stand?.state !== "gone");
+      const people = peds.walkers.filter((w) => w.npc.model.root.isEnabled() && w.stand?.state !== "ride");
       for (const w of people) {
         if (w.npc.leaping && !was.get(w.npc)) stats.leaps++;
         was.set(w.npc, w.npc.leaping);

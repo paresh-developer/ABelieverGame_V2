@@ -277,6 +277,31 @@ export class Npc {
     this.bubbleTimer = seconds;
   }
 
+  /**
+   * Carried and steered by someone else (a vehicle's rider: getting on and off, riding in a seat): the place and the
+   * facing are set from outside, so here only the speech runs and the body is posed (walking at `speed`).
+   * `away`: the physics capsule is put out of everyone's way (inside a moving bus a car would "hit" it).
+   */
+  ride(dt: number, speed: number, away = false) {
+    if (this.talkTimer > 0) {
+      this.talkTimer -= dt;
+      if (this.talkTimer <= 0) this.model.talking = false;
+    }
+    if (this.bubble) {
+      this.bubbleTimer -= dt;
+      if (this.bubbleTimer <= 0) {
+        this.bubble.dispose(false, true);
+        this.bubble = null;
+      }
+    }
+    this.target = null;
+    this.speed = speed;
+    this.moving = speed > 0.1;
+    this.sync();
+    if (away) this.collider.position.y = -60;
+    this.anim(dt, speed);
+  }
+
   update(dt: number) {
     if (this.talkTimer > 0) {
       this.talkTimer -= dt;

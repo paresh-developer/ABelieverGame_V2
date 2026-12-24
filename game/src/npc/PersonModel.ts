@@ -1557,6 +1557,8 @@ export class PersonModel {
         // sitting back against the bench: an elder's stoop eases (Dadi was folded over her lap)
         j.sp = (this.spec.stoop ?? 0) * 0.4 + 0.06 + Math.sin(this.t * 1.5) * 0.008;
         j.hd = 0.04;
+        // a seat of its own height (a bus seat, an auto's bench, a car's back seat, perched on its edge)
+        if (this.seat) this.seatLegs(j, this.seat.h, this.seat.full);
         if (this.stick) {
           // an elder with a stick: it stands between the feet (putStick) and both hands rest on
           // its top, one over the other, knees together (tuned on Dadi in the model studio)
@@ -1625,6 +1627,11 @@ export class PersonModel {
       j.sp += this.laughK * 0.035 * this.laughP;
     }
     this.runK = r;
+    // riding in a vehicle: the trunk gives with its braking, pulling away and bends (the hips stay on the seat)
+    if (this.lean.fwd !== 0 || this.lean.side !== 0) {
+      j.sp += this.lean.fwd;
+      j.sz += this.lean.side;
+    }
     // development: joint values to try live from the console, e.g. game.player.model.tune = { wfR: 0.5 }
     if (this.tune) Object.assign(j, this.tune);
     // sitting down cross-legged: the shins fold across only as the thighs come up, the left a little before the right
@@ -2650,6 +2657,37 @@ export class PersonModel {
 
   /** Development only: joint overrides applied on top of the current pose every frame. */
   tune: Partial<J> | null = null;
+
+  /** Sitting ("bench") on a seat of a given height: the hips `h` m over the floor under the feet. `full`: sat right
+   *  back on the cushion (the thighs rest on it, level; a child's feet hang), else perched on its edge. Null: the
+   *  bench pose as it was tuned (a park bench). */
+  seat: { h: number; full: boolean } | null = null;
+  /** Extra trunk lean (radians, forward and to the side) on top of any pose: a rider swaying with the vehicle. */
+  readonly lean = { fwd: 0, side: 0 };
+
+  /**
+   * The legs for a seat of height h (hips over the floor): the soles on the floor in front, the shins leaning forward
+   * the lower the seat (a car's back seat) and upright on a chair-height one; sat full back the thighs never slope down
+   * into the cushion, so a child's feet hang clear of a bus floor. Rig lengths (the worn body follows the rig).
+   */
+  private seatLegs(j: J, h: number, full: boolean) {
+    const s = this.s;
+    const T = 0.42 * s, S = 0.42 * s, A = 0.07 * s;
+    const phi = Math.max(0, Math.min(0.42, (0.56 * s - h) * 2.2));
+    const kneeY = A + S * Math.cos(phi);
+    let th = Math.acos(Math.max(-0.45, Math.min(0.995, (h - kneeY) / T)));
+    let kn = th - phi;
+    if (full && th < 1.36) {
+      // the floor is further than the legs reach with the thighs on the cushion: they rest level, the shins hang
+      th = 1.36;
+      kn = 1.36 - 0.12;
+    }
+    j.hy = h;
+    j.hz = -0.02;
+    j.tLx = j.tRx = -th;
+    j.kL = j.kR = kn;
+    j.aL = j.aR = 0.02 + (kn - th) * 0.8;
+  }
 
   /** The joints as last applied (smoothed): the model studio shows them. */
   get joints(): Readonly<J> {

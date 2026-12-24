@@ -25,6 +25,12 @@ export class Stairs {
     Stairs.flights.push(f);
   }
 
+  /** Take a flight away (a bus's door steps when it pulls out). */
+  static remove(f: Flight) {
+    const i = Stairs.flights.indexOf(f);
+    if (i >= 0) Stairs.flights.splice(i, 1);
+  }
+
   static clear() {
     Stairs.flights = [];
   }
