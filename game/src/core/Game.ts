@@ -39,6 +39,7 @@ import { setCharacterTextures } from "../npc/SkinnedBody";
 import { Cow } from "../npc/Cow";
 import { BENCHES, buildDistrict, type District } from "../world/District";
 import { Landscape, SEA_Y, sandY } from "../world/Landscape";
+import { Coast } from "../world/coast/Coast";
 import { Dhvaja, Wind, WindDust } from "../world/Wind";
 import { River } from "../world/River";
 import { POI, TEMPLE, inRect } from "../world/layout";
@@ -63,6 +64,8 @@ export class Game implements GameCtx {
   voice = new Voice();
   river!: River;
   landscape!: Landscape;
+  /** the beach, the jetty, the boats on the sea and the people on the sand */
+  coast!: Coast;
   private dhvaja: Dhvaja | null = null;
   private dust!: WindDust;
   inWater = false;
@@ -178,6 +181,7 @@ export class Game implements GameCtx {
     this.animals = new Animals(scene, this.audio, lowGfx, () => this.scene.activeCamera?.position ?? Vector3.Zero());
     this.river = new River(scene);
     this.landscape = new Landscape(scene, lowGfx);
+    this.coast = new Coast(scene, lowGfx, this.landscape);
     const flag = scene.getMeshByName("dhvaja") as Mesh | null;
     if (flag) this.dhvaja = new Dhvaja(scene, flag);
     this.dust = new WindDust(scene, lowGfx);
@@ -230,6 +234,7 @@ export class Game implements GameCtx {
       ...this.peds.npcs().map((n) => n.position),
       ...this.mission.npcs().map((n) => n.position),
       ...this.temple.npcs().map((n) => n.position),
+      ...this.coast.npcs().map((n) => n.position),
       ...this.animals.obstacles(),
       this.car.position,
     ];
@@ -253,6 +258,7 @@ export class Game implements GameCtx {
         ...this.temple.npcs().flatMap((n) => n.model.meshes()),
         ...this.animals.meshes(),
         ...this.laari.casters(),
+        ...this.coast.npcs().flatMap((n) => n.model.meshes()),
       ] as Mesh[];
     this.quality = new Quality(this.engine, scene, this.cam.camera, this.atmosphere, this.atmosphere.sunDisc, dynamicCasters, () => [...this.district.shadowCasters] as Mesh[]);
     const QL: Record<string, string> = { auto: "Auto", low: "Low", medium: "Medium", high: "High" };
@@ -625,7 +631,8 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     const driving = this.player.inVehicle;
     const feet = driving ? this.car.position : this.player.feet();
     // in the sea: the bed is under the waterline (wading in the surf)
-    const seaDepth = SEA_Y - sandY(feet.x, feet.z);
+    // (not up on the jetty's deck, over the water)
+    const seaDepth = feet.y < SEA_Y + 0.6 ? SEA_Y - sandY(feet.x, feet.z) : 0;
     const edge = seaDepth > 0.02 ? -seaDepth : this.river.edgeDistance(feet);
     this.inWater = !driving && edge < 0;
     this.player.speedScale = this.inWater ? 0.62 : 1;
@@ -1136,6 +1143,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     Wind.update(dt);
     this.dhvaja?.update(Wind.t);
     this.landscape.update(dt, this.scene.activeCamera!.position, this.focus(), sun.direction.scale(-1), sun.diffuse, this.atmosphere.skyTop, this.atmosphere.skyHorizon);
+    this.coast.update(dt, this.scene.activeCamera!.position, this.focus(), this.state === "play" && !this.player.inVehicle ? this.player.feet() : null);
 
     this.touch?.setMode(this.state !== "play" ? "hidden" : this.hud.dialogueActive ? "talk" : this.puja.active ? "puja" : this.player.inVehicle ? "car" : "foot");
     if (this.state === "start") {

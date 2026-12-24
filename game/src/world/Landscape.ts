@@ -1,7 +1,9 @@
 import {
   Color3,
   Color4,
+  DirectionalLight,
   DynamicTexture,
+  HemisphericLight,
   Mesh,
   ParticleSystem,
   PhysicsShapeType,
@@ -15,6 +17,9 @@ import {
 import { addStatic } from "../core/helpers";
 import { HILL, HILL_GAP, TRAIL_HALF, hillsY, nearTrail, smooth, terrainY, vnoise } from "./Terrain";
 import { Wind } from "./Wind";
+import { BEACH_X0, ROCKS, SEA_Y, WAVE_PERIOD, sandY, shoreX } from "./coast/shoreline";
+import { SEA_FRAG, SEA_VERT } from "./coast/seaShader";
+import { WetSandPlugin } from "./coast/wetSand";
 
 /**
  * What lies beyond Ratnapur:
@@ -24,28 +29,7 @@ import { Wind } from "./Wind";
  *   in lines of foam, running up the wet sand and drawing back, and spray blown off the surf.
  */
 
-/** Where the town's ground stops and the sand begins (the east edge). */
-export const BEACH_X0 = 100;
-/** Mean sea level. */
-export const SEA_Y = -0.28;
-
-/** The waterline wanders: the shore is a long gentle bay, not a ruler line. */
-export function shoreX(z: number) {
-  return 124 + 5 * Math.sin(z * 0.021 + 0.7) + 2.5 * Math.sin(z * 0.057 + 2.1);
-}
-
-/** Height of the sand (and sea bed) at x,z: flat at the town, a gentle beach, then shelving off. */
-export function sandY(x: number, z: number) {
-  const s = shoreX(z);
-  if (x <= BEACH_X0) return 0;
-  if (x < s) {
-    const u = (x - BEACH_X0) / (s - BEACH_X0);
-    // a low berm at the top of the beach, then the long gentle slope down to the water
-    return 0.02 + 0.22 * Math.exp(-Math.pow((u - 0.18) / 0.12, 2)) - (0.02 - SEA_Y) * u;
-  }
-  const d = x - s;
-  return Math.max(-14, SEA_Y - 0.05 * d - 0.0004 * d * d);
-}
+export { BEACH_X0, SEA_Y, sandY, shoreX } from "./coast/shoreline";
 
 // ------------------------------------------------------------------ shaders
 
@@ -119,149 +103,28 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
 }`;
 
-const SEA_VERT = `
-precision highp float;
-attribute vec3 position;
-uniform mat4 world;
-uniform mat4 viewProjection;
-uniform float time;
-uniform float gust;
-varying vec3 vWorld;
-varying float vD;
-varying float vCrest;
-
-float shoreX(float z) { return 124.0 + 5.0 * sin(z * 0.021 + 0.7) + 2.5 * sin(z * 0.057 + 2.1); }
-
-void main() {
-  vec4 w = world * vec4(position, 1.0);
-  float d = w.x - shoreX(w.z);
-  // long swells rolling in from the open sea, growing as they feel the bottom, gone at the shore
-  float grow = smoothstep(-2.0, 25.0, d) * (1.0 - smoothstep(120.0, 400.0, d) * 0.6);
-  float s1 = sin(d * 0.21 + time * 1.15 + w.z * 0.012);
-  float s2 = sin(d * 0.37 - w.z * 0.05 + time * 1.7);
-  float swell = (s1 * 0.16 + s2 * 0.05) * grow * (0.75 + gust * 0.5);
-  // the run-up: water surges up the wet sand and drains back, once per breaking wave
-  float surge = sin(time * 6.2831 / 6.5);
-  float run = (0.07 + 0.06 * surge) * (1.0 - smoothstep(0.0, 30.0, d));
-  w.y += swell + run;
-  vWorld = w.xyz;
-  vD = d;
-  vCrest = s1 * grow;
-  gl_Position = viewProjection * w;
-}`;
-
-const SEA_FRAG = `
-precision highp float;
-varying vec3 vWorld;
-varying float vD;
-varying float vCrest;
-uniform float time;
-uniform float gust;
-uniform vec3 cameraPos;
-uniform vec3 sunDir;
-uniform vec3 sunColor;
-uniform vec3 skyTop;
-uniform vec3 skyHorizon;
-uniform vec3 fogColor;
-uniform float fogDensity;
-
-float shoreX(float z) { return 124.0 + 5.0 * sin(z * 0.021 + 0.7) + 2.5 * sin(z * 0.057 + 2.1); }
-float sandY(float x, float z) {
-  float s = shoreX(z);
-  if (x < s) {
-    float u = (x - 100.0) / (s - 100.0);
-    return 0.02 + 0.22 * exp(-pow((u - 0.18) / 0.12, 2.0)) - (0.02 + 0.28) * u;
-  }
-  float d = x - s;
-  return max(-14.0, -0.28 - 0.05 * d - 0.0004 * d * d);
-}
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
-}
-float fbm(vec2 p) {
-  float v = 0.0, a = 0.5;
-  for (int i = 0; i < OCT; i++) { v += a * noise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
-  return v;
-}
-// wind-driven chop: two layers moving with the breeze and across it
-float chop(vec2 p) {
-  vec2 wdir = vec2(-0.96, 0.28);
-  float a = fbm(p * 0.45 + wdir * time * 0.55);
-  float b = fbm(p * 1.1 - vec2(wdir.y, -wdir.x) * time * 0.4 + 7.3);
-  return a * 0.65 + b * 0.35;
-}
-
-void main() {
-  vec2 p = vWorld.xz;
-  float dist = length(cameraPos - vWorld);
-  // detail fades with distance so the far sea doesn't shimmer
-  float detail = (0.55 + gust * 0.6) / (1.0 + dist * 0.012);
-  float e = 0.08 + dist * 0.004;
-  float h = chop(p);
-  float hx = chop(p + vec2(e, 0.0));
-  float hz = chop(p + vec2(0.0, e));
-  vec3 N = normalize(vec3(-(hx - h) / e * detail - vCrest * 0.08, 1.0, -(hz - h) / e * detail));
-
-  float bed = sandY(vWorld.x, vWorld.z);
-  float depth = vWorld.y - bed;
-  if (depth < 0.0) discard;
-
-  vec3 V = normalize(cameraPos - vWorld);
-  float ndv = max(dot(N, V), 0.0);
-  float fres = clamp(0.02 + 0.98 * pow(1.0 - ndv, 5.0), 0.0, 1.0);
-  vec3 R = reflect(-V, N);
-  vec3 sky = mix(skyHorizon, skyTop, clamp(R.y * 1.6, 0.0, 1.0));
-
-  // turquoise over sand, deepening to blue-green and then the dark open sea
-  vec3 shallow = vec3(0.32, 0.66, 0.62);
-  vec3 mid = vec3(0.07, 0.38, 0.44);
-  vec3 deep = vec3(0.02, 0.13, 0.22);
-  vec3 col = mix(shallow, mid, smoothstep(0.2, 2.5, depth));
-  col = mix(col, deep, smoothstep(2.5, 10.0, depth));
-  // light through the wave faces as they steepen
-  col += vec3(0.05, 0.16, 0.14) * smoothstep(0.3, 1.0, vCrest) * smoothstep(60.0, 5.0, vD);
-  // sand ripples and sunlight caustics seen through the shallows
-  float c = noise(p * 1.8 + vec2(time * 0.3, -time * 0.2));
-  col += pow(1.0 - abs(c * 2.0 - 1.0), 6.0) * 0.18 * (1.0 - smoothstep(0.1, 1.2, depth));
-
-  col = mix(col, sky, fres * 0.9);
-  float rs = max(dot(R, sunDir), 0.0);
-  col += sunColor * (pow(rs, 300.0) * 3.0 + pow(rs, 30.0) * 0.12);
-
-  // breaking waves: lines of white water rolling in towards the beach
-  float lace = noise(p * vec2(0.9, 0.35) + vec2(0.0, time * 0.3));
-  // sets of breakers, not ruled lines: the spacing and timing wander along the shore
-  float lines = fract(vD / 9.0 + time / 6.5 + noise(vec2(vWorld.z * 0.035, 3.0)) * 0.45);
-  float breaker = smoothstep(0.80, 0.93, lines) * (1.0 - smoothstep(0.93, 1.0, lines));
-  breaker *= smoothstep(30.0, 10.0, vD) * smoothstep(-1.0, 3.0, vD) * (0.35 + 0.65 * lace);
-  // the churned water behind each breaker
-  float wash = smoothstep(0.55, 0.93, lines) * smoothstep(22.0, 2.0, vD) * smoothstep(0.5, 0.8, lace) * 0.5;
-  // the frothy edge of the run-up on the sand
-  float edge = (1.0 - smoothstep(0.0, 0.07, depth)) * (0.6 + 0.4 * noise(p * 3.0 + time));
-  // scattered whitecaps further out when it gusts
-  float caps = smoothstep(0.78, 0.9, h + gust * 0.08) * smoothstep(20.0, 60.0, vD) * gust * 0.6;
-  float foam = clamp(breaker + wash + edge + caps, 0.0, 1.0);
-  col = mix(col, vec3(0.93, 0.96, 0.95), foam * 0.85);
-
-  float alpha = clamp(smoothstep(0.0, 0.05, depth) * (0.45 + depth * 0.4) + fres * 0.4 + foam * 0.6, 0.0, 0.97);
-  float fog = exp(-pow(fogDensity * 0.5 * dist, 2.0));
-  col = mix(fogColor, col, clamp(fog, 0.0, 1.0));
-  gl_FragColor = vec4(col, alpha);
-}`;
-
 // ------------------------------------------------------------------ landscape
 
 export class Landscape {
   private hillMat: ShaderMaterial;
   private seaMat: ShaderMaterial;
+  private sandMat!: StandardMaterial;
+  private wetSand!: WetSandPlugin;
+  /** boats (wakes) and lamps (glints) the sea shows: set by the coast each frame */
+  readonly nBoats: number;
+  readonly boatA: Float32Array;
+  readonly boatB: Float32Array;
+  readonly lamps: Float32Array;
+  static readonly N_LAMPS = 8;
   private spray: ParticleSystem | null = null;
   private sprayAt = new Vector3(0, -50, 0);
   private t = 0;
 
   constructor(private scene: Scene, low: boolean) {
+    this.nBoats = low ? 4 : 10;
+    this.boatA = new Float32Array(this.nBoats * 4);
+    this.boatB = new Float32Array(this.nBoats * 4);
+    this.lamps = new Float32Array(Landscape.N_LAMPS * 4);
     this.hillMat = this.hills(low);
     this.tekri(low, this.hillMat);
     this.beach(low);
@@ -414,8 +277,9 @@ export class Landscape {
         pos.push(x, y, z);
         const d = x - shoreX(z);
         // dry pale sand, a damp band where the waves reach, dark wet sand at the water
-        const wet = smooth(-9, -1, d);
-        const damp = smooth(-14, -6, d) * 0.35;
+        // (the wet band itself, following the run-up, is drawn by WetSandPlugin)
+        const wet = smooth(-4, 0, d) * 0.3;
+        const damp = smooth(-14, -6, d) * 0.25;
         const v = 0.92 + vnoise(x * 0.7, z * 0.7) * 0.12;
         const dry = [0.86, 0.77, 0.6];
         const wetc = [0.56, 0.48, 0.36];
@@ -441,6 +305,8 @@ export class Landscape {
     const mat = new StandardMaterial("sandMat", scene);
     mat.diffuseColor = Color3.White();
     mat.specularColor = new Color3(0.04, 0.04, 0.04);
+    this.wetSand = new WetSandPlugin(mat);
+    this.sandMat = mat;
     m.material = mat;
     m.useVertexColors = true;
     m.receiveShadows = true;
@@ -479,8 +345,11 @@ export class Landscape {
       { vertexSource: SEA_VERT, fragmentSource: SEA_FRAG },
       {
         attributes: ["position"],
-        uniforms: ["world", "viewProjection", "time", "gust", "cameraPos", "sunDir", "sunColor", "skyTop", "skyHorizon", "fogColor", "fogDensity"],
-        defines: [`#define OCT ${low ? 3 : 4}`],
+        uniforms: [
+          "world", "viewProjection", "time", "gust", "cameraPos", "sunDir", "sunColor", "sunI", "ambient", "skyTop", "skyHorizon", "fogColor", "fogDensity",
+          "boatA", "boatB", "rocks", "lamps",
+        ],
+        defines: [`#define OCT ${low ? 3 : 4}`, `#define NB ${this.nBoats}`, `#define NR ${ROCKS.length}`, `#define NL ${Landscape.N_LAMPS}`],
         needAlphaBlending: true,
       },
     );
@@ -490,6 +359,7 @@ export class Landscape {
     m.alphaIndex = 5;
     m.freezeWorldMatrix();
     m.alwaysSelectAsActiveMesh = true;
+    sh.setArray4("rocks", ROCKS.flatMap(([x, z, r]) => [x, z, r, 0]));
     return sh;
   }
 
@@ -534,7 +404,12 @@ export class Landscape {
 
   /** Phase of the breaking-wave cycle (0..1), shared by the shader, the spray and the sound. */
   get wavePhase() {
-    return (this.t / 6.5) % 1;
+    return (this.t / WAVE_PERIOD) % 1;
+  }
+
+  /** The sea's clock (the swell, the breakers), for the boats bobbing on it. */
+  get time() {
+    return this.t;
   }
 
   update(dt: number, cam: Vector3, focus: Vector3, sunDir: Vector3, sunColor: Color3, skyTop: Color3, skyHorizon: Color3) {
@@ -551,6 +426,23 @@ export class Landscape {
     }
     this.seaMat.setFloat("time", this.t);
     this.seaMat.setFloat("gust", Wind.gust);
+    // the hour's light on the water: the sky's fill, and the sun by how high it stands
+    const hemi = s.getLightByName("hemi") as HemisphericLight | null;
+    const sun = s.getLightByName("sun") as DirectionalLight | null;
+    const amb = hemi ? hemi.diffuse.scale(hemi.intensity) : new Color3(0.6, 0.6, 0.6);
+    this.seaMat.setColor3("ambient", amb);
+    this.seaMat.setFloat("sunI", sun ? sun.intensity * Math.max(0, Math.min(1, sunDir.y * 2.5)) : 1);
+    this.seaMat.setArray4("boatA", this.boatA as unknown as number[]);
+    this.seaMat.setArray4("boatB", this.boatB as unknown as number[]);
+    this.seaMat.setArray4("lamps", this.lamps as unknown as number[]);
+    // the wet sand: the run-up's clock, the sky it mirrors, the sky's light on it
+    this.wetSand.time = this.t;
+    const mirror = Color3.Lerp(skyHorizon, skyTop, 0.35);
+    this.wetSand.sky = [mirror.r, mirror.g, mirror.b];
+    const low = 1 - Math.max(0, Math.min(1, sunDir.y * 3));
+    const lk = 0.28 * low;
+    this.wetSand.lift = [skyHorizon.r * lk, skyHorizon.g * lk, skyHorizon.b * lk];
+    void this.sandMat;
     if (this.spray) {
       // spray along the stretch of surf nearest the player, mostly as a wave breaks
       const near = this.surfNear(focus);

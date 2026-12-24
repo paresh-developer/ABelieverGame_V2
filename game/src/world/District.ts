@@ -15,6 +15,7 @@ import {
 } from "@babylonjs/core";
 import { GROUP, box, collider, cyl, mat, rng, sign, sphere, addStatic } from "../core/helpers";
 import { BEACH_X0 } from "./Landscape";
+import { JETTY } from "./coast/shoreline";
 import { buildBusStand, buildTekri, buildTowers, onBusStand, onWestLane, parkBus, tekriBounds, type Kit } from "./NewTown";
 
 /** Where the lane from the ring road to the beach runs (z). */
@@ -467,8 +468,13 @@ export function buildDistrict(scene: Scene, low = false): District {
   const B = WORLD - 1;
   collider(scene, 2 * B, 12, 1, 0, 0, B);
   collider(scene, 2 * B, 12, 1, 0, 0, -B);
-  // east: open to the beach; the bound is out in the surf, up to the knees or waist
-  collider(scene, 1, 12, 2 * B, 133, -3, 0);
+  // east: open to the beach; the bound is out in the surf, up to the knees or waist, except where the jetty's deck
+  // crosses it (the jetty has its own rails, and is closed underneath: see coast/Shore)
+  {
+    const j0 = JETTY.z - JETTY.w / 2, j1 = JETTY.z + JETTY.w / 2;
+    collider(scene, 1, 12, j0 + B, 133, -3, (j0 - B) / 2);
+    collider(scene, 1, 12, B - j1, 133, -3, (j1 + B) / 2);
+  }
   collider(scene, 36, 12, 1, B + 17, -3, B);
   collider(scene, 36, 12, 1, B + 17, -3, -B);
   // west: open where the lane leaves for Ratna Tekri, whose walkable ground has its own ring of walls
