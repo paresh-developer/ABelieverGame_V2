@@ -285,7 +285,10 @@ export class Boats {
           return;
         }
         const p = LAMP_AT[b.kind];
-        Matrix.TranslationToRef(p[0], p[1], p[2], this.mT);
+        // a lantern is a point of light seen from far off: grow it with distance so it never shrinks below a pixel
+        const k = Math.min(4, Math.max(1, Math.sqrt((b.x - cam.x) ** 2 + (b.z - cam.z) ** 2) / 30));
+        Matrix.ScalingToRef(k, k, k, this.mT);
+        this.mT.setTranslationFromFloats(p[0], p[1], p[2]);
         this.mT.multiplyToRef(this.boatMatrix[i], this.mA);
         this.mA.copyToArray(this.lampBuf, i * 16);
       });
