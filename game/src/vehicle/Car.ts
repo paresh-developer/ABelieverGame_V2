@@ -13,6 +13,7 @@ import { GROUP, clamp } from "../core/helpers";
 import type { Input } from "../input/Input";
 import { car, type VehicleModel } from "./VehicleModels";
 import { groundY } from "../world/StreetLife";
+import { shoreX } from "../world/coast/shoreline";
 
 export interface CarHit {
   kind: "prop" | "person" | "static" | "traffic";
@@ -79,6 +80,9 @@ export class Car {
     // driving over the ground, kerbs and footpaths is not a crash: the old check counted a bump on
     // the ground collider at speed as hitting a wall and took health for it
     if (node.name === "groundCol" || node.metadata?.ground) return;
+    // the world's invisible edge (out in the surf, and round the town): it stops the car, but there is nothing there
+    // to crash into (driving into the sea took 40 health off a wall no one can see)
+    if (node.metadata?.bound) return;
     const nrm = (ev as { normal?: Vector3 }).normal;
     if (nrm && Math.abs(nrm.y) > 0.7) return; // a contact from below (or above), not a side-on hit
     // how hard it is hit: the speed into the surface (a glancing scrape along a wall or a kerb's edge is no crash;
@@ -129,6 +133,13 @@ export class Car {
     else this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), 3 * dt);
     if (brake) this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), 18 * dt);
     this.speed = clamp(this.speed, -5, this.maxSpeed);
+    // the wet sand and the sea: the car bogs down over the last 8 m to the water and crawls in it (it rolled on down
+    // the sea bed at full speed till the world's invisible edge in the surf stopped it dead)
+    const wet = this.chassis.position.x - (shoreX(this.chassis.position.z) - 8);
+    if (wet > 0) {
+      const cap = Math.max(1.5, 17 - wet * 2.2);
+      if (Math.abs(this.speed) > cap) this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed) - cap, 24 * dt);
+    }
 
     const steerAmt = steer * clamp(Math.abs(this.speed) / 5, 0, 1) * (1.5 - Math.abs(this.speed) / this.maxSpeed * 0.6);
     const yawRate = steerAmt * Math.sign(this.speed || 1) * (brake ? 1.5 : 1);

@@ -137,3 +137,92 @@ file belongs to another session's work).
 `tests/contact.test.ts`, `tests/crowd.test.ts`, `tests/spots.test.ts`, `tests/gait.test.ts`, with helpers
 `tests/handProbe.ts` (CPU skinning, signed-distance shapes) and `tests/pujaSim.ts` (the puja played headless).
 `CONTACT_STATS=1` prints the measured values; `CONTACT_STEPS=snana,deepa` plays only those puja steps.
+
+---
+
+# Second pass (2026-12-24): the car, the camera, the spotlight, knock-downs, Dadi's bench, the school bus, the children, the beach
+
+Played in the browser as Arjun (a `?test` save; the real save backed up first and put back exactly afterwards), from
+main at 2ab1a03.
+
+## A. Checked and finished
+
+### Getting out of the red car
+- **Arjun fell through the beach about one time in two.** His body was carried with collisions off while seated; when
+  he got out, Havok kept the old (empty) pairs from when the mask was 0, so he dropped through the sand. Changing the
+  mask back is not enough: `PlayerController.setCollide` now takes the body out of the world and puts it back when a
+  collision group is added. Before: 2 of 2 fell (6 of 6 with the shape reassigned, worse). After: 8 of 8 stood.
+- **Getting out in the shallows** used to put him 0.3 m under the car's middle. `Game.exitSpot` now keeps the
+  shallowest wet spot when nothing is dry: he stands on the sand at the water's edge.
+- Stood on the surface (7 cm settle) at: the beach berm and slope, the jetty's steps, both sides of the ghat wall, the
+  bazaar on both sides, the shallows. Not driven to: Ratna Tekri's slopes.
+
+### Health draining in the car
+- The drain was the invisible wall out in the surf (x = 133): driving into the sea at 12–15 m/s counted as a crash
+  (100 → 60–74). The world's edges are now `bound()` colliders: they stop the car but do no damage and don't knock
+  the camera in. Wet sand and shallows slow the car (17 m/s down to 1.5 m/s at the waterline), so it does not hit the
+  edge at speed anyway. Rechecked: a lap of the ring, the beach, the sand and the surf: health stays 100.
+
+### Camera
+- A 0.19 m lamp post pulled the camera from 5 m to 1.66 m and the view stayed blocked for 9 frames. Thin posts and
+  the world's edges are now looked past (`clearTo`, up to 4 casts), and the camera comes in at once when something is
+  in the way (it still goes back out smoothly).
+- After: inner footpath walk 0 blocked frames of 800; a car lap at 12 m/s 0 blocked, 0 pops; the tree-lined outer
+  footpath 0 blocked; round the temple 0 blocked.
+- Left: a mesh with no collider (the stone finial on the stair rail) can still cover the view for a moment; a speech
+  bubble right by the camera draws very large.
+
+### Mission spotlight
+- At Pandit-ji's marker and at Phool Bhandar the beam fades from full at 9 m to nothing by about 5.6 m, and is off in
+  dialogue. Conversations read clearly.
+
+### Knocked-down people
+- **A sitter who was hit never fell** (the crowd reset them to sitting every frame, cancelling the fall; from
+  6bc8504). Fixed in `Pedestrians`.
+- **Arguers stepped to and fro** between 2.15 and 2.25 m: now they walk on only once he is past 3 m.
+- The last of the five lines now gets its time before they go; someone frozen at a story post argues where they stand
+  and lets it go past 12 m; afterwards a walker goes on to where they were going (its arrival still to come), others
+  walk back to their place.
+- When Arjun is in the car, they come to the driver's door, not the car's middle.
+- Measured in the game: rise without the body under the ground (lowest bone +4 to +7.5 cm), argued from 1.94–2.22 m,
+  all five lines 3 s apart, a seated villager walked back and squatted again 0.23 m from her place.
+
+## B. Built
+
+### Dadi's bench
+Measured on her own body, as she was put on it: her root was 10 cm under the footpath and 5 cm forward of the
+bench's middle, so her **feet went 7 cm into the footpath, her back stood 14 cm off the backrest, and her bottom was
+off the back of the seat** (only her thighs were on it); and from where she walked to she was put on the seat in one
+frame (70 cm). Now (`mission/dadiBench.ts`): she walks to the front of the bench, turns round, and lowers onto it while
+she is eased back onto the seat over 0.9 s; her legs fit the seat's height over the footpath. Measured: bottom
+−0.3 cm on the seat, back 4 cm from the backrest, feet 0.8 cm over the footpath, hips never more than 3 cm in a frame.
+Arjun on a bench was off the same way (bottom 3 cm up, back 17 cm off, feet in the footpath): now 0.5 cm, 4.6 cm,
+−0.4 cm. (The skin over Dadi's thighs reads 9 cm over the seat: that is her saree's lap.)
+
+### Children off the school bus
+The school bus (not on phones) now pulls up on the north road at x 6, door to the footpath. A brother and sister
+(Raju and Kavya, in uniform with their school bags) get up from their double seat, she first, come down the aisle and
+the steps ("Aavjo, driver uncle!"), and walk home to the flats behind the shops. Once nobody is within 22 m they have
+gone in; while the bus is far round the ring they are back in their seat for the next lap. In `riders.test`: both
+home on every lap, nobody inside the bus, no step bigger than a tread (22.9 cm).
+
+### The children's bodies
+The school bodies are 12-year-olds (MPFB age 0.2), but the crowd gives children 1.12–1.46 m, so the shorter ones
+were small teenagers, a head too small for the body. Their heads are now drawn larger the shorter they are
+(`childHead`: +14 % at 1.12 m, +10 % at 1.22, +5 % at 1.34, none at 1.46+). The change is real but small at a
+player's distance. What would make them look right needs the Blender pipeline (not run here: the worktree has no
+`blend/characters` sources): a younger body (age ~0.1) for the small ones, a girls' uniform (a pinafore or a salwar
+with a dupatta in place of the boys' trousers and tie), and softer, younger faces.
+
+### The beach
+Arriving by the lane, the sand from the lane's mouth to the water was empty and flat except for the bhel cart. Added
+(one merged mesh, no extra draws): fourteen coconut palms along the back of the beach, leaning out to sea, with a dry
+frond and a bunch of coconuts each (solid; walkers go round them), and a coconut-water seller's barrow with its heap
+and a sack of coconuts, a blue-and-white shade and a Gujarati board, across the lane's mouth from the bhel cart.
+Seen and left: the long evening shadows of the flats show a jagged edge across the sand (the shadow map's resolution).
+
+## Tests added (second pass)
+- `benchSit.test.ts`: Dadi's and Arjun's skin on the bench (bottom, back, feet) and her sit-down without a jump.
+- `knockdown.test.ts`: a walker's whole knock-down (lie, rise clear of the ground, argue from ~2 m, five lines, walk
+  on and arrive), a frozen one staying at their post, a driver gone past 30 m.
+- `riders.test.ts`: the school bus's stop in the same run (both children home each lap).

@@ -16,6 +16,9 @@ import { CAST, PersonModel } from "../npc/PersonModel";
 import { Npc } from "../npc/Npc";
 import type { ThirdPersonCamera } from "./ThirdPersonCamera";
 import { Stairs } from "../world/Stairs";
+import { groundY } from "../world/StreetLife";
+import { BENCH_TOP } from "../world/layout";
+import { seatDropOf } from "../vehicle/Ride";
 
 export const SPEED = { walk: 1.6, run: 4.5, prana: 7.2 };
 
@@ -91,10 +94,30 @@ export class PlayerController {
     this.syncModel();
   }
 
+  /**
+   * What his body collides with. Havok keeps each pair of overlapping bodies it has already sorted out: a pair met
+   * while a kind was switched off stays off after it is switched back on, until the two drift apart. Seated in the
+   * car (collisions off) he was carried onto the beach, and getting out he fell straight through the sand, about one
+   * time in two. So his body is taken out of the world and put back, which sorts every pair afresh.
+   */
+  private setCollide(mask: number) {
+    const was = this.shape.filterCollideMask;
+    this.shape.filterCollideMask = mask;
+    if ((mask & ~was) === 0) return; // (only switching things off: nothing stale can be left on)
+    const plugin = (this.scene.getPhysicsEngine() as PhysicsEngineV2 | null)?.getPhysicsPlugin() as unknown as {
+      _hknp?: { HP_World_RemoveBody(w: unknown, b: unknown): void; HP_World_AddBody(w: unknown, b: unknown, asleep: boolean): void };
+    };
+    const pd = (this.body as unknown as { _pluginData?: { hpBodyId: unknown; worldRegion?: { world: unknown } } })._pluginData;
+    const hk = plugin?._hknp;
+    if (!hk || !pd?.worldRegion) return;
+    hk.HP_World_RemoveBody(pd.worldRegion.world, pd.hpBodyId);
+    hk.HP_World_AddBody(pd.worldRegion.world, pd.hpBodyId, false);
+  }
+
   /** Disable collisions and hide while driving. */
   setInVehicle(v: boolean) {
     this.inVehicle = v;
-    this.shape.filterCollideMask = v ? 0 : ON_FOOT;
+    this.setCollide(v ? 0 : ON_FOOT);
     this.model.setVisible(!v);
     if (v) this.body.setLinearVelocity(Vector3.Zero());
   }
@@ -151,7 +174,7 @@ export class PlayerController {
         a.stuck = 0;
         if (!a.pts.length) {
           this.auto = null;
-          this.shape.filterCollideMask = ON_FOOT;
+          this.setCollide(ON_FOOT);
           a.done();
         }
         move = Vector3.Zero();
@@ -247,14 +270,22 @@ export class PlayerController {
     return !!this.seat;
   }
 
-  /** Sit on the bench at (x, z), facing yaw; y: the ground it stands on (0 in town). */
+  /**
+   * Sit on the bench at (x, z), facing yaw; y: the ground it is built on (0 in town). Sat 6 cm back from its middle,
+   * the legs fitted to the seat's height over the floor under the feet (a footpath's 10 cm in the bazaar): measured on
+   * his body (tests/benchSit.test.ts), the old place left his bottom 3 cm over the seat, his back 17 cm off the
+   * backrest and his feet in the footpath.
+   */
   sitAt(x: number, z: number, yaw: number, y = 0) {
     const fwd = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-    const pos = new Vector3(x, y, z).add(fwd.scale(0.06));
-    this.seat = { pos, yaw, up: new Vector3(x, y + 0.1, z).add(fwd.scale(0.85)) };
-    this.shape.filterCollideMask = 0;
+    const pos = new Vector3(x, y, z).add(fwd.scale(-0.06));
+    const floor = Math.max(y, groundY(x + fwd.x * 0.45, z + fwd.z * 0.45));
+    this.seat = { pos, yaw, up: new Vector3(x, floor + 0.1, z).add(fwd.scale(0.85)) };
+    this.setCollide(0);
     this.body.setGravityFactor(0);
-    this.teleport(new Vector3(pos.x, y + 0.05, pos.z), yaw);
+    // (teleport puts his feet 5 cm over the point given)
+    this.teleport(new Vector3(pos.x, floor - 0.05, pos.z), yaw);
+    this.model.seat = { h: y + BENCH_TOP - floor + seatDropOf(this.model), full: true };
     this.model.setPose("bench");
   }
 
@@ -262,15 +293,16 @@ export class PlayerController {
     const s = this.seat;
     if (!s) return;
     this.seat = null;
+    this.model.seat = null;
     this.model.setPose("none");
-    this.shape.filterCollideMask = ON_FOOT;
+    this.setCollide(ON_FOOT);
     this.body.setGravityFactor(1);
     this.teleport(s.up, s.yaw);
   }
 
   /** Walk a path at a walking pace by itself (parikrama). Walls still stop him; people don't. */
   walkPath(pts: Vector3[]): Promise<void> {
-    this.shape.filterCollideMask = GROUP.STATIC;
+    this.setCollide(GROUP.STATIC);
     return new Promise((done) => (this.auto = { pts: pts.map((p) => p.clone()), done, best: Infinity, stuck: 0 }));
   }
 

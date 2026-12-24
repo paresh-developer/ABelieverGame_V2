@@ -11,10 +11,7 @@ import { tr } from "../i18n/lang";
 import { bench } from "../world/District";
 import { buyAt, counterSpot } from "../world/shopBuy";
 import type { ShopKind } from "../world/bazaar";
-
-/** Footpath bench by the chai stall where Dadi rests after crossing (faces the street, +x); out by the kerb, clear
- *  of the bazaar's walking lanes (bazaar.ts: u 3.4 .. 4.75 from the shop fronts at x -11). */
-const DADI_BENCH = new Vector3(-5.75, 0.1, -58.6);
+import { DADI_BENCH, dadiSeated, dadiSitDown } from "./dadiBench";
 
 /** Minutes of real play before the evening aarti begins. */
 export const AARTI_AT = 12 * 60;
@@ -961,7 +958,7 @@ export class SandhyaAarti {
     setTimeout(() => this.dadi.model.setPose("none"), 2000);
     this.g.deed("dadi_help");
     // then she goes to rest on the footpath bench by the chai stall
-    setTimeout(() => this.dadi.walkTo(DADI_BENCH.add(new Vector3(0.75, 0, 0)), () => this.sitDadi()), 2200);
+    setTimeout(() => dadiSitDown(this.dadi, null), 2200);
   }
 
   private holding = false;
@@ -980,9 +977,7 @@ export class SandhyaAarti {
   }
 
   private sitDadi() {
-    this.dadi.target = null;
-    this.dadi.place(DADI_BENCH.add(new Vector3(0.05, -0.1, 0)), Math.PI / 2);
-    this.dadi.model.setPose("bench");
+    dadiSeated(this.dadi);
   }
 
   /** Obstacles traffic should stop for. */

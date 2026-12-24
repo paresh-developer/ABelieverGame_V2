@@ -18,6 +18,11 @@ export const WORLD = 100;
 export const INNER = RING - ROAD_W / 2; // 45.5: inner kerb
 export const OUTER = RING + ROAD_W / 2; // 54.5: outer kerb
 
+/** A town bench's seat top over the ground it is built on (District.bench: 8 cm slats on 0.45 m legs), and how far
+ *  in front of its middle the backrest's face stands (its local +z: the backrest is 0.21 m behind). */
+export const BENCH_TOP = 0.53;
+export const BENCH_BACK = 0.21;
+
 export const MARKET = { halfW: ROAD_W / 2, zStart: -OUTER, zEnd: -98 };
 
 export const TEMPLE = {
@@ -64,6 +69,10 @@ export const POI = {
  * The S.T. bus pulls up at the kerb with its middle at `stopX` (outer lane, heading west).
  */
 export const BUS_STAND = { x0: 18, x1: 46, z0: -(OUTER + WALK_W), z1: -76, stopX: 31, shelterX0: 21.5, shelterX1: 40.5 };
+
+/** Where the school bus lets children down: its middle at x on the north road (outer lane, heading east, its door
+ *  to the north footpath), and the brother and sister's home, the flats behind the shops there. */
+export const SCHOOL_STOP = { x: 6, home: new Vector3(1.6, 0.1, OUTER + WALK_W - 0.45) };
 
 /** Shared between the traffic and the crowd: is the S.T. bus standing at the stand, and where is its door. */
 export const BUS = { dwelling: false, door: new Vector3(26.9, 0.1, -(OUTER + 0.4)), arrivals: 0 };

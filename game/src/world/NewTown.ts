@@ -1,5 +1,5 @@
 import { type AbstractMesh, Mesh, MeshBuilder, type Scene, Vector3 } from "@babylonjs/core";
-import { atlasPlane, box, collider, cyl, mat, rng, sign, sphere } from "../core/helpers";
+import { atlasPlane, bound, box, collider, cyl, mat, rng, sign, sphere } from "../core/helpers";
 import { stBus } from "../vehicle/BusBody";
 import type { Facades } from "./Facades";
 import type { Forest, Species } from "./Foliage";
@@ -381,8 +381,8 @@ export function tekriBounds(scene: Scene, B: number) {
   const gap = 3.2;
   const z0 = WEST_LANE_Z - gap;
   const z1 = WEST_LANE_Z + gap;
-  collider(scene, 1, 12, z0 + B, -B, 0, (z0 - B) / 2);
-  collider(scene, 1, 12, B - z1, -B, 0, (z1 + B) / 2);
+  bound(scene, 1, 12, z0 + B, -B, 0, (z0 - B) / 2);
+  bound(scene, 1, 12, B - z1, -B, 0, (z1 + B) / 2);
   const N = 32;
   const inTown = (x: number, z: number) => Math.abs(x) < B - 0.3 && Math.abs(z) < B - 0.3;
   for (let i = 0; i < N; i++) {
@@ -395,6 +395,6 @@ export function tekriBounds(scene: Scene, B: number) {
     if (inTown(x0, zA) && inTown(x1, zB)) continue;
     const len = Math.hypot(x1 - x0, zB - zA) + 0.6;
     const yb = Math.min(terrainY(x0, zA), terrainY(x1, zB)) - 4;
-    collider(scene, len, 70, 1, (x0 + x1) / 2, yb, (zA + zB) / 2, 0, Math.atan2(zB - zA, x1 - x0) * -1);
+    bound(scene, len, 70, 1, (x0 + x1) / 2, yb, (zA + zB) / 2, Math.atan2(zB - zA, x1 - x0) * -1);
   }
 }

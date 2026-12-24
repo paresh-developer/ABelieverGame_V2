@@ -209,7 +209,7 @@ describe("getting on and off (real bodies, the game's traffic)", () => {
     const everyone = boarding.all();
     await loaded(everyone.map((p) => p.npc));
 
-    const vehicles = [traffic.stbus, traffic.pickupAuto, traffic.pickupCar];
+    const vehicles = [traffic.stbus, traffic.pickupAuto, traffic.pickupCar, traffic.schoolbus!];
     // the vehicle someone is in (their ride's), else the nearest of those standing within 8 m
     const lineOf = (n: Npc) => {
       const r = boarding.all().find((p) => p.npc === n)?.ride;
@@ -218,17 +218,19 @@ describe("getting on and off (real bodies, the game's traffic)", () => {
     };
     const probes: Probe[] = everyone.map((p) => ({ npc: p.npc, bones: [...boneMap(p.npc.model)].filter(([b]) => BODY_BONES.test(b)), last: null }));
     const worst = { solid: { d: 0, what: "" }, trunks: { d: 9, what: "" }, jump: { d: 0, what: "" }, steps: { d: 0, what: "" } };
-    const T = 420;
+    const T = 600;
     let t = 0;
     let busLeft = 0;
     for (; t < T; t += DT) {
       traffic.update(DT);
       boarding.update(DT, traffic.stbus.model.root.position);
       for (const w of walkers) if (w.stand!.state === "wait") w.npc.update(DT);
-      busLeft = boarding.done.filter((d) => d.what === "left").length;
-      // enough: the bus has been round twice (those who got on got off again) and the auto and car have dropped and picked up
+      busLeft = boarding.done.filter((d) => d.who === "S.T. bus" && d.what === "left").length;
+      // enough: the bus has been round twice (those who got on got off again) and the auto and car have dropped and picked up;
+      // the school bus has let its two down twice (they were back in their seats for the second lap)
       const picked = ["Dinesh-bhai", "Rekha-ben"].every((n) => boarding.done.some((d) => d.who === n && d.what === "on"));
-      if (busLeft >= 2 && picked) break;
+      const schooled = ["Kavya", "Raju"].every((n) => boarding.done.filter((d) => d.who === n && d.what === "home").length >= 2);
+      if (busLeft >= 2 && picked && schooled) break;
       if (Math.round(t / DT) % 2) continue; // every other frame is plenty for the checks
       // every body's bones fresh (parents first: the root, moved with its vehicle this frame, then the skeleton)
       for (const pr of probes) {
@@ -252,6 +254,8 @@ describe("getting on and off (real bodies, the game's traffic)", () => {
         }
       }
       // trunks in each other
+      // (someone not drawn, far off or gone indoors, is looked at afresh when they are drawn again)
+      for (const pr of probes) if (!pr.npc.model.root.isEnabled()) pr.last = null;
       const trunk = probes.filter((p) => p.npc.model.root.isEnabled()).map((p) => ({ p, at: spine(p) }));
       for (let i = 0; i < trunk.length; i++)
         for (let j = i + 1; j < trunk.length; j++) {
@@ -290,6 +294,8 @@ describe("getting on and off (real bodies, the game's traffic)", () => {
     for (const w of walkers) expect(did(w.npc.name, "on"), `${w.npc.name}\n${log}`).toBe(true);
     // ...and at the next, those two get off again and are back at the stand
     for (const w of walkers) expect(did(w.npc.name, "off") && did(w.npc.name, "home"), `${w.npc.name}\n${log}`).toBe(true);
+    // the school bus: the brother and sister down at the north road and home, every lap
+    for (const who of ["Kavya", "Raju"]) expect(boarding.done.filter((d) => d.who === who && d.what === "home").length, `${who}\n${log}`).toBeGreaterThanOrEqual(2);
     // the auto and the car: their passenger out, home, and in again
     for (const who of ["Dinesh-bhai", "Rekha-ben"]) expect(did(who, "off") && did(who, "home") && did(who, "on"), `${who}\n${log}`).toBe(true);
     expect(worst.solid.d, worst.solid.what).toBe(0);

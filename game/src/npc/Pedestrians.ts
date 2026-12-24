@@ -393,8 +393,9 @@ export class Pedestrians {
       if (w.seated) {
         const rest = w.rest ?? "sit";
         if (w.gestureT !== undefined && w.gestureT > 0) w.gestureT -= dt;
-        // (not while leaping clear of a car, or walking back to their place after)
-        else if (this.talking !== w && npc.model.pose !== rest && !npc.leaping && !npc.target) npc.model.setPose(rest);
+        // (not while leaping clear of a car, or walking back to their place after; nor knocked down by one: the rest
+        // pose every frame threw the fall away, and a sitter the car hit never went down)
+        else if (this.talking !== w && npc.model.pose !== rest && !npc.leaping && !npc.target && npc.fallenTimer <= 0) npc.model.setPose(rest);
         npc.update(dt);
         continue;
       }

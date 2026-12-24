@@ -7,6 +7,7 @@ import type { Pedestrians, Walker } from "../npc/Pedestrians";
 import { type PersonSpec, randomTownsperson } from "../npc/PersonModel";
 import { Stairs, type Flight } from "../world/Stairs";
 import type { Seat, XZ } from "./Cabin";
+import { SCHOOL_STOP } from "../world/layout";
 import { Frame, Ride, perchIn, perchOut, stepsFlight, walkIn, walkOut } from "./Ride";
 import type { TrafficCar } from "./Traffic";
 
@@ -23,6 +24,11 @@ import type { TrafficCar } from "./Traffic";
  *
  * The auto drops its passenger (who swings out, stands, pays the driver and walks to the footpath) and next time round
  * picks them up again; the car lets its passenger out of the back door and picks her up the lap after.
+ *
+ * The school bus (not on phones) pulls up on the north road the same way, its door to the footpath: a brother and
+ * sister in uniform, school bags on their backs, get up from their double seat, come down the aisle and the steps (she
+ * calls goodbye to the driver), and walk home together to the flats behind the shops. Once nobody is near to see, they
+ * have gone in; and while the bus is far off round the ring they are in their seat again for the next lap.
  */
 
 type State = "wait" | "toQueue" | "queued" | "boarding" | "aboard" | "alighting" | "toHome";
@@ -50,9 +56,13 @@ interface Person {
   offAt?: number;
   /** a mother standing at the kerb until her son is down */
   hold?: boolean;
+  /** a child the school bus brings home every lap: their seat, and gone in (hidden) at home */
+  school?: { seat: Seat; inside: boolean; t: number };
 }
 
 interface Line {
+  /** "S.T. bus", "school bus" (both: walking in and out by the door and the aisle); the auto and the car: "" */
+  bus: string;
   car: TrafficCar;
   frame: Frame;
   people: Person[];
@@ -77,7 +87,7 @@ export class Boarding {
   readonly done: { who: string; what: string; t: number }[] = [];
   private time = 0;
 
-  constructor(private scene: Scene, traffic: { stbus: TrafficCar; pickupAuto: TrafficCar; pickupCar: TrafficCar }, peds: Pedestrians | null, private low = false) {
+  constructor(private scene: Scene, traffic: { stbus: TrafficCar; pickupAuto: TrafficCar; pickupCar: TrafficCar; schoolbus?: TrafficCar | null }, peds: Pedestrians | null, private low = false) {
     const R = rng(2412);
     let n = 0;
     const make = (spec: PersonSpec, at: Vector3, yaw: number) => {
@@ -90,7 +100,7 @@ export class Boarding {
     // ---- the S.T. bus
     {
       const car = traffic.stbus;
-      const line = this.line(car);
+      const line = this.line(car, "S.T. bus");
       const cab = car.model.cabin!;
       const seats = cab.seats;
       const seatAt = (i: number) => seats[Math.max(0, Math.min(seats.length - 1, i))];
@@ -153,12 +163,49 @@ export class Boarding {
       }
     }
 
+    // ---- the school bus: a brother and sister on a double seat near the door (one the stand-ins leave free), she on
+    // the aisle side (she gets up first), he at the window
+    const sb = traffic.schoolbus;
+    if (sb?.stop && sb.model.cabin && !low) {
+      const line = this.line(sb, "school bus");
+      const seats = sb.model.cabin.seats;
+      const busy = new Set(sb.sitterSeats ?? []);
+      const pairs = seats.filter((s) => s.inner !== undefined && !busy.has(s.i) && !busy.has(s.inner)).sort((a, b) => b.z - a.z);
+      const pair = pairs.find((s) => s.z < 3) ?? pairs[0];
+      const KR = rng(2417);
+      if (pair) {
+        const home = SCHOOL_STOP.home;
+        const kids: [string, boolean, Seat, Vector3][] = [
+          ["Kavya", true, seats[pair.inner!], home.add(new Vector3(-0.35, 0, 0))],
+          ["Raju", false, pair, home.add(new Vector3(0.3, 0, 0))],
+        ];
+        for (const [name, girl, seat, at] of kids) {
+          // (their own draws: the auto's and the car's passengers below keep theirs)
+          const spec: PersonSpec = { ...schoolKid(KR, girl ? 601 : 602), name, female: girl, glb: girl ? "school_girl" : "school_boy" };
+          if (girl) {
+            spec.hair = "long";
+            spec.extras = ["schoolbag", "plaits", "bindi"];
+            spec.height = 1.36;
+          } else {
+            spec.hair = "short";
+            spec.extras = ["schoolbag", "tie"];
+            spec.height = 1.24;
+          }
+          const p = person(make(spec, at, 0), at, 0); // (home: facing the flats' door, north)
+          p.child = true;
+          p.school = { seat, inside: false, t: 0 };
+          this.seatAboard(line, p, seat);
+          p.getsOff = true;
+        }
+      }
+    }
+
     // ---- the auto and the car, each with one passenger who rides a lap, gets off, and is picked up the next time
     for (const [car, glb, name, homeAt] of [
       [traffic.pickupAuto, "biz_tie", "Dinesh-bhai", new Vector3(12.6, 0.1, -55.6)],
       [traffic.pickupCar, "lady_salwar1", "Rekha-ben", new Vector3(55.7, 0.1, 12.6)],
     ] as const) {
-      const line = this.line(car);
+      const line = this.line(car, "");
       const spec: PersonSpec = { ...randomTownsperson(R, 500 + n++), name, glb, female: glb.startsWith("lady") };
       if (low && glb === "lady_salwar1") spec.glb = "lady_salwar1";
       const p = person(make(spec, homeAt.clone(), 0), homeAt, 0);
@@ -172,8 +219,8 @@ export class Boarding {
     return !this.low && buildLevel(this.scene.getEngine() as Engine) === "high";
   }
 
-  private line(car: TrafficCar): Line {
-    const l: Line = { car, frame: new Frame(car.model), people: [], crew: null, phase: "away", t: 0, seen: car.stop?.arrivals ?? 0, flight: null, offList: [], onList: [] };
+  private line(car: TrafficCar, bus: string): Line {
+    const l: Line = { bus, car, frame: new Frame(car.model), people: [], crew: null, phase: "away", t: 0, seen: car.stop?.arrivals ?? 0, flight: null, offList: [], onList: [] };
     this.lines.push(l);
     return l;
   }
@@ -215,7 +262,7 @@ export class Boarding {
       const prev = this.yawRates.get(l);
       const y = l.car.model.root.rotation.y;
       this.yawRates.set(l, { y, r: prev && dt > 0 ? angleDiff(prev.y, y) / dt : 0 });
-      if (l === this.lines[0]) this.busStop(l, dt);
+      if (l.bus) this.busStop(l, dt);
       else this.kerbStop(l, dt);
       const far = focus ? dist2D(l.car.model.root.position, focus) > (this.low ? 45 : 70) : false;
       for (const p of [...l.people, ...(l.crew ? [l.crew] : [])]) this.step(p, dt, far, focus);
@@ -238,6 +285,7 @@ export class Boarding {
       return;
     }
     if (p.walker && p.state === "wait") return; // the crowd poses them
+    if (p.school && p.state === "wait" && this.schoolHome(p, dt, focus)) return;
     const far = focus ? dist2D(npc.position, focus) > (this.low ? 55 : 80) : false;
     if (npc.model.root.isEnabled() === far) npc.model.root.setEnabled(!far);
     npc.animate = !far;
@@ -268,6 +316,30 @@ export class Boarding {
       } else if (p.queueAt && !npc.target) npc.walkTo(p.queueAt);
     }
     npc.update(dt);
+  }
+
+  /** A school child at home: standing at the door a little, gone in once nobody near sees, and back in their seat
+   *  while the bus is far off round the ring (true: hidden, nothing more to do this frame). */
+  private schoolHome(p: Person, dt: number, focus: Vector3 | null): boolean {
+    const s = p.school!;
+    const l = this.lineOf(p)!;
+    s.t += dt;
+    if (!s.inside) {
+      const seen = focus ? dist2D(p.npc.position, focus) < 22 : false;
+      if (s.t < 2.5 || seen) return false;
+      s.inside = true;
+      p.npc.model.root.setEnabled(false);
+      return true;
+    }
+    const st = l.car.stop!;
+    const away = l.phase === "away" && !st.at && st.next - l.car.d > 50 && (!focus || dist2D(l.car.model.root.position, focus) > 60);
+    if (away) {
+      s.inside = false;
+      s.t = 0;
+      this.seatAboard(l, p, s.seat);
+      p.getsOff = true;
+    }
+    return true;
   }
 
   private arriveHome(p: Person) {
@@ -440,7 +512,7 @@ export class Boarding {
           l.flight = null;
           st.hold = false;
           l.phase = "away";
-          this.done.push({ who: "S.T. bus", what: "left", t: this.time });
+          this.done.push({ who: l.bus, what: "left", t: this.time });
         }
         return;
       }
@@ -509,6 +581,7 @@ export class Boarding {
       npc.say("Mummy, bhookh lagi hai!", 2.2);
       return;
     }
+    if (p.school && p.npc.model.spec.female) npc.say("Aavjo, driver uncle!", 2);
     if (p.partner && !p.child) {
       // a mother waits for her son to come down
       p.hold = true;

@@ -841,6 +841,11 @@ export class PersonModel {
         { person: this },
       );
       this.body.isVisible = false;
+      const hk = childHead(id, this.height);
+      if (hk !== 1) {
+        const head = this.skin.root.getDescendants(false).find((n) => /(^|_)head$/.test(n.name)) as TransformNode | undefined;
+        head?.scaling.setAll(hk);
+      }
       if (this.shown) {
         // the body arrived while the person is hidden (in a car): it shows when they get out, the stand-in doesn't
         this.shown = this.shown.filter((m) => m !== this.body);
@@ -3038,6 +3043,20 @@ const NAMASTE_FIX: Record<string, NamasteFix> = {
   tourist_f: { sy: -0.02 },
   tourist_m2: { sy: -0.01 },
 };
+
+/** The children's Blender bodies (modelled at about twelve). */
+export const CHILD_GLB = new Set(["school_boy", "school_girl"]);
+
+/**
+ * How much larger a child's head is drawn than their body's own (1: as modelled). The school bodies are twelve-year-olds
+ * (1.45-1.5 m); scaled down whole to a younger child's height they were small teenagers, a head too small for the body
+ * (a six-year-old's head is about a sixth of their height, a twelve-year-old's a seventh). So the shorter the child,
+ * the larger the head, up to 14% at 1.12 m.
+ */
+export function childHead(glb: string, height: number) {
+  if (!CHILD_GLB.has(glb)) return 1;
+  return 1 + 0.14 * Math.max(0, Math.min(1, (1.48 - height) / 0.36));
+}
 
 /** Random townsfolk for crowds: every face, body, skin tone and outfit differs. */
 export function randomTownsperson(R: () => number, i: number): PersonSpec {
