@@ -110,7 +110,9 @@ export class PlayerController {
 
     const vel = new Vector3();
     this.body.getLinearVelocityToRef(vel);
-    if (!wasGrounded && this.grounded && this.airTime > 0.25) {
+    // (seated in a car his body rides along hidden: no falls, and no "landing" when it bumps over a kerb)
+    if (this.inVehicle) this.airTime = 0;
+    if (!wasGrounded && this.grounded && this.airTime > 0.25 && !this.inVehicle) {
       const impact = -this.lastVy;
       if (impact > 9) this.onHardLanding(impact);
     }

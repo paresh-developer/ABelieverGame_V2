@@ -17,6 +17,7 @@ import {
 } from "@babylonjs/core";
 import { collider, rng } from "../core/helpers";
 import { TREE_SPOTS } from "./StreetLife";
+import { addCamBlocker, clearCamBlockers } from "../player/camBlockers";
 
 /**
  * Procedural Indian street trees: neem, gulmohar, ashoka, peepal and amaltas; garden shrubs
@@ -526,7 +527,9 @@ export class Forest {
   constructor(
     private scene: Scene,
     private low: boolean,
-  ) {}
+  ) {
+    clearCamBlockers(); // (one forest per town: a new game starts the camera's list afresh)
+  }
 
   /** Plant a tree (with a trunk collider, and its leaves fall round it). y = ground height of its
    *  base. Shrubs and the far belts of trees go in with `solid` false: no collider, no falling leaves.
@@ -536,6 +539,9 @@ export class Forest {
     this.planted.push({ species, x, y, z, yaw: this.R() * Math.PI * 2, scale, coarse });
     if (!solid) return;
     TREE_SPOTS.push(new Vector3(x, 0, z));
+    // its crown hides Arjun from the camera (a little inside the leaves' outline: their edges are open)
+    const [cr, cry, ch] = spec.crown;
+    addCamBlocker(x, y + ch * scale, z, cr * scale * 0.75, cry * scale * 0.75);
     const w = spec.trunkR * 2 * scale;
     collider(this.scene, w, Math.min(3, spec.trunkH[0]), w, x, y, z);
   }

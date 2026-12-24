@@ -257,6 +257,7 @@ export class Landscape {
     m.material = hillMat;
     m.isPickable = false;
     m.freezeWorldMatrix();
+    m.metadata = { ...(m.metadata ?? {}), ground: true }; // (driven over, not crashed into: the car's hit check skips it)
     addStatic(m, PhysicsShapeType.MESH);
   }
 
@@ -312,6 +313,7 @@ export class Landscape {
     m.receiveShadows = true;
     m.isPickable = false;
     m.freezeWorldMatrix();
+    m.metadata = { ...(m.metadata ?? {}), ground: true }; // (driven over, not crashed into: the car's hit check skips it)
     addStatic(m, PhysicsShapeType.MESH);
   }
 

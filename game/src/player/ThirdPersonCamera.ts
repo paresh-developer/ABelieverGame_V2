@@ -1,10 +1,12 @@
 import { PhysicsEngineV2, PhysicsRaycastResult, Scene, UniversalCamera, Vector3 } from "@babylonjs/core";
 import { GROUP, angleDiff, clamp, lerp } from "../core/helpers";
 import type { Input } from "../input/Input";
+import { camBlockFraction } from "./camBlockers";
 
 /**
- * Orbit camera that follows a target, never clips into buildings (physics raycast),
- * and in vehicles drifts back behind the car when the mouse is idle.
+ * Orbit camera that follows a target and keeps it in view: when a building, a wall, a stall or a tree's crown comes
+ * between them it moves in front of it, close to Arjun (or the car), and eases back out once the view is clear. In
+ * vehicles it drifts back behind the car when the mouse is idle.
  */
 export class ThirdPersonCamera {
   readonly camera: UniversalCamera;
@@ -17,6 +19,8 @@ export class ThirdPersonCamera {
   private current = new Vector3();
   private idle = 0;
   private ray = new PhysicsRaycastResult();
+  /** the distance actually used: in at once when something comes between, back out slowly once clear */
+  private dNow = -1;
   sensitivity = 0.0025;
   /** Cinematic override (aarti scene). */
   override: { pos: Vector3; target: Vector3 } | null = null;
@@ -53,13 +57,25 @@ export class ThirdPersonCamera {
     // look direction (pitch > 0 looks down, so the camera sits above and behind)
     const dir = new Vector3(Math.sin(this.yaw) * Math.cos(this.pitch), -Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch));
     let d = this.distance;
-    const desired = focus.subtract(dir.scale(d));
     const engine = this.scene.getPhysicsEngine() as PhysicsEngineV2 | null;
     if (engine) {
-      engine.raycastToRef(focus, desired, this.ray, { collideWith: GROUP.STATIC });
-      if (this.ray.hasHit) d = Math.max(0.6, Vector3.Distance(focus, this.ray.hitPointWorld) - 0.3);
+      // three lines from the target: the middle one and two at the camera's sides (a corner of a wall beside the
+      // line still came into the picture with one), against buildings, walls, trunks and stalls
+      const side = new Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).scale(0.35);
+      for (const s of [0, 1, -1]) {
+        const to = focus.subtract(dir.scale(this.distance)).add(side.scale(s));
+        engine.raycastToRef(focus, to, this.ray, { collideWith: GROUP.STATIC | GROUP.PROP });
+        if (this.ray.hasHit) d = Math.min(d, Vector3.Distance(focus, this.ray.hitPointWorld) - 0.35);
+      }
     }
-    const want = focus.subtract(dir.scale(d));
+    // and the trees' leafy crowns (no colliders): in front of the leaves
+    const far = focus.subtract(dir.scale(this.distance));
+    const f = camBlockFraction(focus.x, focus.y, focus.z, far.x, far.y, far.z);
+    if (f < 1) d = Math.min(d, this.distance * f - 0.3);
+    d = Math.max(0.7, d);
+    if (this.dNow < 0) this.dNow = d;
+    this.dNow = d < this.dNow ? d + (this.dNow - d) * Math.exp(-dt * 18) : this.dNow + (d - this.dNow) * Math.min(1, dt * 2.5);
+    const want = focus.subtract(dir.scale(this.dNow));
     if (want.y < 0.3) want.y = 0.3;
     const k = Math.min(1, dt * 14);
     if (this.current.lengthSquared() === 0) this.current.copyFrom(want);

@@ -81,6 +81,14 @@ export class Car {
     if (node.name === "groundCol" || node.metadata?.ground) return;
     const nrm = (ev as { normal?: Vector3 }).normal;
     if (nrm && Math.abs(nrm.y) > 0.7) return; // a contact from below (or above), not a side-on hit
+    // how hard it is hit: the speed into the surface (a glancing scrape along a wall or a kerb's edge is no crash;
+    // it used to take health many times over driving along one)
+    let impact = sp;
+    if (nrm) {
+      const f = this.forward();
+      const h = Math.hypot(nrm.x, nrm.z) || 1;
+      impact = sp * Math.abs((f.x * nrm.x + f.z * nrm.z) / h);
+    }
     const last = this.hitCooldown.get(node) ?? -99;
     if (this.t - last < 1.5) return;
     this.hitCooldown.set(node, this.t);
@@ -89,7 +97,8 @@ export class Car {
     if (md.breakable) kind = "prop";
     else if (md.npc) kind = "person";
     else if (md.traffic) kind = "traffic";
-    this.onHit({ kind, mesh: node, speed: sp });
+    if ((kind === "static" || kind === "traffic") && impact < 2.5) return; // a scrape: physics slows it, nothing more
+    this.onHit({ kind, mesh: node, speed: kind === "static" || kind === "traffic" ? impact : sp });
     if (kind === "static" || kind === "traffic") this.speed *= 0.3;
   }
 

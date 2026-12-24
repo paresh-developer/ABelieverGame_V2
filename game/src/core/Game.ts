@@ -7,6 +7,7 @@ import {
   Mesh,
   MeshBuilder,
   PhysicsEngineV2,
+  PhysicsRaycastResult,
   PointLight,
   Scene,
   StandardMaterial,
@@ -57,7 +58,7 @@ import { StreetLife } from "../world/StreetLife";
 import { Animals } from "../npc/Animals";
 import type { EngineSource } from "../audio/VehicleAudio";
 import { TouchControls } from "../ui/TouchControls";
-import { dist2D, mat, setSignResolution } from "./helpers";
+import { GROUP, dist2D, mat, setSignResolution } from "./helpers";
 import type { GameCtx } from "./types";
 import { CharacterLight } from "./CharacterLight";
 
@@ -116,6 +117,8 @@ export class Game implements GameCtx {
   }
   private minimap!: Minimap;
   private markers: Mesh[] = [];
+  /** each marker's place, its beam and ring, and how far it is shown now (0 gone .. 1) */
+  private markerSpots: { p: Vector3; meshes: Mesh[]; mat: StandardMaterial; k: number }[] = [];
   private aura!: Mesh;
   private auraLight!: PointLight;
   private curves = new ColorCurves();
@@ -346,7 +349,9 @@ export class Game implements GameCtx {
   setMarkers(points: Vector3[]) {
     this.minimap.setMarkers(points);
     for (const m of this.markers) m.dispose();
+    for (const s of this.markerSpots) s.mat.dispose();
     this.markers = [];
+    this.markerSpots = [];
     for (const p of points) {
       // saffron light beam (the 2020 prototype used mission lights too)
       const beam = MeshBuilder.CreateCylinder("beam", { diameter: 1.4, height: 60, tessellation: 12 }, this.scene);
@@ -364,6 +369,26 @@ export class Game implements GameCtx {
       ring.position.set(p.x, p.y + 0.08, p.z);
       ring.material = m;
       this.markers.push(ring);
+      this.markerSpots.push({ p: p.clone(), meshes: [beam, ring], mat: m, k: 1 });
+    }
+  }
+
+  /**
+   * The beam and ring lead Arjun to the place; once he is there they fade out (the conversation and its gestures are
+   * seen without a column of light through them), and they stay away while anyone is talking or a scene plays.
+   * Walked away again with the task still open, they come back.
+   */
+  private markerTick(dt: number) {
+    if (!this.markerSpots.length) return;
+    const f = this.player.feet();
+    const busy = this.hud.dialogueActive || !!this.cam.override || this.puja.active;
+    for (const s of this.markerSpots) {
+      const d = Math.hypot(f.x - s.p.x, f.z - s.p.z);
+      const want = busy || d < 6 ? 0 : d > 9 ? 1 : (d - 6) / 3;
+      s.k += (want - s.k) * Math.min(1, dt * (want < s.k ? 4 : 1.5));
+      s.mat.alpha = 0.4 * s.k;
+      const on = s.k > 0.02;
+      for (const m of s.meshes) if (m.isEnabled() !== on) m.setEnabled(on);
     }
   }
 
@@ -1135,7 +1160,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
         m.dispose();
       }, 150);
     } else if (h.kind === "person" && h.mesh) {
-      const who = h.mesh.metadata.npc as { name: string; knockDown(push?: Vector3): void; say(t: string, s?: number): void; fallenTimer: number };
+      const who = h.mesh.metadata.npc as { name: string; knockDown(push?: Vector3, by?: () => Vector3): void; say(t: string, s?: number): void; fallenTimer: number };
       if (who.fallenTimer > 0) return;
       if (h.speed < 4.2) {
         // a nudge at walking pace (pulling away with a dog by the wheel): a warning, not a sin
@@ -1143,7 +1168,8 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
         return;
       }
       // thrown with the car (a ragdoll fall for people; the animals have their own)
-      who.knockDown(this.car.body.getLinearVelocity().scale(0.8));
+      // (people get up and come to have it out with Arjun, at the car or wherever he has got out)
+      who.knockDown(this.car.body.getLinearVelocity().scale(0.8), () => (this.player.inVehicle ? this.car.position : this.player.feet()));
       who.say("Aaah! Dekh ke chala!", 2.5);
       this.audio.at(this.car.position.clone(), 45).crash();
       this.deed(who.name === "Gau mata" ? "hit_animal" : who.name === "Street dog" ? "hit_dog" : "hit_person");
@@ -1248,6 +1274,35 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     this.hud.toast("Driving · [F] get out · [H] horn", true);
   }
 
+  private exitRay = new PhysicsRaycastResult();
+  /**
+   * Where Arjun stands getting out: beside the driver's door, else the other door, else behind the car; on the ground
+   * found under that spot (a ray down), clear of any wall between him and the car, and not in the sea. A fixed 0.6 m
+   * under the car's middle put his feet into the beach's slope beside the car, and he fell through the sand.
+   */
+  private exitSpot(): Vector3 {
+    const engine = this.physics();
+    const c = this.car.chassis.position;
+    const yaw = this.car.yaw;
+    const left = new Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
+    const back = new Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    const r = this.exitRay;
+    for (const off of [left.scale(1.7), left.scale(-1.7), back.scale(3.2), left.scale(2.6), left.scale(-2.6)]) {
+      const at = c.add(off);
+      // nothing solid between the seat and the spot (a wall, a stall, a tree)
+      engine.raycastToRef(new Vector3(c.x, c.y + 0.5, c.z), new Vector3(at.x, c.y + 0.5, at.z), r, { collideWith: GROUP.STATIC | GROUP.PROP | GROUP.TRAFFIC });
+      if (r.hasHit) continue;
+      // the ground under it
+      engine.raycastToRef(new Vector3(at.x, c.y + 2.5, at.z), new Vector3(at.x, c.y - 4, at.z), r, { collideWith: GROUP.STATIC });
+      if (!r.hasHit) continue;
+      const y = r.hitPointWorld.y;
+      if (y < SEA_Y + 0.05 || y > c.y + 1.2) continue; // in the water, or up on something tall
+      return new Vector3(at.x, y + 0.03, at.z);
+    }
+    const p = this.car.exitPoint();
+    return new Vector3(p.x, Math.max(p.y, c.y - 0.3), p.z);
+  }
+
   private exitCar(force = false) {
     if (!force && Math.abs(this.car.speed) > 3) {
       this.hud.toast("Slow down first", false);
@@ -1257,7 +1312,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     this.audio.vehicles?.door();
     this.player.body.setGravityFactor(1);
     this.player.setInVehicle(false);
-    this.player.teleport(this.car.exitPoint(), this.car.yaw);
+    this.player.teleport(this.exitSpot(), this.car.yaw);
     this.cam.distance = 5;
     this.cam.maxDist = 9;
     this.cam.height = 1.55;
@@ -1277,6 +1332,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     this.landscape.update(dt, this.scene.activeCamera!.position, this.focus(), sun.direction.scale(-1), sun.diffuse, this.atmosphere.skyTop, this.atmosphere.skyHorizon);
     this.coast.update(dt, this.scene.activeCamera!.position, this.focus(), this.state === "play" && !this.player.inVehicle ? this.player.feet() : null);
 
+    this.markerTick(dt);
     this.touch?.setMode(this.state !== "play" ? "hidden" : this.hud.dialogueActive ? "talk" : this.puja.active ? "puja" : this.player.inVehicle ? "car" : "foot");
     if (this.state === "start") {
       const t = performance.now() / 1000;

@@ -186,6 +186,7 @@ export class Shore {
     ramp.position.set((J.x0 + J.x1) / 2, (foot + top) / 2 - 0.1, J.z);
     ramp.rotation.z = Math.atan2(top - foot, J.x1 - J.x0);
     ramp.isVisible = false;
+    ramp.metadata = { ...(ramp.metadata ?? {}), ground: true };
     addStatic(ramp);
     collider(this.scene, headX0 - J.x1, 0.4, J.w, (J.x1 + headX0) / 2, top - 0.4, J.z);
     collider(this.scene, J.headL, 0.4, J.headW, (headX0 + J.x2) / 2, top - 0.4, J.z);

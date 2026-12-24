@@ -167,12 +167,93 @@ export class Npc {
     return new Promise((res) => (this.turnDone = res));
   }
 
-  /** Knocked down (by a car: `push` its velocity, m/s): a ragdoll fall where physics allows, up again after a while. */
-  knockDown(push?: Vector3) {
-    this.fallenTimer = 5;
+  /** After a knock-down: lying, getting up (through a crouch), then going to have it out with the driver. */
+  private fallStage: "lie" | "rise" | "argue" = "lie";
+  private fallT = 0;
+  /** where whoever ran them down is now (Arjun, or his car); null: nobody to blame */
+  private grudge: (() => Vector3) | null = null;
+  private argueN = 0;
+  private argueNext = 0;
+  private walkBefore = 0;
+  static ARGUE = ["Andha hai kya? Dekh ke chalao!", "Gaadi chalana seekho pehle!", "Meri taang tod di! Ab ilaaj ke paise kaun dega?", "Sharam nahi aati? Abhi police bulaata hoon!", "Bas! Aage se dhyaan rakhna, samjhe?"];
+
+  /**
+   * Knocked down (by a car: `push` its velocity, m/s): a ragdoll fall where physics allows. They lie a few seconds,
+   * get up through a crouch, and, told who did it (`by`: where the driver is), walk up to them and argue (the old
+   * version stood straight up after 5 s and walked on as if nothing had happened). The crowd's own steering leaves
+   * them alone all that time (fallenTimer > 0).
+   */
+  knockDown(push?: Vector3, by?: () => Vector3) {
+    this.fallenTimer = 30;
+    this.fallStage = "lie";
+    this.fallT = 0;
+    this.grudge = by ?? null;
+    this.walkBefore = this.walkSpeed;
+    this.argueN = 0;
+    this.argueNext = 0;
     this.target = null;
     this.model.onFallen ??= (shift) => this.place(this.position.add(shift));
     this.model.fall(push ?? Vector3.Zero());
+  }
+
+  /** The knock-down's course (see knockDown). True while it holds them still; false lets them walk this frame. */
+  private fallAfter(dt: number): boolean {
+    this.fallenTimer -= dt;
+    this.fallT += dt;
+    const done = () => {
+      this.fallenTimer = 0;
+      this.grudge = null;
+      this.target = null;
+      if (this.walkBefore > 0) this.walkSpeed = this.walkBefore;
+      if (this.model.pose !== "none") this.model.setPose("none");
+      return false;
+    };
+    if (this.fallStage === "lie") {
+      if (this.fallT > 1.2 && this.fallT - dt <= 1.2) this.model.express("pain", 3);
+      if (this.fallT > 3.4) {
+        this.fallStage = "rise";
+        this.fallT = 0;
+        this.model.setPose("squat"); // up onto the knees and feet first
+      }
+      this.anim(dt, 0);
+      return true;
+    }
+    if (this.fallStage === "rise") {
+      if (this.fallT > 1.3) {
+        this.model.setPose("none");
+        this.fallT = 0;
+        if (!this.grudge) return done();
+        this.fallStage = "argue";
+        this.model.express("angry", 4);
+      }
+      this.anim(dt, 0);
+      return true;
+    }
+    // arguing: to within two metres of the driver, then at them, line by line, with angry gestures
+    const p = this.grudge!();
+    const d = dist2D(this.position, p);
+    if (d > 30 || this.fallenTimer <= 0 || this.argueN >= Npc.ARGUE.length) {
+      if (d > 30) this.say("Bhaag gaya! Darpok!", 2.5);
+      return done();
+    }
+    if (d > 2.2) {
+      const to = p.subtract(this.position);
+      to.y = 0;
+      to.normalize();
+      this.target = new Vector3(p.x - to.x * 1.9, this.position.y, p.z - to.z * 1.9);
+      this.walkSpeed = Math.max(this.walkSpeed, 1.6);
+      return false; // the usual walking takes them there
+    }
+    this.target = null;
+    this.wantYaw = Math.atan2(p.x - this.position.x, p.z - this.position.z);
+    this.argueNext -= dt;
+    if (this.argueNext <= 0) {
+      this.say(Npc.ARGUE[this.argueN++], 2.6);
+      this.model.setPose(this.argueN % 2 ? "talk" : "call");
+      this.model.express("angry", 3);
+      this.argueNext = 2.9;
+    }
+    return false;
   }
 
   /** Leaping clear of a car right now. */
@@ -321,12 +402,7 @@ export class Npc {
         this.bubble = null;
       }
     }
-    if (this.fallenTimer > 0) {
-      this.fallenTimer -= dt;
-      if (this.fallenTimer <= 0) this.model.setPose("none");
-      this.anim(dt, 0);
-      return;
-    }
+    if (this.fallenTimer > 0 && this.fallAfter(dt)) return;
     if (this.leapCd > 0) this.leapCd -= dt;
     if (this.leapT >= 0) {
       this.leapStep(dt);
