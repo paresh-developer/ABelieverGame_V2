@@ -341,7 +341,7 @@ export class TempleLife {
     this.acharya.npc.say("Om Namah Shivaya Svaha!", 3);
     await this.sleep(0.5);
     this.flare = 1.2;
-    g.audio.pour(0.4);
+    g.audio.at(HAVAN).pour(0.4);
     await this.sleep(1.2);
     if (g.player.seated) g.player.model.setPose("sit");
     g.hud.toast(tr("Svaha! Your ahuti of ghee and samagri goes into the fire."), true);

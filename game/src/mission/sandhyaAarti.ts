@@ -417,8 +417,9 @@ export class SandhyaAarti {
   }
 
   private ringBell() {
-    this.g.audio.bell(0.6);
     const bell = this.g.district.bell;
+    // heard from the bell itself, across the courtyard and beyond (40 m)
+    this.g.audio.at(bell.getAbsolutePosition().clone(), 40).bell(0.6);
     let t = 0;
     const obs = this.g.scene.onBeforeRenderObservable.add(() => {
       t += this.g.scene.getEngine().getDeltaTime() / 1000;
@@ -548,7 +549,9 @@ export class SandhyaAarti {
     this.thali = new AartiThali(g.scene, this.priest.model.palmL);
     g.hud.letterbox(true);
     g.quality.setCinematic(true, 2600);
-    g.audio.startAarti();
+    // the aarti sounds from where Pandit-ji does it: as loud as ever beside him, fading as Arjun walks off
+    const pr = this.priest;
+    g.audio.startAarti(() => pr.position);
     g.hud.showBanner("ॐ  Sandhya Aarti  ॐ", 4);
     this.aartiT = 0;
     this.aartiAsked = false;
@@ -785,7 +788,8 @@ export class SandhyaAarti {
           this.clapT = 1 / 2.1;
           g.audio.clap(0.22);
           // the others' taali, a little ragged
-          for (let k = 0; k < 3; k++) setTimeout(() => g.audio.clap(0.08 + Math.random() * 0.05), 30 + Math.random() * 120);
+          // (from where the devotees stand, round Pandit-ji)
+          for (let k = 0; k < 3; k++) setTimeout(() => g.audio.at(this.priest.position.clone(), 20).clap(0.08 + Math.random() * 0.05), 30 + Math.random() * 120);
         }
       }
       return;

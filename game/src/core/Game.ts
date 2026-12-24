@@ -40,7 +40,7 @@ import { Traffic } from "../vehicle/Traffic";
 import { setCharacterTextures } from "../npc/SkinnedBody";
 import { Cow } from "../npc/Cow";
 import { BENCHES, buildDistrict, type District } from "../world/District";
-import { Landscape, SEA_Y, sandY } from "../world/Landscape";
+import { Landscape, SEA_Y, sandY, shoreX } from "../world/Landscape";
 import { Dhvaja, Wind, WindDust } from "../world/Wind";
 import { River } from "../world/River";
 import { POI, TEMPLE, inRect } from "../world/layout";
@@ -161,7 +161,9 @@ export class Game implements GameCtx {
     const choice = savedChoice();
     const lowGfx = (choice === "auto" ? detectQuality(this.engine) : choice) === "low";
     // voices are panned with HRTF on a desktop, the lighter equal-power panning on low graphics and phones
-    this.voice.setPanning(lowGfx || TouchControls.wanted() ? "equalpower" : "HRTF");
+    const panning = lowGfx || TouchControls.wanted() ? "equalpower" : "HRTF";
+    this.voice.setPanning(panning);
+    this.audio.setPanning(panning);
     setSignResolution(lowGfx ? 0.5 : 1);
     Cow.lowDetail = lowGfx;
     setCharacterTextures(lowGfx);
@@ -202,8 +204,8 @@ export class Game implements GameCtx {
 
     this.traffic = new Traffic(scene);
     this.traffic.honk = (p) => {
-      const d = dist2D(p, this.focus());
-      if (d < 40) this.audio.horn(0.18 * (1 - d / 40), 0.3, 0.9 + Math.random() * 0.2);
+      // heard from the car that honks: its own volume close by, fading over 45 m, panned
+      this.audio.at(p.clone(), 45).horn(0.18, 0.3, 0.9 + Math.random() * 0.2);
     };
     this.peds = new Pedestrians(scene, lowGfx);
     // what people on foot keep clear of: Arjun's car (parked or driven) and the traffic
@@ -587,7 +589,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
   }
 
   private onHorn() {
-    this.audio.horn(0.3);
+    this.audio.at(this.car.position.clone(), 45).horn(0.3);
     if (inRect(this.car.position, TEMPLE.compound, 14)) this.deed("honk_temple");
   }
 
@@ -632,13 +634,15 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
   /** Where Arjun hears from: his head (or, driving, the car's cabin). */
   private ears: Vec3 = { x: 0, y: 0, z: 0 };
 
-  /** Every frame: the voices' ears follow the camera; distance is measured from Arjun. */
+  /** Every frame: the ears of the voices and of the world's sounds follow the camera; distance is measured from Arjun. */
   private voiceTick() {
     const cam = this.scene.activeCamera;
     if (!cam || !this.player) return;
     const f = this.focus();
     this.ears = { x: f.x, y: f.y + (this.player.inVehicle ? 1.6 : 1.55), z: f.z };
-    this.voice.update({ position: cam.globalPosition, forward: cam.getDirection(Vector3.Forward()), up: cam.getDirection(Vector3.Up()) }, this.ears);
+    const pose = { position: cam.globalPosition, forward: cam.getDirection(Vector3.Forward()), up: cam.getDirection(Vector3.Up()) };
+    this.voice.update(pose, this.ears);
+    this.audio.update(pose, this.ears);
   }
 
   // ------------------------------------------------------------------ river
@@ -665,15 +669,38 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
         this.river.ripple(feet.x, feet.z, 0.4);
       }
     }
-    const near = this.river.edgeDistance(this.focus());
-    // heard as you come near: full at the bank, gone 15 m away
-    this.audio.setRiverLevel(Math.pow(Math.max(0, 1 - Math.max(0, near) / 15), 2));
-    // the breeze and the surf
     const f = this.focus();
+    const near = this.river.edgeDistance(f);
+    // heard as you come near: full at the bank, gone 15 m away; and from the water's side
+    this.audio.setRiverLevel(Math.pow(Math.max(0, 1 - Math.max(0, near) / 15), 2), this.riverPoint(f));
+    // the breeze (all around) and the surf (from the shore's side)
     const surf = this.landscape.surfNear(f);
     this.audio.setWind(Wind.gust, driving ? 0.25 : 0.55 + 0.45 * surf);
-    this.audio.setSea(Math.pow(surf, 1.4) * (driving ? 0.5 : 1), this.landscape.wavePhase);
+    this.audio.setSea(Math.pow(surf, 1.4) * (driving ? 0.5 : 1), this.landscape.wavePhase, { x: shoreX(f.z), y: SEA_Y, z: f.z });
     this.dust.update(f, driving);
+  }
+
+  /** The nearest point of the river's water to p (where the stream is heard from). */
+  private riverPoint(p: Vector3): Vec3 {
+    const n = this.river.nearest(p);
+    const sm = n.sample;
+    const off = Math.max(-sm.w, Math.min(sm.w, n.off));
+    return { x: sm.p.x + sm.n.x * off, y: sm.p.y, z: sm.p.z + sm.n.z * off };
+  }
+
+  /** The nearest vehicle in the traffic to p (where the town's hum is heard from), or null. */
+  private nearestTraffic(p: Vector3): Vec3 | null {
+    let best: Vec3 | null = null;
+    let bd = Infinity;
+    for (const c of this.traffic.cars) {
+      const q = c.model.root.position;
+      const d = dist2D(q, p);
+      if (d < bd) {
+        bd = d;
+        best = q;
+      }
+    }
+    return best;
   }
 
   /** Sit on any bench in town: watch the evening go by. Move to get up. */
@@ -870,7 +897,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
         if (!near) return;
         this.street.pickUp(near);
         this.litterCarried++;
-        this.audio.plop();
+        this.audio.at(this.player.feet()).plop();
         this.hud.toast(`${tr("Picked up litter")} (${this.litterCarried}/${MAX}) · ${tr("find a dustbin")}`, true);
       },
     });
@@ -882,7 +909,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
       act: () => {
         const n = this.litterCarried;
         this.litterCarried = 0;
-        this.audio.plop();
+        this.audio.at(this.street.nearestBin(this.player.feet())).plop();
         // the deed counts once a minute (no farming); every bin trip still says thanks
         if (this.karma.canApply("swachhta", this.time)) this.deed("swachhta");
         else this.hud.toast(`✦ ${tr("Swachhta seva")} · ${n}`, true);
@@ -977,11 +1004,11 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
         const at = new Vector3(c.x + Math.sin(out) * 1.7, 0, c.z + Math.cos(out) * 1.7);
         this.player.yaw = Math.atan2(at.x - feet.x, at.z - feet.z);
         this.player.model.setPose("give");
-        this.audio.pour(0.5);
+        this.audio.at(at).pour(0.5);
         setTimeout(() => birds.feed(at), 350);
         setTimeout(() => {
           this.player.model.setPose("none");
-          this.audio.flutter(0.12);
+          this.audio.at(at, 22).flutter(0.12);
           this.hud.toast(tr("The pigeons flutter down to the grain!"), true);
           if (this.karma.canApply("bird_feed", this.time)) this.deed("bird_feed");
           else this.save();
@@ -1013,7 +1040,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
           const hands = this.player.feet().add(fwd.scale(0.45)).add(new Vector3(0, 1.25, 0));
           setTimeout(() => {
             r.pour(hands, fwd.scale(1.3).add(new Vector3(0, 0.6, 0)), 1.6);
-            this.audio.pour(1.6);
+            this.audio.at(r.ghatWater).pour(1.6);
           }, 400);
           setTimeout(() => {
             this.player.model.setPose("none");
@@ -1025,7 +1052,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
           if (this.money < 10) return this.hud.toast("Not enough money (need ₹10)", false);
           this.money -= 10;
           r.floatDiya();
-          this.audio.plop();
+          this.audio.at(r.ghatWater).plop();
           this.hud.toast(tr("Your diya drifts away on the current…"), true);
           this.deed("deep_daan");
         } else if (c === 2) {
@@ -1034,7 +1061,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
           r.feedFish(r.ghatWater);
           for (let i = 0; i < 6; i++) setTimeout(() => {
             r.ripple(r.ghatWater.x + (Math.random() - 0.5), r.ghatWater.z + (Math.random() - 0.5) * 1.5, 0.7);
-            this.audio.plop();
+            this.audio.at(r.ghatWater).plop();
           }, 300 + i * 260);
           this.hud.toast(tr("The fish come racing to the ghat!"), true);
           this.deed("fish_feed");
@@ -1047,7 +1074,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     if (!this.car.driven) return;
     if (h.kind === "prop" && h.mesh && !h.mesh.metadata.broken) {
       h.mesh.metadata.broken = true;
-      this.audio.potBreak();
+      this.audio.at(h.mesh.getAbsolutePosition().clone(), 35).potBreak();
       this.deed("hit_prop");
       const m = h.mesh;
       setTimeout(() => {
@@ -1065,10 +1092,10 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
       // thrown with the car (a ragdoll fall for people; the animals have their own)
       who.knockDown(this.car.body.getLinearVelocity().scale(0.8));
       who.say("Aaah! Dekh ke chala!", 2.5);
-      this.audio.crash();
+      this.audio.at(this.car.position.clone(), 45).crash();
       this.deed(who.name === "Gau mata" ? "hit_animal" : who.name === "Street dog" ? "hit_dog" : "hit_person");
     } else if (h.speed > 7) {
-      this.audio.crash();
+      this.audio.at(this.car.position.clone(), 45).crash();
       this.hurt((h.speed - 7) * 5, "crash");
     }
   }
@@ -1116,8 +1143,8 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
       src.push({ key: c, kind: c.kind, pos: c.model.root.position, speed: c.speed, load: c.speed < c.maxSpeed - 0.3 && c.speed > 0.2 ? 0.6 : 0.15 });
     }
     if (this.car.driven) src.push({ key: this.car, kind: "car", pos: this.car.model.root.position, speed: this.car.speed, load: Math.abs(this.car.throttle), own: true });
-    const cam = this.scene.activeCamera!;
-    va.update(dt, cam.position, this.cam.right(), src);
+    // distance from Arjun (or the car), like every sound in the world; the camera's right for the pan
+    va.update(dt, new Vector3(this.ears.x, this.ears.y, this.ears.z), this.cam.right(), src);
     va.setSkid(this.car.driven && this.car.braking && Math.abs(this.car.speed) > 5 ? Math.min(1, Math.abs(this.car.speed) / 12) : 0);
   }
 
@@ -1283,7 +1310,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
       }
     }
 
-    this.audio.setTrafficLevel(Math.max(0, 1 - this.traffic.nearestDistance(this.focus()) / 40));
+    this.audio.setTrafficLevel(Math.max(0, 1 - this.traffic.nearestDistance(this.focus()) / 40), this.nearestTraffic(this.focus()));
     this.radioTick();
     this.engineSounds(dt);
     this.street.update(dt, this.focus());

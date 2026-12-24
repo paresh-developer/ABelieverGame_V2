@@ -93,6 +93,50 @@ function setParam(p: AudioParam | undefined, v: number) {
   if (p) p.value = v;
 }
 
+/** Put the context's ears where the camera is, facing where it faces (shared by the voices and the world's sounds). */
+export function setListener(ctx: BaseAudioContext, pose: ListenerPose) {
+  const l = ctx.listener;
+  const p = toWebAudio(pose.position);
+  const f = toWebAudio(pose.forward);
+  const u = toWebAudio(pose.up);
+  if (l.positionX) {
+    setParam(l.positionX, p.x);
+    setParam(l.positionY, p.y);
+    setParam(l.positionZ, p.z);
+    setParam(l.forwardX, f.x);
+    setParam(l.forwardY, f.y);
+    setParam(l.forwardZ, f.z);
+    setParam(l.upX, u.x);
+    setParam(l.upY, u.y);
+    setParam(l.upZ, u.z);
+  } else {
+    // older Safari: the deprecated setters
+    l.setPosition?.(p.x, p.y, p.z);
+    l.setOrientation?.(f.x, f.y, f.z, u.x, u.y, u.z);
+  }
+}
+
+/** Put a panner at a place (Babylon axes). */
+export function placePanner(pn: PannerNode, at: Vec3) {
+  const p = toWebAudio(at);
+  if (pn.positionX) {
+    setParam(pn.positionX, p.x);
+    setParam(pn.positionY, p.y);
+    setParam(pn.positionZ, p.z);
+  } else pn.setPosition?.(p.x, p.y, p.z);
+}
+
+/** A panner that pans only: loudness by distance is a gain's (distanceGain), so it can be floored, shaped and logged. */
+export function directionPanner(ctx: BaseAudioContext, model: PanningModelType) {
+  const panner = ctx.createPanner();
+  panner.panningModel = model;
+  panner.distanceModel = "linear";
+  panner.rolloffFactor = 0;
+  panner.refDistance = 1;
+  panner.maxDistance = 10000;
+  return panner;
+}
+
 /** The voices' part of the Web Audio graph: the listener and one channel per player element. */
 export class VoiceSpace {
   readonly bus: GainNode;
@@ -119,25 +163,7 @@ export class VoiceSpace {
   /** The ears go where the camera is and face where it faces. */
   setListener(pose: ListenerPose) {
     this.pose = pose;
-    const l = this.ctx.listener;
-    const p = toWebAudio(pose.position);
-    const f = toWebAudio(pose.forward);
-    const u = toWebAudio(pose.up);
-    if (l.positionX) {
-      setParam(l.positionX, p.x);
-      setParam(l.positionY, p.y);
-      setParam(l.positionZ, p.z);
-      setParam(l.forwardX, f.x);
-      setParam(l.forwardY, f.y);
-      setParam(l.forwardZ, f.z);
-      setParam(l.upX, u.x);
-      setParam(l.upY, u.y);
-      setParam(l.upZ, u.z);
-    } else {
-      // older Safari: the deprecated setters
-      l.setPosition?.(p.x, p.y, p.z);
-      l.setOrientation?.(f.x, f.y, f.z, u.x, u.y, u.z);
-    }
+    setListener(this.ctx, pose);
   }
 
   /** Route a player element through a gain and a panner (once per element: the browser allows only one source node each). */
@@ -147,13 +173,7 @@ export class VoiceSpace {
     const ctx = this.ctx;
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    const panner = ctx.createPanner();
-    panner.panningModel = this.panning;
-    // direction only: the loudness by distance is the gain's (distanceGain), so it can be floored and logged
-    panner.distanceModel = "linear";
-    panner.rolloffFactor = 0;
-    panner.refDistance = 1;
-    panner.maxDistance = 10000;
+    const panner = directionPanner(ctx, this.panning);
     const src = (ctx as AudioContext).createMediaElementSource(el);
     src.connect(gain).connect(panner).connect(this.bus);
     const ch = { el, gain, panner };
@@ -168,13 +188,7 @@ export class VoiceSpace {
       y: this.pose.position.y + this.pose.forward.y,
       z: this.pose.position.z + this.pose.forward.z,
     };
-    const p = toWebAudio(q);
-    const pn = ch.panner;
-    if (pn.positionX) {
-      setParam(pn.positionX, p.x);
-      setParam(pn.positionY, p.y);
-      setParam(pn.positionZ, p.z);
-    } else pn.setPosition?.(p.x, p.y, p.z);
+    placePanner(ch.panner, q);
   }
 
   /** Ease a channel's loudness toward a value (time constant `tau` s). */

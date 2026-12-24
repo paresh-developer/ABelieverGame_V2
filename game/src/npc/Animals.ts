@@ -56,7 +56,6 @@ export class Dog {
     private spots: Vector3[],
     coat: number,
     private audio: AudioSynth,
-    private earFrom: () => Vector3,
   ) {
     const [c1, c2] = COATS[coat % COATS.length];
     const node = (name: string, parent: TransformNode, x: number, y: number, z: number) => {
@@ -141,7 +140,7 @@ export class Dog {
   }
   knockDown() {
     this.fallenTimer = 2;
-    this.audio.bark(0.3);
+    this.audio.at(this.position, 35).bark(0.3);
     this.next("wander");
   }
   say(_t: string) {
@@ -179,8 +178,8 @@ export class Dog {
       if (car) {
         this.next("bark");
         this.yaw += angleDiff(this.yaw, Math.atan2(car.p.x - this.position.x, car.p.z - this.position.z));
-        const d = Vector3.Distance(this.earFrom(), this.position);
-        this.audio.bark(0.22 / (1 + (d / 8) ** 2));
+        // heard from the dog: its own bark close by, fading over 35 m, panned
+        this.audio.at(this.position, 35).bark(0.22);
         this.barkCD = 10 + Math.random() * 15;
       }
     }
@@ -495,6 +494,7 @@ export class Birds {
   }
 
   private endFeed() {
+    const fedAt = this.feedAt;
     this.feedAt = null;
     this.grain.thinInstanceCount = 0;
     this.birds.forEach((b, i) => {
@@ -511,7 +511,7 @@ export class Birds {
         b.v.set(0, 3, 0);
       }
     });
-    this.audio.flutter(0.08);
+    if (fedAt) this.audio.at(fedAt, 22).flutter(0.08);
   }
 
   private ray = new PhysicsRaycastResult();
@@ -584,7 +584,7 @@ export class Birds {
         any = true;
       }
     }
-    if (any) this.audio.flutter(0.14 / (1 + (dist2D(p, ear) / 8) ** 2));
+    if (any) this.audio.at(p.clone(), 22).flutter(0.14);
   }
 
   /** After dusk the birds keep to the ground and the perches: none of them flies. */
@@ -610,7 +610,7 @@ export class Birds {
     if (this.cooT <= 0) {
       this.cooT = this.feedAt ? 1.2 + Math.random() * 2 : 5 + Math.random() * 8;
       const near = this.birds.find((b) => b.kind === "pigeon" && b.state === "ground" && Vector3.Distance(b.p, ear) < 14);
-      if (near) this.audio.coo(0.05 / (1 + (Vector3.Distance(near.p, ear) / 5) ** 2));
+      if (near) this.audio.at(near.p.clone(), 14).coo(0.05);
     }
     this.cawT -= dt;
     if (this.cawT <= 0 && !roost) {
@@ -618,8 +618,7 @@ export class Birds {
       const crows = this.birds.filter((b) => b.kind === "crow");
       const c = crows[Math.floor(Math.random() * crows.length)];
       if (c) {
-        const d = Vector3.Distance(c.p, ear);
-        if (d < 45) this.audio.caw(0.07 / (1 + (d / 12) ** 2));
+        this.audio.at(c.p.clone(), 45).caw(0.07);
         c.peck = 0.8; // beak open, head bob
       }
     }
@@ -777,7 +776,7 @@ export class Animals {
     ];
     patches.forEach((p, i) => {
       if (low && i > 2) return;
-      this.dogs.push(new Dog(scene, p, i, audio, ear));
+      this.dogs.push(new Dog(scene, p, i, audio));
     });
     this.birds = new Birds(scene, low, audio);
   }

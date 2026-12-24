@@ -2,12 +2,30 @@ import { VehicleAudio } from "./VehicleAudio";
 import { Radio } from "./Radio";
 import { Score } from "./Score";
 import { adminSettings } from "../admin/settings";
+import type { ListenerPose, Vec3 } from "./SpatialVoice";
+import { type Area, SOUND_RANGE, WorldSound, type Placed, type Where } from "./WorldSound";
 /**
  * All sound is synthesised with the Web Audio API: nothing is downloaded or loaded from files.
  * Must be started from a user gesture (the start screen click).
  */
 /** The town's sound effects, each on its own volume (admin page): 1 = as made, 0 = off. */
 export type Sfx = "birds" | "dogs" | "horns" | "radio" | "town" | "water";
+
+/** The sounds that can be given a place: audio.at(pos).bell(0.5), audio.at(dog.position, 35).bark(0.22). */
+export interface PlacedSynth {
+  bell(volume?: number): void;
+  horn(volume?: number, dur?: number, pitch?: number): void;
+  bark(volume?: number): void;
+  caw(volume?: number): void;
+  coo(volume?: number): void;
+  clap(volume?: number): void;
+  flutter(volume?: number): void;
+  splash(vol?: number): void;
+  plop(): void;
+  pour(seconds?: number): void;
+  crash(): void;
+  potBreak(): void;
+}
 
 export class AudioSynth {
   private ctx: AudioContext | null = null;
@@ -35,6 +53,87 @@ export class AudioSynth {
   }
   /** True while a puja is being done (its own sounds play; the score keeps out of the way). */
   pujaOn = false;
+  /** The world's sounds in space (null until audio starts). */
+  space: WorldSound | null = null;
+  private panning: PanningModelType = "HRTF";
+  /** While a placed sound is being made: where, how far it carries, and the placed input per bus it uses. */
+  private placing: { where: Where; range: number; seconds: number; chains: Map<AudioNode, Placed> } | null = null;
+  private riverArea: Area | null = null;
+  private seaArea: Area | null = null;
+  private trafficArea: Area | null = null;
+
+  /** HRTF on a desktop, equal-power on low graphics and phones. */
+  setPanning(m: PanningModelType) {
+    this.panning = m;
+    this.space?.setPanning(m);
+  }
+
+  /** Every frame: the ears follow the camera (pose) and Arjun (ears); placed sounds follow their spots. */
+  update(pose: ListenerPose | null, ears: Vec3 | null) {
+    this.space?.update(pose, ears);
+  }
+
+  /**
+   * Make a sound at a place: `audio.at(p).horn(0.18)`. Within 2 m it is as loud as the call says; quieter
+   * further off, silent at `range` m (not made at all when already out of earshot), and panned.
+   * Before audio starts, or with no place known yet, it plays as it always did.
+   */
+  at(where: Where, range = SOUND_RANGE, seconds?: number): PlacedSynth {
+    const sp = this.space;
+    const far = !!sp && !!sp.ears && sp.gainAt(typeof where === "function" ? where() : where, range) <= 0;
+    const run =
+      <A extends unknown[]>(f: (...a: A) => void) =>
+      (...a: A) => {
+        if (far) return;
+        this.placing = sp ? { where, range, seconds: seconds ?? 4, chains: new Map() } : null;
+        try {
+          f.apply(this, a);
+        } finally {
+          this.placing = null;
+        }
+      };
+    return {
+      bell: run(this.bell),
+      horn: run(this.horn),
+      bark: run(this.bark),
+      caw: run(this.caw),
+      coo: run(this.coo),
+      clap: run(this.clap),
+      flutter: run(this.flutter),
+      splash: run(this.splash),
+      plop: run(this.plop),
+      pour: run((sec = 1.6) => {
+        // a long pour keeps its place until it ends
+        if (this.placing) this.placing.seconds = Math.max(this.placing.seconds, sec + 1);
+        this.pour(sec);
+      }),
+      crash: run(this.crash),
+      potBreak: run(this.potBreak),
+    };
+  }
+
+  /**
+   * A place for a sound made elsewhere (another module's own nodes: an engine, a boat, a conductor's
+   * call): connect into the result's input; it is heard from `where` and let go after `seconds`
+   * (Infinity: until its stop()). Null before audio starts: connect to `fallback` (the master) then.
+   */
+  placeAt(where: Where, opts: { range?: number; seconds?: number; bus?: Sfx } = {}): Placed | null {
+    if (!this.space || !this.ctx) return null;
+    return this.space.place(where, opts.bus ? this.bus[opts.bus] : this.master, opts);
+  }
+
+  /** Where a sound being made goes: its bus, or (while placing) the placed input in front of that bus. */
+  private out(target: AudioNode): AudioNode {
+    const pl = this.placing;
+    if (!pl || !this.space) return target;
+    let c = pl.chains.get(target);
+    if (!c) {
+      c = this.space.place(pl.where, target, { range: pl.range, seconds: pl.seconds });
+      pl.chains.set(target, c);
+    }
+    return c.input;
+  }
+
   /** For sounds made elsewhere (the puja): the context, the master bus and the noise buffer, once audio has started. */
   raw(): { ctx: AudioContext; out: GainNode; noise: AudioBuffer } | null {
     return this.ctx ? { ctx: this.ctx, out: this.master, noise: this.noiseBuf } : null;
@@ -51,6 +150,7 @@ export class AudioSynth {
     this.master.gain.value = 0.6;
     const comp = ctx.createDynamicsCompressor();
     this.master.connect(comp).connect(ctx.destination);
+    this.space = new WorldSound(ctx, this.panning);
     for (const k of Object.keys(this.sfx) as Sfx[]) {
       this.bus[k] = ctx.createGain();
       this.bus[k].gain.value = this.sfx[k];
@@ -71,7 +171,9 @@ export class AudioSynth {
     lp.frequency.value = 380;
     this.trafficGain = ctx.createGain();
     this.trafficGain.gain.value = 0.08;
-    n.connect(lp).connect(this.trafficGain).connect(this.bus.town);
+    // (heard from the nearest car's side: setTrafficLevel)
+    this.trafficArea = this.space.area(this.bus.town);
+    n.connect(lp).connect(this.trafficGain).connect(this.trafficArea.input);
     n.start();
 
     // engines of the nearest cars and autos (and ours)
@@ -79,10 +181,20 @@ export class AudioSynth {
     this.radio = new Radio(ctx, this.bus.radio, this.noiseBuf);
     this.score = new Score(ctx, this.master);
 
-    // birds / koel calls now and then
+    // birds / koel calls now and then, from a tree somewhere around Arjun (12-30 m off, up high)
     const koel = () => {
       if (!this.ctx) return;
-      this.koel();
+      const e = this.space?.ears;
+      if (e && this.space) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 12 + Math.random() * 18;
+        this.placing = { where: { x: e.x + Math.sin(a) * r, y: e.y + 6, z: e.z + Math.cos(a) * r }, range: 90, seconds: 3, chains: new Map() };
+      }
+      try {
+        this.koel();
+      } finally {
+        this.placing = null;
+      }
       setTimeout(koel, 9000 + Math.random() * 14000);
     };
     setTimeout(koel, 5000);
@@ -128,10 +240,12 @@ export class AudioSynth {
     this.seaLow = filt("lowpass", 420, 0.7);
     this.seaGain = ctx.createGain();
     this.seaGain.gain.value = 0;
-    src(0.19).connect(this.seaLow).connect(this.seaGain).connect(this.bus.water);
+    // the surf is heard from the shore's side (setSea's `at`)
+    this.seaArea = this.space!.area(this.bus.water);
+    src(0.19).connect(this.seaLow).connect(this.seaGain).connect(this.seaArea.input);
     this.seaHiss = ctx.createGain();
     this.seaHiss.gain.value = 0;
-    src(1.83).connect(filt("highpass", 2400, 0.5)).connect(this.seaHiss).connect(this.bus.water);
+    src(1.83).connect(filt("highpass", 2400, 0.5)).connect(this.seaHiss).connect(this.seaArea.input);
   }
 
   /** gust 0..1; open 0 (sheltered, indoors) … 1 (open ground, the beach). */
@@ -143,9 +257,10 @@ export class AudioSynth {
     this.whistleGain!.gain.setTargetAtTime(Math.max(0, gust - 0.62) * 0.05 * open, this.t, 0.5);
   }
 
-  /** level 0..1 by nearness to the surf; phase 0..1 of the breaking-wave cycle. */
-  setSea(level: number, phase: number) {
+  /** level 0..1 by nearness to the surf; phase 0..1 of the breaking-wave cycle; at: the nearest point of the shore. */
+  setSea(level: number, phase: number, at: Vec3 | null = null) {
     if (!this.ctx || !this.seaGain) return;
+    this.seaArea?.set(at);
     // the crash as a wave breaks, then the long hiss of the run-up and the backwash
     const crash = Math.pow(Math.max(0, Math.sin(phase * Math.PI * 2)), 2);
     const wash = Math.pow(Math.max(0, Math.sin((phase - 0.2) * Math.PI * 2)), 1.5);
@@ -161,7 +276,9 @@ export class AudioSynth {
     const ctx = this.ctx!;
     const rg = ctx.createGain();
     rg.gain.value = 0;
-    rg.connect(this.bus.water);
+    // the stream is heard from its nearest point (setRiverLevel's `at`)
+    this.riverArea = this.space!.area(this.bus.water);
+    rg.connect(this.riverArea.input);
     this.riverGain = rg;
     const n1 = ctx.createBufferSource();
     n1.buffer = this.noiseBuf;
@@ -199,14 +316,14 @@ export class AudioSynth {
     lfo2.start();
     const drip = () => {
       if (!this.ctx) return;
-      if (this.riverLevel > 0.05) this.bloop(this.riverLevel * 0.7);
+      if (this.riverLevel > 0.05) this.bloop(this.riverLevel * 0.7, this.riverArea?.input);
       setTimeout(drip, 70 + Math.random() * 320);
     };
     drip();
   }
 
   /** A single bubble: a short sine whose pitch flicks upward. */
-  private bloop(level: number) {
+  private bloop(level: number, dest: AudioNode = this.out(this.master)) {
     if (!this.ctx) return;
     const o = this.ctx.createOscillator();
     const f = 450 + Math.random() * 1100;
@@ -216,22 +333,24 @@ export class AudioSynth {
     g.gain.setValueAtTime(0.0001, this.t);
     g.gain.linearRampToValueAtTime(0.05 * level, this.t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, this.t + 0.07);
-    o.connect(g).connect(this.master);
+    o.connect(g).connect(dest);
     o.start();
     o.stop(this.t + 0.09);
   }
 
-  /** 0 = far from the river, 1 = standing beside it. */
-  setRiverLevel(level: number) {
+  /** 0 = far from the river, 1 = standing beside it; at: the nearest point of the water. */
+  setRiverLevel(level: number, at: Vec3 | null = null) {
     this.riverLevel = level;
+    this.riverArea?.set(at);
     if (this.riverGain && this.ctx) this.riverGain.gain.setTargetAtTime(level * 0.3, this.t, 0.25);
   }
 
   splash(vol = 1) {
-    this.burst(1900, 0.8, 0.28, 0.2 * vol);
-    this.burst(450, 1, 0.2, 0.16 * vol, "lowpass");
-    this.bloop(vol);
-    setTimeout(() => this.bloop(vol * 0.7), 60);
+    const out = this.ctx ? this.out(this.master) : undefined;
+    this.burst(1900, 0.8, 0.28, 0.2 * vol, "bandpass", out);
+    this.burst(450, 1, 0.2, 0.16 * vol, "lowpass", out);
+    this.bloop(vol, out);
+    setTimeout(() => this.bloop(vol * 0.7, out), 60);
   }
 
   /** Something small set gently on the water. */
@@ -243,7 +362,7 @@ export class AudioSynth {
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.18, this.t);
     g.gain.exponentialRampToValueAtTime(0.0001, this.t + 0.18);
-    o.connect(g).connect(this.master);
+    o.connect(g).connect(this.out(this.master));
     o.start();
     o.stop(this.t + 0.2);
     this.burst(1100, 1.5, 0.1, 0.06);
@@ -263,10 +382,11 @@ export class AudioSynth {
     g.gain.linearRampToValueAtTime(0.16, this.t + 0.15);
     g.gain.setValueAtTime(0.16, this.t + seconds - 0.2);
     g.gain.exponentialRampToValueAtTime(0.0001, this.t + seconds);
-    s.connect(f).connect(g).connect(this.master);
+    const out = this.out(this.master);
+    s.connect(f).connect(g).connect(out);
     s.start(this.t, Math.random());
     s.stop(this.t + seconds + 0.05);
-    for (let i = 0; i < 6; i++) setTimeout(() => this.bloop(0.8), 150 + i * seconds * 140);
+    for (let i = 0; i < 6; i++) setTimeout(() => this.bloop(0.8, out), 150 + i * seconds * 140);
   }
 
   private get t() {
@@ -274,8 +394,9 @@ export class AudioSynth {
   }
 
   /** Temple bell: inharmonic partials with long decay. */
-  bell(volume = 0.5) {
+  bell(volume = 0.5, dest?: AudioNode) {
     if (!this.ctx) return;
+    const out = dest ?? this.out(this.master);
     const partials = [
       [523, 1, 3.5],
       [1046 * 1.01, 0.5, 2.4],
@@ -292,7 +413,7 @@ export class AudioSynth {
       g.gain.setValueAtTime(0, this.t);
       g.gain.linearRampToValueAtTime(a * volume, this.t + 0.005);
       g.gain.exponentialRampToValueAtTime(0.0001, this.t + dur);
-      o.connect(g).connect(this.master);
+      o.connect(g).connect(out);
       o.start();
       o.stop(this.t + dur + 0.1);
     }
@@ -313,7 +434,7 @@ export class AudioSynth {
       g.gain.linearRampToValueAtTime(volume * 0.5, this.t + 0.02);
       g.gain.setValueAtTime(volume * 0.5, this.t + dur);
       g.gain.linearRampToValueAtTime(0, this.t + dur + 0.05);
-      o.connect(flt).connect(g).connect(this.bus.horns);
+      o.connect(flt).connect(g).connect(this.out(this.bus.horns));
       o.start();
       o.stop(this.t + dur + 0.1);
     }
@@ -336,7 +457,7 @@ export class AudioSynth {
     g.gain.setValueAtTime(0, t0);
     g.gain.linearRampToValueAtTime(vol, t0 + 0.015);
     g.gain.exponentialRampToValueAtTime(0.0005, t0 + dur);
-    o.connect(bp).connect(g).connect(this.bus[bus]);
+    o.connect(bp).connect(g).connect(this.out(this.bus[bus]));
     o.start(t0);
     o.stop(t0 + dur + 0.02);
   }
@@ -373,10 +494,11 @@ export class AudioSynth {
   /** Wings clapping as a flock takes off. */
   flutter(volume = 0.12) {
     if (!this.ctx || volume < 0.002) return;
-    for (let i = 0; i < 7; i++) setTimeout(() => this.burst(1400 + Math.random() * 900, 0.9, 0.07, volume * (1 - i / 9)), i * 55);
+    const out = this.out(this.master);
+    for (let i = 0; i < 7; i++) setTimeout(() => this.burst(1400 + Math.random() * 900, 0.9, 0.07, volume * (1 - i / 9), "bandpass", out), i * 55);
   }
 
-  private burst(freq: number, q: number, dur: number, vol: number, type: BiquadFilterType = "bandpass") {
+  private burst(freq: number, q: number, dur: number, vol: number, type: BiquadFilterType = "bandpass", dest?: AudioNode) {
     if (!this.ctx) return;
     const s = this.ctx.createBufferSource();
     s.buffer = this.noiseBuf;
@@ -387,7 +509,7 @@ export class AudioSynth {
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(vol, this.t);
     g.gain.exponentialRampToValueAtTime(0.0001, this.t + dur);
-    s.connect(f).connect(g).connect(this.master);
+    s.connect(f).connect(g).connect(dest ?? this.out(this.master));
     s.start(this.t, Math.random());
     s.stop(this.t + dur + 0.05);
   }
@@ -461,15 +583,17 @@ export class AudioSynth {
       g.gain.setValueAtTime(0, t0);
       g.gain.linearRampToValueAtTime(0.03, t0 + 0.05);
       g.gain.linearRampToValueAtTime(0, t0 + 0.3);
-      o.connect(g).connect(this.bus.birds);
+      o.connect(g).connect(this.out(this.bus.birds));
       o.start(t0);
       o.stop(t0 + 0.35);
     }
   }
 
   private trafficLevel = 0.08;
-  setTrafficLevel(level: number) {
+  /** level 0..1 by nearness to the traffic; at: the nearest vehicle (the hum is heard from its side). */
+  setTrafficLevel(level: number, at: Vec3 | null = null) {
     if (!this.ctx) return;
+    this.trafficArea?.set(at);
     this.trafficLevel = 0.025 + level * 0.04;
     this.trafficGain.gain.setTargetAtTime(this.trafficLevel, this.t, 0.5);
   }
@@ -625,14 +749,17 @@ export class AudioSynth {
     n.stop(this.t + seconds + 0.1);
   }
 
-  /** Aarti: tanpura-like drone (Sa-Pa), steady bell rhythm, conch swell at the start. */
-  startAarti() {
+  /** Aarti: tanpura-like drone (Sa-Pa), steady bell rhythm, conch swell at the start. Heard from `at` (the
+   *  mandir: as loud as ever standing there, fading as Arjun walks away), or everywhere with no place. */
+  startAarti(at?: Where) {
     if (!this.ctx || this.aarti) return;
     const ctx = this.ctx;
     const out = ctx.createGain();
     out.gain.setValueAtTime(0, this.t);
     out.gain.linearRampToValueAtTime(0.5, this.t + 2);
-    out.connect(this.master);
+    // the aarti carries across the town (40 m), the bells and conch with it
+    const place = at && this.space ? this.space.place(at, this.master, { range: 40, seconds: Infinity }) : null;
+    out.connect(place ? place.input : this.master);
     const nodes: AudioScheduledSourceNode[] = [];
     const sa = 138.6; // C#3
     for (const [f, a] of [
@@ -679,7 +806,7 @@ export class AudioSynth {
     let alive = true;
     const ring = () => {
       if (!alive) return;
-      this.bell(0.22);
+      this.bell(0.22, place ? place.input : undefined);
       setTimeout(ring, 700);
     };
     setTimeout(ring, 1500);
@@ -688,6 +815,7 @@ export class AudioSynth {
         alive = false;
         out.gain.linearRampToValueAtTime(0, this.t + 1.5);
         setTimeout(() => nodes.forEach((n) => n.stop()), 1600);
+        place?.stop(4); // the last bell rings out
       },
     };
   }

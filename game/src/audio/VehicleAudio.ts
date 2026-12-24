@@ -1,4 +1,8 @@
 import type { Vector3 } from "@babylonjs/core";
+import { distanceGain } from "./SpatialVoice";
+
+/** Engines are heard up to this far (m), on the same curve as every other sound in the world. */
+export const ENGINE_RANGE = 40;
 
 export type EngineKind = "car" | "auto" | "bus";
 
@@ -119,7 +123,7 @@ export class VehicleAudio {
     const t = this.ctx.currentTime;
     const near = sources
       .map((s) => ({ s, d: s.own ? 2.5 : Math.hypot(s.pos.x - listener.x, s.pos.z - listener.z) }))
-      .filter((x) => x.d < 48)
+      .filter((x) => x.d < ENGINE_RANGE)
       .sort((a, b) => a.d - b.d)
       .slice(0, MAX_VOICES);
 
@@ -160,9 +164,8 @@ export class VehicleAudio {
       v.filt.frequency.setTargetAtTime((auto ? 520 : bus ? 170 : 240) + rpm * (auto ? 1300 : bus ? 600 : 900) + s.load * 300, t, 0.06);
 
       const loud = (auto ? 0.13 : bus ? 0.15 : 0.1) * (0.55 + 0.45 * rpm + s.load * 0.25);
-      const att = 1 / (1 + (d / 7) * (d / 7));
-      const fade = d > 38 ? Math.max(0, (48 - d) / 10) : 1;
-      v.out.gain.setTargetAtTime(loud * att * fade, t, 0.08);
+      // the world's sounds' curve: its own volume within 2 m, silent at ENGINE_RANGE
+      v.out.gain.setTargetAtTime(loud * distanceGain(d, ENGINE_RANGE), t, 0.08);
       v.roadGain.gain.setTargetAtTime(Math.min(1, Math.abs(s.speed) / 15) * 0.55, t, 0.1);
       const dx = s.pos.x - listener.x;
       const dz = s.pos.z - listener.z;
