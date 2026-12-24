@@ -1632,6 +1632,20 @@ export class PersonModel {
       j.sp += this.lean.fwd;
       j.sz += this.lean.side;
     }
+    // down a bus's narrow aisle: arms kept in, elbows a little bent, swinging less (clear of the seat backs)
+    if (this.armsIn > 0) {
+      const k = this.armsIn;
+      if (this.holdHand >= 0) {
+        j.sLx *= 1 - 0.6 * k;
+        j.sLz += 0.16 * k;
+        j.eL -= 0.4 * k;
+      }
+      if (this.holdHand <= 0) {
+        j.sRx *= 1 - 0.6 * k;
+        j.sRz -= 0.16 * k;
+        j.eR -= 0.4 * k;
+      }
+    }
     // development: joint values to try live from the console, e.g. game.player.model.tune = { wfR: 0.5 }
     if (this.tune) Object.assign(j, this.tune);
     // sitting down cross-legged: the shins fold across only as the thighs come up, the left a little before the right
@@ -2664,6 +2678,8 @@ export class PersonModel {
   seat: { h: number; full: boolean } | null = null;
   /** Extra trunk lean (radians, forward and to the side) on top of any pose: a rider swaying with the vehicle. */
   readonly lean = { fwd: 0, side: 0 };
+  /** 0..1: the arms kept in to the body (a bus's aisle). */
+  armsIn = 0;
 
   /**
    * The legs for a seat of height h (hips over the floor): the soles on the floor in front, the shins leaning forward
@@ -2677,10 +2693,10 @@ export class PersonModel {
     const kneeY = A + S * Math.cos(phi);
     let th = Math.acos(Math.max(-0.45, Math.min(0.995, (h - kneeY) / T)));
     let kn = th - phi;
-    if (full && th < 1.36) {
+    if (full && th < 1.5) {
       // the floor is further than the legs reach with the thighs on the cushion: they rest level, the shins hang
-      th = 1.36;
-      kn = 1.36 - 0.12;
+      th = 1.5;
+      kn = 1.5 - 0.12;
     }
     j.hy = h;
     j.hz = -0.02;

@@ -54,6 +54,8 @@ function busGlassMat(scene: Scene) {
 export function busModel(scene: Scene, name: string, liv: BusLivery, low = false): VehicleModel {
   const root = new TransformNode(name, scene);
   const D = BUS_DIM;
+  // the windscreen's top (the destination board above it), the back window's bottom and top
+  const SCREEN = D.roof - 0.25, BACK0 = 1.8, BACK1 = D.roof - 0.16;
   const Y = liv.body;
   const BR = liv.band;
   const L = liv.length ?? 8.4;
@@ -96,7 +98,7 @@ export function busModel(scene: Scene, name: string, liv: BusLivery, low = false
     }
     if (s < 0) for (const z of [door.z0, door.z1]) span(Y, -hw, 0.38, z - 0.05, -hw + 0.07, D.roof, z + 0.05);
     // two bars across each window (chrome)
-    for (const y of [1.78, 2.08]) {
+    for (const y of [D.sill + 0.3, D.sill + 0.68]) {
       const runs: [number, number][] = s > 0 ? [[-hl + 0.1, hl - 0.1]] : [[-hl + 0.1, door.z0 - 0.05], [door.z1 + 0.05, hl - 0.1]];
       for (const [z0, z1] of runs) span(CHROME, s * (hw - 0.025), y - 0.012, z0, s * (hw + 0.005), y + 0.012, z1);
     }
@@ -113,9 +115,9 @@ export function busModel(scene: Scene, name: string, liv: BusLivery, low = false
   // ---- front: lower panel, windscreen frame, board box, grille, lamps, bumper, wipers, mirrors
   span(Y, -hw, 0.38, hl - 0.06, hw, D.sill, hl);
   span("#1d1d1d", -hw, D.sill, hl - 0.06, hw, D.sill + 0.04, hl + 0.005);
-  span(Y, -hw, 2.2, hl - 0.06, hw, D.roof, hl);
-  span(Y, -0.04, D.sill, hl - 0.05, 0.04, 2.2, hl); // the windscreen's centre pillar
-  for (const s of [-1, 1]) span(Y, s * (hw - 0.12), D.sill, hl - 0.06, s * hw, 2.2, hl);
+  span(Y, -hw, SCREEN, hl - 0.06, hw, D.roof, hl);
+  span(Y, -0.04, D.sill, hl - 0.05, 0.04, SCREEN, hl); // the windscreen's centre pillar
+  for (const s of [-1, 1]) span(Y, s * (hw - 0.12), D.sill, hl - 0.06, s * hw, SCREEN, hl);
   B("#2b2b2b", 1.0, 0.34, 0.03, 0, 0.78, hl + 0.01); // grille
   for (let k = 0; k < 4; k++) B("#151515", 0.92, 0.025, 0.035, 0, 0.67 + k * 0.075, hl + 0.015);
   for (const s of [-1, 1]) {
@@ -131,16 +133,16 @@ export function busModel(scene: Scene, name: string, liv: BusLivery, low = false
   }
   for (const s of [-1, 1]) {
     // mirror on a long arm forward of the front corner, the glass looking back
-    span(METAL, s * (hw - 0.02), 2.02, hl - 0.12, s * (hw + 0.24), 2.05, hl - 0.09);
-    span(METAL, s * (hw + 0.22), 1.7, hl - 0.12, s * (hw + 0.25), 2.05, hl - 0.09);
-    B("#151515", 0.06, 0.32, 0.2, s * (hw + 0.26), 1.62, hl - 0.06);
-    B("#a7b1b8", 0.01, 0.28, 0.16, s * (hw + 0.23), 1.62, hl - 0.06);
+    span(METAL, s * (hw - 0.02), 2.22, hl - 0.12, s * (hw + 0.24), 2.25, hl - 0.09);
+    span(METAL, s * (hw + 0.22), 1.9, hl - 0.12, s * (hw + 0.25), 2.25, hl - 0.09);
+    B("#151515", 0.06, 0.32, 0.2, s * (hw + 0.26), 1.82, hl - 0.06);
+    B("#a7b1b8", 0.01, 0.28, 0.16, s * (hw + 0.23), 1.82, hl - 0.06);
   }
 
   // ---- back: wall round the window, lamps, bumper, ladder
-  span(Y, -hw, 0.38, -hl, hw, 1.62, -hl + 0.04);
-  span(Y, -hw, 2.3, -hl, hw, D.roof, -hl + 0.04);
-  for (const s of [-1, 1]) span(Y, s * 0.82, 1.62, -hl, s * hw, 2.3, -hl + 0.04);
+  span(Y, -hw, 0.38, -hl, hw, BACK0, -hl + 0.04);
+  span(Y, -hw, BACK1, -hl, hw, D.roof, -hl + 0.04);
+  for (const s of [-1, 1]) span(Y, s * 0.82, BACK0, -hl, s * hw, BACK1, -hl + 0.04);
   span(INNER, -D.wall, D.floor, -hl + 0.04, D.wall, D.sill, -hl + 0.06);
   for (const s of [-1, 1]) {
     B("#8c1014", 0.2, 0.3, 0.03, s * 0.92, 0.86, -hl - 0.01); // brake/tail lamps (unlit)
@@ -226,7 +228,7 @@ export function busModel(scene: Scene, name: string, liv: BusLivery, low = false
     };
     // geometry about the hinge (x = the body side, z along the leaf)
     add(Y, 0.035, 1.05, lw, 0, 0.38 + 0.525 + 0.1, dir * lw / 2);
-    add("#1f2a33", 0.03, 0.85, lw - 0.1, 0.004, 1.5 + 0.47, dir * lw / 2);
+    add("#1f2a33", 0.03, D.roof - 0.13 - 1.48, lw - 0.1, 0.004, (1.48 + D.roof - 0.13) / 2, dir * lw / 2);
     add(Y, 0.035, 0.1, lw, 0, D.roof - 0.08, dir * lw / 2);
     add(CHROME, 0.05, 0.03, lw * 0.6, -0.03, 1.25, dir * lw / 2);
     const m = Mesh.MergeMeshes(parts, true, true)!;
@@ -248,10 +250,10 @@ export function busModel(scene: Scene, name: string, liv: BusLivery, low = false
   ];
 
   // see-through windscreen and back window (one draw, kept out of the merge)
-  const g1 = MeshBuilder.CreatePlane("busGlass", { width: W - 0.26, height: 2.2 - D.sill - 0.04 }, scene);
-  g1.position.set(0, (D.sill + 2.2) / 2 + 0.02, hl + 0.004);
-  const g2 = MeshBuilder.CreatePlane("busGlass", { width: 1.64, height: 0.68 }, scene);
-  g2.position.set(0, 1.96, -hl - 0.004);
+  const g1 = MeshBuilder.CreatePlane("busGlass", { width: W - 0.26, height: SCREEN - D.sill - 0.04 }, scene);
+  g1.position.set(0, (D.sill + SCREEN) / 2 + 0.02, hl + 0.004);
+  const g2 = MeshBuilder.CreatePlane("busGlass", { width: 1.64, height: BACK1 - BACK0 - 0.04 }, scene);
+  g2.position.set(0, (BACK0 + BACK1) / 2, -hl - 0.004);
   const glass = Mesh.MergeMeshes([g1, g2], true, true)!;
   glass.name = `${name}_glass`;
   glass.material = busGlassMat(scene);
@@ -264,7 +266,7 @@ export function busModel(scene: Scene, name: string, liv: BusLivery, low = false
 
   // ---- lettering: boards, plates and the back's painted panel, one merged mesh on the sign atlas
   const boards = [
-    sign(scene, liv.front, 1.9, 0.24, new Vector3(0, 2.33, hl + 0.006), Math.PI, liv.board, liv.ink),
+    sign(scene, liv.front, 1.9, 0.24, new Vector3(0, SCREEN + 0.13, hl + 0.006), Math.PI, liv.board, liv.ink),
     sign(scene, liv.back, 1.5, 0.36, new Vector3(0, 1.36, -hl - 0.006), 0, liv.board, liv.ink),
     sign(scene, liv.side, 3.4, 0.34, new Vector3(-(hw + 0.012), 1.12, -0.6), Math.PI / 2, liv.board, liv.ink),
     sign(scene, liv.side, 3.4, 0.34, new Vector3(hw + 0.012, 1.12, -0.6), -Math.PI / 2, liv.board, liv.ink),

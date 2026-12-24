@@ -257,6 +257,7 @@ export class Boarding {
         npc.led = null;
         npc.model.holdHand = 0;
         p.partner.npc.model.holdHand = 0;
+        npc.handIn = p.partner.npc.handIn = null;
         npc.walkTo(p.home);
       }
     } else if (p.state === "toQueue") {
@@ -293,6 +294,7 @@ export class Boarding {
     p.offAt = l.car.stop!.arrivals;
     p.npc.model.seat = null;
     p.npc.model.lean.fwd = p.npc.model.lean.side = 0;
+    p.npc.model.armsIn = 0; // (eased off already, out on the steps)
     p.npc.model.root.setEnabled(true);
     this.done.push({ who: p.name, what: "off", t: this.time });
   }
@@ -327,7 +329,8 @@ export class Boarding {
         l.onList = this.assignSeats(l, pick);
         // the ones getting on line up on the footpath behind the door (clear of the way off)
         l.onList.forEach((p, i) => {
-          const q = f.toWorld(cab.doorOut.x - 0.45, 0, cab.doorOut.z - 1.4 - i * 0.8);
+          // (back along the kerb, clear of the way off and of anyone waiting there for someone still aboard)
+          const q = f.toWorld(cab.doorOut.x - 0.35, 0, cab.doorOut.z - 1.9 - i * 0.8);
           q.y = 0.1;
           p.queueAt = q;
           p.state = "toQueue";
@@ -372,7 +375,7 @@ export class Boarding {
           p.ride!.queue(...walkOut(cab, seat));
           // a little way off the kerb, out of the door's way, then home (a mother waits there for her son)
           // (a mother waits off to the side, out of her son's way down the steps)
-          const away = p.partner && !p.child ? { x: cab.doorOut.x - 0.9, z: cab.doorOut.z - 0.95 } : { x: cab.doorOut.x - 1.0, z: cab.doorOut.z - 0.35 };
+          const away = p.partner && !p.child ? { x: cab.doorOut.x - 1.25, z: cab.doorOut.z - 0.6 } : { x: cab.doorOut.x - 0.85, z: cab.doorOut.z - 0.15 };
           p.ride!.queue({ t: "walk", to: away }, { t: "do", f: () => this.offTheBus(l, p) });
           break;
         }
@@ -394,6 +397,8 @@ export class Boarding {
           p.state = "boarding";
           p.npc.led = null;
           p.npc.model.holdHand = 0;
+          p.npc.handIn = null;
+          p.partner && (p.partner.npc.handIn = null);
           p.partner && (p.partner.npc.model.holdHand = 0);
           p.ride = new Ride(p.npc, f, cab);
           p.ride.motion = () => ({ speed: car.speed, yawRate: this.yawRate(l) });
@@ -497,6 +502,8 @@ export class Boarding {
       m.hold = false;
       npc.model.holdHand = 1;
       m.npc.model.holdHand = -1;
+      npc.handIn = m.npc;
+      m.npc.handIn = npc;
       npc.led = { pos: npc.position.clone(), yaw: m.npc.yaw };
       m.npc.walkTo(m.home);
       npc.say("Mummy, bhookh lagi hai!", 2.2);

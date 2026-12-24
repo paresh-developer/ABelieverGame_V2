@@ -76,15 +76,15 @@ export const BUS_DIM = {
   wall: 1.08,
   floor: 0.9,
   /** top of the side skirt / bottom of the windows, and the roof's underside */
-  sill: 1.53,
-  roof: 2.45,
+  sill: 1.68,
+  roof: 2.85,
   aisle: 0.28,
   /** cushion depth, top over the floor, backrest */
   cushD: 0.44,
   cushH: 0.45,
   backH: 0.62,
   backT: 0.08,
-  pitch: 0.84,
+  pitch: 0.9,
 };
 
 /** The door (front left, ahead of the front wheel): its z range, for a bus of length L. */
@@ -107,21 +107,26 @@ export function busCabin(L: number): Cabin {
   // the cushion's centre zc: the hips sit 0.15 m in front of the backrest, one stands in the gap in front of it
   const addRow = (side: -1 | 1, zc: number, row: number) => {
     const xIn = side * (D.aisle + 0.2);
-    const xOut = side * (D.wall - 0.2);
-    const stand = zc + D.cushD / 2 + 0.17;
+    const xOut = side * (D.wall - 0.22);
+    const stand = zc + D.cushD / 2 + 0.14; // (the calves just clear of the cushion's edge)
     const first = seats.length;
     for (const [k, x] of [[0, xOut], [1, xIn]] as const) {
-      seats.push({ x, z: zc - D.cushD / 2 + 0.15, top, floor: D.floor, yaw: 0, stand: { x, z: stand }, aisle: { x: 0, z: stand }, i: seats.length, ...(k === 1 ? {} : { inner: first + 1 }) });
+      // (standing up from the window seat the body comes a little in from the wall, the hands clear of it)
+      const sx = k === 0 ? x - side * 0.08 : x;
+      seats.push({ x, z: zc - D.cushD / 2 + 0.15, top, floor: D.floor, yaw: 0, stand: { x: sx, z: stand }, aisle: { x: 0, z: stand }, i: seats.length, ...(k === 1 ? {} : { inner: first + 1 }) });
     }
     void row;
     const x0 = side * D.aisle;
     const x1 = side * D.wall;
     solids.push(box(`cushion ${side < 0 ? "L" : "R"}${row}`, x0, top - 0.1, zc - D.cushD / 2, x1, top, zc + D.cushD / 2));
-    solids.push(box(`frame ${side < 0 ? "L" : "R"}${row}`, x0 * 0.5 + x1 * 0.5 - side * 0.3, D.floor, zc - 0.12, x0 * 0.5 + x1 * 0.5 + side * 0.3, top - 0.1, zc + 0.12));
+    // the steel leg at the aisle end (the wall end is bolted to the wall): under the seat is open for the feet of
+    // whoever sits behind
+    solids.push(box(`frame ${side < 0 ? "L" : "R"}${row}`, x0 + side * 0.03, D.floor, zc - 0.14, x0 + side * 0.09, top - 0.1, zc + 0.1));
     solids.push(box(`back ${side < 0 ? "L" : "R"}${row}`, x0, top, zc - D.cushD / 2 - D.backT, x1, top + D.backH, zc - D.cushD / 2));
   };
   const rearZ = -hl + 0.42;
-  const right = rows(hl - 2.2, rearZ + D.pitch + 0.06);
+  // (the first row on the right well back of the driver's partition: room to stand up and sit down)
+  const right = rows(hl - 2.45, rearZ + D.pitch + 0.06);
   const left = rows(door.z0 - 0.45, rearZ + D.pitch + 0.06);
   right.forEach((z, r) => addRow(1, z, r));
   left.forEach((z, r) => addRow(-1, z, r));
@@ -232,7 +237,7 @@ export function carCabin(): Cabin {
       box("right door", 0.78, C.floor, -1.0, C.hw + 0.05, 0.95, 0.1),
       box("sill ahead of the door", -C.hw - 0.05, 0.25, C.doorZ1, -0.78, 0.95, 0.1),
       box("sill behind the door", -C.hw - 0.05, 0.25, -1.4, -0.78, 0.95, C.doorZ0),
-      box("floor sill", -C.hw - 0.05, 0.0, C.doorZ0, -0.78, C.floor - 0.02, C.doorZ1),
+      box("floor sill", -C.hw - 0.05, 0.25, C.doorZ0, -0.78, C.floor - 0.02, C.doorZ1), // (the body's underside is 27 cm up)
     ],
   };
 }

@@ -21,6 +21,7 @@ import type { VehicleModel } from "./VehicleModels";
 
 export type Move =
   | { t: "walk"; to: XZ; speed?: number }
+  | { t: "side"; to: XZ; yaw: number }
   | { t: "turn"; yaw: number }
   | { t: "sit"; seat: Seat }
   | { t: "stand"; seat: Seat }
@@ -143,8 +144,12 @@ export class Ride {
     this.inside = true;
     this.npc.model.seat = { h: seatHeight(this.npc, seat), full: true };
     this.npc.model.setPose("bench");
+    this.settle = true;
     this.push();
   }
+
+  /** Placed seated: the first pose is taken at once (no blend from standing), as soon as the body is there. */
+  private settle = false;
 
   queue(...m: Move[]) {
     this.moves.push(...m);
@@ -175,8 +180,19 @@ export class Ride {
       if (this.moves.length) this.begin(this.moves.shift()!);
     }
     this.swayStep(dt);
+    // the arms in, between the seats (a bus's aisle and rows); eased
+    const want = this.cabin.steps && this.inside && !this.seated && Math.abs(this.at.x) < this.cabin.aisleX + 0.75 && this.cur?.t !== "ride" && this.cur?.t !== "side" && this.cur?.t !== "stand" ? 1 : 0;
+    this.npc.model.armsIn += (want - this.npc.model.armsIn) * Math.min(1, dt * 5);
+    if (this.npc.model.armsIn < 0.01) this.npc.model.armsIn = 0;
     this.push();
-    if (this.shown) this.npc.ride(dt, this.speed, this.inside);
+    if (this.shown) {
+      const snap = this.settle && !!this.npc.model.skin;
+      if (snap) {
+        this.settle = false;
+        this.npc.model.update(3, 0); // (the body's own update: the Npc's caps a frame's time)
+      }
+      this.npc.ride(dt, this.speed, this.inside);
+    }
   }
 
   private begin(m: Move) {
@@ -186,8 +202,9 @@ export class Ride {
     const model = this.npc.model;
     switch (m.t) {
       case "sit":
+        // (the bench pose comes a beat later, once the hips have started back: see step)
         model.seat = { h: seatHeight(this.npc, m.seat), full: true };
-        model.setPose("bench");
+        this.inside = true;
         break;
       case "perchSit": {
         const g = this.frame.ground(m.seat.perch!.x, m.seat.perch!.z);
@@ -198,8 +215,8 @@ export class Ride {
       }
       case "stand":
       case "perchStand":
-        model.seat = null;
-        model.setPose("none");
+        // (still seated a beat: the hips slide to the seat's edge, out from under the roof, before the legs
+        // straighten, see step)
         this.seated = null;
         break;
       case "ride":
@@ -225,32 +242,55 @@ export class Ride {
           return false;
         }
         this.yaw += off * Math.min(1, dt * 7);
-        const sp = (m.speed ?? npc.walkSpeed ?? 1.2) * (this.onSteps() ? 0.6 : 1) * Math.min(1, 0.35 + d * 1.5);
+        const sp = (m.speed ?? npc.walkSpeed ?? 1.2) * (this.onSteps() ? 0.38 : 1) * Math.min(1, 0.35 + d * 1.5);
         const step = Math.min(d, sp * dt);
         this.at.x += (dx / d) * step;
         this.at.z += (dz / d) * step;
         this.at.y += (this.heightAt(this.at.x, this.at.z) - this.at.y) * Math.min(1, dt * 10);
         this.speed = sp;
+        // up the steps and in through the door (or out of it): inside the bus once past the bottom tread
+        const st = this.cabin.steps;
+        if (st) this.inside = this.at.x > st.a0 - 0.02;
         return false;
       }
       case "turn":
         return this.turnStep(m.yaw, dt);
+      case "side": {
+        // shuffling sideways into (or out of) a row of seats, facing along it: small steps, the body squared to the
+        // seats so neither hands nor knees go into the seat backs
+        const dx = m.to.x - this.at.x, dz = m.to.z - this.at.z;
+        const d = Math.hypot(dx, dz);
+        this.yaw += angleDiff(this.yaw, m.yaw) * Math.min(1, dt * 6);
+        if (d < 0.015) return true;
+        const step = Math.min(d, 0.4 * dt * Math.min(1, 0.4 + d * 2));
+        this.at.x += (dx / d) * step;
+        this.at.z += (dz / d) * step;
+        this.speed = 0.3;
+        return false;
+      }
       case "sit": {
-        // back from the spot in front of the seat onto it, as the knees fold (the bench pose's blend)
-        const k = ss(this.t / 1.1);
+        // back from the spot in front of the seat onto it, as the knees fold (the bench pose's blend): the hips go
+        // back first, then the knees fold, so the feet never swing forward into the seat ahead
+        if (this.t >= 0.25 && npc.model.pose !== "bench") npc.model.setPose("bench");
+        const k = ss(this.t / 0.75);
         this.at.x = this.from.x + (m.seat.x - this.from.x) * k;
         this.at.z = this.from.z + (m.seat.z - this.from.z) * k;
         this.yaw += angleDiff(this.yaw, m.seat.yaw) * Math.min(1, dt * 6);
-        if (this.t >= 1.3) {
+        if (this.t >= 1.5) {
           this.seated = m.seat;
           return true;
         }
         return false;
       }
       case "stand": {
-        // up and forward off the seat onto the feet in front of it
-        const k = ss((this.t - 0.1) / 1.0);
-        this.at.x = this.from.x + (m.seat.stand.x - this.from.x) * k;
+        // forward to the cushion's edge, then up off it onto the feet in front of it (a little in from the wall
+        // first, at a window); the knees stay over the cushion, not down through its edge
+        if (this.t >= 0.25 && npc.model.pose === "bench") {
+          npc.model.seat = null;
+          npc.model.setPose("none");
+        }
+        const k = ss(this.t / 1.0);
+        this.at.x = this.from.x + (m.seat.stand.x - this.from.x) * ss(this.t / 0.6);
         this.at.z = this.from.z + (m.seat.stand.z - this.from.z) * k;
         return this.t >= 1.25;
       }
@@ -282,8 +322,9 @@ export class Ride {
         // 0..1 along the way in: lift (0..0.4: feet up, a third of the turn), then turn and slide (0.4..1)
         const w = inward ? u : 1 - u;
         const lift = ss(w / 0.4);
-        const turn = 0.33 * ss(w / 0.4) + 0.67 * ss((w - 0.4) / 0.6);
-        const slide = ss((w - 0.4) / 0.6);
+        // (the slide in leads the rest of the turn: the feet are past the sill before they sweep forward)
+        const turn = 0.3 * ss(w / 0.4) + 0.7 * ss((w - 0.5) / 0.5);
+        const slide = ss((w - 0.3) / 0.5);
         const footY = gOut + (m.seat.floor + 0.04 - gOut) * lift - 0.04 * slide + 0.06 * Math.sin(Math.PI * lift) * (1 - slide);
         this.at.y = footY;
         this.yaw = p.yaw + angleDiff(p.yaw, m.seat.yaw) * turn;
@@ -298,11 +339,16 @@ export class Ride {
       }
       case "perchStand": {
         const p = m.seat.perch!;
-        const k = ss((this.t - 0.1) / 1.0);
+        if (this.t >= 0.3 && npc.model.pose === "bench") {
+          npc.model.seat = null;
+          npc.model.setPose("none");
+        }
+        const k = ss(this.t / 1.0);
         this.at.x = p.x + (p.out.x - p.x) * k;
         this.at.z = p.z + (p.out.z - p.z) * k;
         this.at.y += (this.frame.ground(this.at.x, this.at.z) - this.at.y) * Math.min(1, dt * 8);
-        npc.model.lean.fwd = 0.25 * Math.sin(Math.min(1, this.t / 1.2) * Math.PI);
+        // the head ducked under the roof's edge as one rises
+        npc.model.lean.fwd = 0.34 * Math.sin(Math.min(1, this.t / 1.2) * Math.PI);
         if (this.t >= 1.25) {
           npc.model.lean.fwd = 0;
           this.inside = false;
@@ -327,7 +373,7 @@ export class Ride {
     const st = Math.sign(diff) * Math.min(Math.abs(diff), dt * 2.8);
     this.yaw += st;
     // a turn on the spot reads as small steps
-    this.speed = Math.abs(diff) > 0.04 ? 0.45 : 0;
+    this.speed = Math.abs(diff) > 0.04 ? 0.3 : 0;
     return Math.abs(diff) < 0.03;
   }
 
@@ -386,15 +432,17 @@ export function walkIn(cabin: Cabin, seat: Seat): Move[] {
   const m: Move[] = [{ t: "walk", to: cabin.doorOut }, { t: "walk", to: cabin.doorIn! }];
   for (const p of cabin.entry ?? []) m.push({ t: "walk", to: p });
   m.push({ t: "walk", to: seat.aisle });
-  if (Math.abs(seat.stand.x - seat.aisle.x) > 0.05) m.push({ t: "walk", to: seat.stand, speed: 0.7 });
-  m.push({ t: "turn", yaw: seat.yaw }, { t: "sit", seat });
+  // (a beat with the feet together, then the turn in the aisle, where there is room for the steps)
+  m.push({ t: "wait", s: 0.3 }, { t: "turn", yaw: seat.yaw });
+  if (Math.abs(seat.stand.x - seat.aisle.x) > 0.05) m.push({ t: "side", to: seat.stand, yaw: seat.yaw });
+  m.push({ t: "sit", seat });
   return m;
 }
 
 /** Up from the seat, out into the aisle, to the door and down the steps to the kerb (a bus). */
 export function walkOut(cabin: Cabin, seat: Seat): Move[] {
   const m: Move[] = [{ t: "stand", seat }];
-  if (Math.abs(seat.stand.x - seat.aisle.x) > 0.05) m.push({ t: "walk", to: seat.aisle, speed: 0.7 });
+  if (Math.abs(seat.stand.x - seat.aisle.x) > 0.05) m.push({ t: "side", to: seat.aisle, yaw: seat.yaw });
   for (const p of [...(cabin.entry ?? [])].reverse()) m.push({ t: "walk", to: p });
   m.push({ t: "walk", to: cabin.doorIn! }, { t: "walk", to: cabin.doorOut });
   return m;

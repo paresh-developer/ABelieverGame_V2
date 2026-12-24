@@ -81,6 +81,8 @@ export class Npc {
   frozen = false;
   /** Walking hand in hand: keep to this spot and face this way (overrides walkTo). */
   led: { pos: Vector3; yaw: number } | null = null;
+  /** Walking hand in hand with (a mother and her son): the two are not pushed apart. */
+  handIn: Npc | null = null;
   private bubble: Mesh | null = null;
   private bubbleTimer = 0;
   private talkTimer = 0;
@@ -459,7 +461,7 @@ export class Npc {
     const p = this.position;
     const MIN = 0.62;
     for (const o of Npc.all) {
-      if (o === this || o.rank < this.rank || !o.model.root.isEnabled()) continue;
+      if (o === this || o.rank < this.rank || !o.model.root.isEnabled() || o === this.handIn) continue;
       const dx = p.x - o.position.x;
       const dz = p.z - o.position.z;
       const d = Math.hypot(dx, dz);

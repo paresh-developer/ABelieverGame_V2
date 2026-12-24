@@ -12,6 +12,7 @@
  * The physics bodies are stand-ins (no Havok here): they don't move anyone in a ride.
  */
 import { describe, expect, it, vi } from "vitest";
+import { writeFileSync } from "node:fs";
 
 vi.mock("@babylonjs/core", async (orig) => {
   const core = (await orig()) as Record<string, unknown>;
@@ -208,10 +209,16 @@ describe("getting on and off (real bodies, the game's traffic)", () => {
     const everyone = boarding.all();
     await loaded(everyone.map((p) => p.npc));
 
-    const lineOf = (n: Npc) => [traffic.stbus, traffic.pickupAuto, traffic.pickupCar].find((c) => dist(c.model.root.position, n.position) < 8);
+    const vehicles = [traffic.stbus, traffic.pickupAuto, traffic.pickupCar];
+    // the vehicle someone is in (their ride's), else the nearest of those standing within 8 m
+    const lineOf = (n: Npc) => {
+      const r = boarding.all().find((p) => p.npc === n)?.ride;
+      if (r) return vehicles.find((c) => c.model === r.frame.model);
+      return vehicles.filter((c) => dist(c.model.root.position, n.position) < 8).sort((a, b) => dist(a.model.root.position, n.position) - dist(b.model.root.position, n.position))[0];
+    };
     const probes: Probe[] = everyone.map((p) => ({ npc: p.npc, bones: [...boneMap(p.npc.model)].filter(([b]) => BODY_BONES.test(b)), last: null }));
-    const worst = { solid: { d: 0, what: "" }, trunks: { d: 9, what: "" }, jump: { d: 0, what: "" } };
-    const T = 260;
+    const worst = { solid: { d: 0, what: "" }, trunks: { d: 9, what: "" }, jump: { d: 0, what: "" }, steps: { d: 0, what: "" } };
+    const T = 420;
     let t = 0;
     let busLeft = 0;
     for (; t < T; t += DT) {
@@ -223,6 +230,11 @@ describe("getting on and off (real bodies, the game's traffic)", () => {
       const picked = ["Dinesh-bhai", "Rekha-ben"].every((n) => boarding.done.some((d) => d.who === n && d.what === "on"));
       if (busLeft >= 2 && picked) break;
       if (Math.round(t / DT) % 2) continue; // every other frame is plenty for the checks
+      // every body's bones fresh (parents first: the root, moved with its vehicle this frame, then the skeleton)
+      for (const pr of probes) {
+        pr.npc.model.root.computeWorldMatrix(true);
+        for (const n of pr.npc.model.skin!.root.getDescendants(false) as TransformNode[]) n.computeWorldMatrix(true);
+      }
       // bones in the vehicle's solids
       for (const pr of probes) {
         if (!pr.npc.model.root.isEnabled()) continue;
@@ -230,11 +242,12 @@ describe("getting on and off (real bodies, the game's traffic)", () => {
         if (!car?.model.cabin) continue;
         const f = new Frame(car.model);
         for (const [b, n] of pr.bones) {
-          n.computeWorldMatrix(true);
           const l = f.toLocal(n.getAbsolutePosition());
           for (const s of car.model.cabin.solids) {
-            const d = depthIn(s, l.x, l.y, l.z, SOLID_R);
-            if (d > worst.solid.d) worst.solid = { d, what: `${pr.npc.name}'s ${b} in the ${car.kind}'s ${s.name} at ${t.toFixed(1)} s (${(boarding.all().find((p) => p.npc === pr.npc)?.ride?.doing ?? "on foot")})` };
+            // (a thin solid, a partition or a door leaf, is shrunk less: else it would vanish)
+            const thin = Math.min(s.max[0] - s.min[0], s.max[1] - s.min[1], s.max[2] - s.min[2]);
+            const d = depthIn(s, l.x, l.y, l.z, Math.max(SOLID_R, -0.35 * thin));
+            if (d > worst.solid.d) worst.solid = { d, what: `${pr.npc.name}'s ${b} in the ${car.kind}'s ${s.name} at ${t.toFixed(1)} s (${(boarding.all().find((p) => p.npc === pr.npc)?.ride?.doing ?? "on foot")}) bone ${l.x.toFixed(2)},${l.y.toFixed(2)},${l.z.toFixed(2)} root ${(() => { const r = boarding.all().find((p) => p.npc === pr.npc)?.ride; return r ? `${r.at.x.toFixed(2)},${r.at.z.toFixed(2)} yaw ${r.yaw.toFixed(2)}` : ""; })()} solid ${s.min.map((v) => v.toFixed(2))}..${s.max.map((v) => v.toFixed(2))}` };
           }
         }
       }
@@ -255,13 +268,20 @@ describe("getting on and off (real bodies, the game's traffic)", () => {
         if (p.last) {
           const d = Vector3.Distance(v, p.last);
           // (a vehicle driving past changes the frame: only while it stands)
-          if (d > worst.jump.d && (!car || Math.abs(car.speed) < 0.05)) worst.jump = { d, what: `${p.npc.name} at ${t.toFixed(1)} s (${boarding.all().find((q) => q.npc === p.npc)?.ride?.doing ?? "on foot"})` };
+          const q = boarding.all().find((x) => x.npc === p.npc)?.ride;
+          const st = q?.cabin.steps;
+          const onSteps = !!st && q!.doing === "walk" && q!.at.x > st.a0 - 0.35 && q!.at.x < st.a1 + 0.25;
+          // on the bus's door steps the stair gait sets the hips down onto each tread (one tread's rise, quickly)
+          if (onSteps) {
+            if (d > worst.steps.d && Math.abs(car!.speed) < 0.05) worst.steps = { d, what: `${p.npc.name} at ${t.toFixed(1)} s` };
+          } else if (d > worst.jump.d && (!car || Math.abs(car.speed) < 0.05)) worst.jump = { d, what: `${p.npc.name} at ${t.toFixed(1)} s (${boarding.all().find((q) => q.npc === p.npc)?.ride?.doing ?? "on foot"})` };
         }
         p.last = v;
       }
     }
     const log = boarding.done.map((d) => `${d.t.toFixed(1)} ${d.who} ${d.what}`).join("\n");
-    if (process.env.RIDER_STATS) console.log(`${t.toFixed(0)} s\n${log}\nsolid ${worst.solid.d.toFixed(3)} ${worst.solid.what}\ntrunks ${worst.trunks.d.toFixed(3)} ${worst.trunks.what}\njump ${worst.jump.d.toFixed(3)} ${worst.jump.what}`);
+    if (process.env.RIDER_OUT) writeFileSync(process.env.RIDER_OUT, `${t.toFixed(0)} s\n${log}\nsolid ${worst.solid.d.toFixed(3)} ${worst.solid.what}\ntrunks ${worst.trunks.d.toFixed(3)} ${worst.trunks.what}\njump ${worst.jump.d.toFixed(3)} ${worst.jump.what}\nsteps ${worst.steps.d.toFixed(3)} ${worst.steps.what}\n`);
+    if (process.env.RIDER_STATS) console.log(`${t.toFixed(0)} s\n${log}\nsolid ${worst.solid.d.toFixed(3)} ${worst.solid.what}\ntrunks ${worst.trunks.d.toFixed(3)} ${worst.trunks.what}\njump ${worst.jump.d.toFixed(3)} ${worst.jump.what}\nsteps ${worst.steps.d.toFixed(3)} ${worst.steps.what}`);
     expect(boarding.stuck, JSON.stringify(boarding.stuck)).toEqual([]);
     expect(busLeft, log).toBeGreaterThanOrEqual(2);
     const did = (who: string, what: string) => boarding.done.some((d) => d.who === who && d.what === what);
@@ -275,6 +295,9 @@ describe("getting on and off (real bodies, the game's traffic)", () => {
     expect(worst.solid.d, worst.solid.what).toBe(0);
     expect(worst.trunks.d, worst.trunks.what).toBeGreaterThan(TRUNKS);
     expect(worst.jump.d, worst.jump.what).toBeLessThan(0.12);
+    // down (or up) a door step: never more than the step's rise (~22 cm) between two looks
+    const rise = traffic.stbus.model.cabin!.floor / traffic.stbus.model.cabin!.steps!.n;
+    expect(worst.steps.d, worst.steps.what).toBeLessThan(rise + 0.02);
     // and everyone seated at the end sits on the seat
     for (const p of boarding.all()) {
       if (!p.ride?.seated || !p.ride.riding) continue;
