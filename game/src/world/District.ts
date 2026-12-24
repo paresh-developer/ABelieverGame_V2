@@ -22,6 +22,8 @@ export const BEACH_LANE_Z = 4;
 import { INNER, MARKET, OUTER, POI, RING, ROAD_W, WALK_W, WORLD } from "./layout";
 import { type LampSpot, StreetLights, streetBulbMaterial } from "./StreetLights";
 import { buildTemple as buildMandir } from "./Temple";
+import { SHOPS } from "./bazaar";
+import { buildShopFronts, potSpots } from "./ShopFronts";
 import { Grime } from "./Grime";
 import type { Texture } from "@babylonjs/core";
 
@@ -338,39 +340,28 @@ export function buildDistrict(scene: Scene, low = false): District {
   }
 
   // ------------------------------------------------------------------ market street
-  const shops: { x: number; z: number; w: number; title: [string, string]; col: string; awning: string }[] = [
-    { x: -12.5, z: -61, w: 7, title: ["Chai · ચા", "Bhagwati Tea Stall"], col: "#f5e6c4", awning: "#c0392b" },
-    { x: -12.5, z: -73, w: 9, title: ["Phool Bhandar", "ફૂલ ભંડાર · फूल भंडार"], col: "#fde3a7", awning: "#e67e22" },
-    { x: 12.5, z: -85, w: 9, title: ["Gokul Dairy", "ગોકુળ ડેરી · ghee · dudh"], col: "#e8f6f3", awning: "#2471a3" },
-    { x: -12.5, z: -86, w: 9, title: SHOP_SIGNS[0], col: "#f9d5e5", awning: "#a93226" },
-    { x: 12.5, z: -64, w: 8, title: SHOP_SIGNS[2], col: "#d6eaf8", awning: "#1abc9c" },
-    { x: 12.5, z: -74, w: 8, title: SHOP_SIGNS[1], col: "#d5f5e3", awning: "#27ae60" },
-    { x: -12.5, z: -95, w: 7, title: SHOP_SIGNS[3], col: "#fcf3cf", awning: "#d35400" },
-    { x: 12.5, z: -95, w: 7, title: SHOP_SIGNS[5], col: "#ebdef0", awning: "#7d3c98" },
+  // (the buildings in the old order: each draws its height from the town's stream; the shop rooms in front of their
+  // ground floors are ShopFronts.ts, from bazaar.SHOPS)
+  const shops: { x: number; z: number; w: number }[] = [
+    { x: -12.5, z: -61, w: 7 },
+    { x: -12.5, z: -73, w: 9 },
+    { x: 12.5, z: -85, w: 9 },
+    { x: -12.5, z: -86, w: 9 },
+    { x: 12.5, z: -64, w: 8 },
+    { x: 12.5, z: -74, w: 8 },
+    { x: -12.5, z: -95, w: 7 },
+    { x: 12.5, z: -95, w: 7 },
   ];
   for (const sh of shops) {
     const dir = sh.x < 0 ? 1 : -1; // facing the street (+x for west shops)
     const side = -dir;
+    const def = SHOPS.find((d) => d.side === side && d.z === sh.z)!;
     const h = 7 + Math.floor(R() * 3) * 3;
-    box(scene, sh.col, 8, h, sh.w, side * 15, 0, sh.z, { physics: true }).isVisible = false;
-    facades.building({ x: side * 15, z: sh.z, w: sh.w, d: 8, h, face: new Vector3(dir, 0, 0), colour: sh.col, ground: "shop", group: "market" });
+    box(scene, def.col, 8, h, sh.w, side * 15, 0, sh.z, { physics: true }).isVisible = false;
+    facades.building({ x: side * 15, z: sh.z, w: sh.w, d: 8, h, face: new Vector3(dir, 0, 0), colour: def.col, ground: "shop", group: "market" });
     box(scene, "#efe8da", 8.4, 0.35, sh.w + 0.4, side * 15, h, sh.z);
-    const front = side * 11;
-    // open shop front: dark interior panel, awning, sign, counter
-    const inside = MeshBuilder.CreatePlane("shopInside", { width: sh.w - 1.2, height: 2.6 }, scene);
-    inside.position.set(front + dir * 0.02, 1.3, sh.z);
-    inside.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
-    inside.material = mat(scene, "#4a3426");
-    const awn = MeshBuilder.CreateBox("awning", { width: 2.2, height: 0.12, depth: sh.w - 0.4 }, scene);
-    awn.position.set(front + dir * 1.1, 2.9, sh.z);
-    awn.rotation.z = dir * 0.22;
-    awn.material = mat(scene, sh.awning);
-    cast(awn);
-    sign(scene, sh.title, sh.w - 1, 1.2, new Vector3(front + dir * 0.06, 3.9, sh.z), dir > 0 ? Math.PI / 2 : -Math.PI / 2, sh.awning);
-    box(scene, PALETTE.wood, 0.8, 1.0, sh.w - 2.5, front + dir * 1.6, 0, sh.z, { physics: true });
-    // side walls of the shop front so the seller stands in a nook
-    for (const zz of [-1, 1]) box(scene, sh.col, 1.6, 3, 0.3, front + dir * 0.8, 0, sh.z + zz * (sh.w / 2 - 0.15), { physics: true });
   }
+  buildShopFronts(scene, low, cast);
   // the forecourt between the footpath and the shop fronts: packed, dusty earth (the counters
   // stood on the town's meadow grass)
   {
@@ -392,29 +383,18 @@ export function buildDistrict(scene: Scene, low = false): District {
   }
   sign(scene, ["Ratnapur Bazaar", "રત્નપુર બજાર"], 9, 1.6, new Vector3(0, 5, MARKET.zEnd - 0.95), Math.PI, "#7b241c");
 
-  // chai counter props: stove, kettle, glasses
-  const ch = POI.chai;
-  const cx = ch.x + 1.0;
-  cyl(scene, "#444", 0.5, 0.5, 0.2, cx, 1.0, ch.z - 0.6, 10);
-  const kettle = cyl(scene, "#b0b0b0", 0.25, 0.4, 0.4, cx, 1.2, ch.z - 0.6, 10);
-  kettle.name = "kettle";
-  for (let i = 0; i < 4; i++) cyl(scene, "#d6eaf8", 0.08, 0.07, 0.12, cx, 1.0, ch.z + 0.3 + i * 0.18, 6);
-  bench(scene, -7.0, ch.z - 1.6, 0);
+  // the chai stall's bench, out of the bazaar's walking lanes (north of the stall, looking down the street at it)
+  bench(scene, -7.0, POI.chai.z + 4.8, 0);
 
-  // flower counter: marigold heaps
-  const fl = POI.flowers;
-  for (let i = 0; i < 6; i++) sphere(scene, i % 2 ? "#f39c12" : "#f1c40f", 0.55, fl.x + 1.0, 1.15, fl.z - 1.4 + i * 0.55, 5);
-  // dairy counter: steel cans
-  const dy = POI.dairy;
-  for (let i = 0; i < 3; i++) cyl(scene, "#c8ccd0", 0.35, 0.4, 0.55, dy.x - 1.0, 1.0, dy.z - 0.8 + i * 0.7, 10);
-
-  // breakable clay pots (matka) and flower pots along the market street
+  // breakable clay pots (matka) and flower pots by the stair doors between the shops, out of the bazaar's way
+  // (two draws a pot as before, so the rest of the town keeps its stream)
+  const potAt = potSpots();
   for (let i = 0; i < 14; i++) {
-    const side = i % 2 ? 1 : -1;
-    const z = -60 - i * 2.6 - R();
-    const x = side * (7.9 + R() * 0.5);
-    // keep the space in front of the three mission shops clear
-    if ([POI.chai, POI.flowers, POI.dairy].some((p) => Math.sign(p.x) === side && Math.abs(p.z - z) < 2.8)) continue;
+    R();
+    R();
+    const spot = potAt[i];
+    if (!spot) continue;
+    const { x, z } = spot;
     const pot = MeshBuilder.CreateSphere("matka", { diameter: 0.6, segments: 5 }, scene);
     pot.scaling.y = 1.1;
     pot.position.set(x, 0.34, z);

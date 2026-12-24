@@ -45,6 +45,10 @@ import { POI, TEMPLE, inRect } from "../world/layout";
 import { Atmosphere } from "./Atmosphere";
 import { Quality, detectQuality, savedChoice } from "./Quality";
 import { Laari } from "../world/Laari";
+import { ShopLife } from "../world/ShopLife";
+import { buyAt, counterSpot } from "../world/shopBuy";
+import { SHOPS } from "../world/bazaar";
+import { buildLevel } from "./Quality";
 import { StreetLife } from "../world/StreetLife";
 import { Animals } from "../npc/Animals";
 import type { EngineSource } from "../audio/VehicleAudio";
@@ -86,6 +90,8 @@ export class Game implements GameCtx {
   quality!: Quality;
   street!: StreetLife;
   laari!: Laari;
+  /** Ratnapur Bazaar: the shops' keepers, customers, shutters and lights. */
+  shops!: ShopLife;
   animals!: Animals;
   /** Where every other body is now (people, animals, the car): room checks such as the dandavat's. */
   bodiesAround: () => Vector3[] = () => [];
@@ -215,6 +221,13 @@ export class Game implements GameCtx {
 
     this.mission = new SandhyaAarti(this);
     this.mission.spawn();
+    // the bazaar: the mission's chaiwala, flower-seller and dairyman keep their shops when the mission doesn't need them
+    this.shops = new ShopLife(scene, lowGfx, lowGfx ? "low" : buildLevel(this.engine), {
+      chai: this.mission.chaiwala,
+      flowers: this.mission.flowerSeller,
+      dairy: this.mission.dairyman,
+    });
+    this.shops.missionHas = (id) => this.mission.keeperBusy(id);
     this.temple = new TempleLife(this, this.mission, lowGfx);
     this.hookVoices();
     this.registerGhat();
@@ -224,6 +237,7 @@ export class Game implements GameCtx {
     this.registerSwachhta();
     this.registerTalk();
     this.registerSabzi();
+    this.registerShops();
     this.registerBenches();
     this.story = new Story(this, lowGfx);
     this.bodiesAround = () => [
@@ -253,6 +267,7 @@ export class Game implements GameCtx {
         ...this.temple.npcs().flatMap((n) => n.model.meshes()),
         ...this.animals.meshes(),
         ...this.laari.casters(),
+        ...this.shops.casters(),
       ] as Mesh[];
     this.quality = new Quality(this.engine, scene, this.cam.camera, this.atmosphere, this.atmosphere.sunDisc, dynamicCasters, () => [...this.district.shadowCasters] as Mesh[]);
     const QL: Record<string, string> = { auto: "Auto", low: "Low", medium: "Medium", high: "High" };
@@ -588,7 +603,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
 
   /** Dialogue lines and nearby speech bubbles are spoken aloud, and the speaker's mouth moves. */
   private hookVoices() {
-    const models = () => [this.player.model, this.laari.vendor, ...this.mission.npcs().map((n) => n.model), ...this.temple.npcs().map((n) => n.model), ...this.peds.npcs().map((n) => n.model)];
+    const models = () => [this.player.model, this.laari.vendor, ...this.shops.npcs().map((n) => n.model), ...this.mission.npcs().map((n) => n.model), ...this.temple.npcs().map((n) => n.model), ...this.peds.npcs().map((n) => n.model)];
     this.hud.onLine = (speaker, text) => {
       for (const m of models()) m.talking = false;
       if (!speaker) {
@@ -768,6 +783,28 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
         }
       },
     });
+  }
+
+  /** The bazaar's clock hour: the story's day clock once it runs; through Mission 1, golden hour darkening to the
+   *  aarti's dusk (the tube lights come on as the street lamps do). */
+  private bazaarHour() {
+    if (this.story?.clock.running) return this.story.clock.hour;
+    return 17.4 + 1.5 * Math.min(1, this.time / AARTI_AT);
+  }
+
+  /** Every shop's counter: [E] to buy what it sells (the mission's garland, ghee and chai have their own prompts,
+   *  which win while they are wanted). */
+  private registerShops() {
+    for (const d of SHOPS) {
+      if (!this.shops.brain.shop(d.id)) continue;
+      this.interactions.add({
+        id: `shop_${d.id}`,
+        pos: () => counterSpot(d.id),
+        radius: 1.5,
+        label: () => (this.player.inVehicle || this.hud.dialogueActive || !this.shops.brain.canEngage(d.id) ? null : `[E] ${tr("Buy at")} ${d.title[0]}`),
+        act: () => void buyAt(this, this.shops, d.id).then(() => this.save()),
+      });
+    }
   }
 
   /** The sabzi-wala's laari: step up to it ([E]) to ask the price or buy the day's sabzi for Mummy. */
@@ -1264,6 +1301,7 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     this.engineSounds(dt);
     this.street.update(dt, this.focus());
     this.laari.update(dt, this.focus());
+    this.shops.update(dt, this.bazaarHour(), this.focus());
     this.animalTick(dt);
 
     this.hud.setStats(this.health, this.karma.sh, this.money, this.player.pranaUnlocked ? this.player.stamina : null, this.karma.blessed, this.karma.low);

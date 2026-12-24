@@ -8,6 +8,7 @@ import type { Hud } from "../ui/Hud";
 import type { Quality } from "./Quality";
 import type { Car } from "../vehicle/Car";
 import type { District } from "../world/District";
+import type { ShopLife } from "../world/ShopLife";
 
 /** What a mission can use from the game. */
 export interface GameCtx {
@@ -19,6 +20,8 @@ export interface GameCtx {
   car: Car;
   cam: ThirdPersonCamera;
   district: District;
+  /** Ratnapur Bazaar's shops and keepers (absent in tests that build no town). */
+  shops?: ShopLife;
   quality: Quality;
   interactions: Interactions;
   /** Seconds since the mission started (game time, paused when paused). */

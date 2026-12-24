@@ -9,9 +9,12 @@ import { POI, TEMPLE, inRect } from "../world/layout";
 import { FLOOR } from "../puja/place";
 import { tr } from "../i18n/lang";
 import { bench } from "../world/District";
+import { buyAt, counterSpot } from "../world/shopBuy";
+import type { ShopKind } from "../world/bazaar";
 
-/** Footpath bench by the chai stall where Dadi rests after crossing (faces the street, +x). */
-const DADI_BENCH = new Vector3(-6.4, 0.1, -58.6);
+/** Footpath bench by the chai stall where Dadi rests after crossing (faces the street, +x); out by the kerb, clear
+ *  of the bazaar's walking lanes (bazaar.ts: u 3.4 .. 4.75 from the shop fronts at x -11). */
+const DADI_BENCH = new Vector3(-5.75, 0.1, -58.6);
 
 /** Minutes of real play before the evening aarti begins. */
 export const AARTI_AT = 12 * 60;
@@ -153,11 +156,11 @@ export class SandhyaAarti {
         const marks: Vector3[] = [];
         if (!f.flowers) {
           parts.push("marigold garlands (Phool Bhandar)");
-          marks.push(POI.flowers);
+          marks.push(counterSpot("flowers"));
         }
         if (!f.ghee) {
           parts.push("ghee (Gokul Dairy)");
-          marks.push(POI.dairy);
+          marks.push(counterSpot("dairy"));
         }
         hud.setObjective(`Buy ${parts.join(" and ")} in Ratnapur Bazaar`);
         this.g.setMarkers(marks);
@@ -284,17 +287,27 @@ export class SandhyaAarti {
       },
     });
 
-    // chai
+    // chai at Bhagwati Tea Stall: Ramesh pours it (the bazaar's keeper); pay, or walk off with it
     I.add({
       id: "chai",
-      pos: () => this.chaiwala.position,
-      radius: 3,
+      pos: () => (g.shops ? counterSpot("chai") : this.chaiwala.position),
+      radius: g.shops ? 1.6 : 3,
       label: () => {
+        if (g.shops) return this.chaiState === "idle" && g.shops.brain.canEngage("chai") && !g.hud.dialogueActive ? `[E] Have a cutting chai (₹${PRICES.chai})` : null;
         if (this.chaiState === "idle") return `[E] Have a cutting chai (₹${PRICES.chai})`;
         if (this.chaiState === "unpaid") return `[E] Pay Ramesh ₹${PRICES.chai}`;
         return null;
       },
-      act: () => {
+      act: async () => {
+        if (g.shops) {
+          const r = await buyAt(g, g.shops, "chai", { want: "chai", line: "Aavo Arjun-bhai! Garam garam cutting?" });
+          if (r) {
+            this.chaiState = "done";
+            F().chaiDone = true;
+            g.hud.toast(r.paid === "none" ? "Ahh… kadak chai. (You walked off without paying)" : "Ahh… kadak chai.", r.paid !== "none");
+          }
+          return;
+        }
         if (this.chaiState === "idle") {
           this.chaiState = "drinking";
           this.chaiwala.model.setPose("give");
@@ -345,10 +358,19 @@ export class SandhyaAarti {
     // flower shop
     I.add({
       id: "flowers",
-      pos: () => this.flowerSeller.position,
-      radius: 3.2,
-      label: () => (this.step === STEP.SHOP && !F().flowers ? `[E] Buy marigold garlands (₹${PRICES.flowers})` : null),
+      pos: () => (g.shops ? counterSpot("flowers") : this.flowerSeller.position),
+      radius: g.shops ? 1.7 : 3.2,
+      priority: true,
+      label: () => (this.step === STEP.SHOP && !F().flowers && this.shopOpen("flowers") ? `[E] Buy marigold garlands (₹${PRICES.flowers})` : null),
       act: async () => {
+        if (g.shops) {
+          const r = await buyAt(g, g.shops, "flowers", { want: "haar", line: "Taaza galgota, beta! Mandir mate? Saras vala aapu chhu." });
+          if (!r) return;
+          F().flowers = true;
+          g.hud.toast("Got marigold garlands", true);
+          this.afterPurchase();
+          return;
+        }
         await this.say([
           ["Kamla-ben", "Fresh galgota, beta! For the mandir? I'll give you the best ones."],
         ]);
@@ -362,10 +384,19 @@ export class SandhyaAarti {
     // dairy
     I.add({
       id: "ghee",
-      pos: () => this.dairyman.position,
-      radius: 3.2,
-      label: () => (this.step === STEP.SHOP && !F().ghee ? `[E] Buy pure ghee (₹${PRICES.ghee})` : null),
+      pos: () => (g.shops ? counterSpot("dairy") : this.dairyman.position),
+      radius: g.shops ? 1.7 : 3.2,
+      priority: true,
+      label: () => (this.step === STEP.SHOP && !F().ghee && this.shopOpen("dairy") ? `[E] Buy pure ghee (₹${PRICES.ghee})` : null),
       act: async () => {
+        if (g.shops) {
+          const r = await buyAt(g, g.shops, "dairy", { want: "ghee", line: "Desi gir gai nu ghee, diva mate. Jai Shri Krishna!" });
+          if (!r) return;
+          F().ghee = true;
+          g.hud.toast("Got a jar of ghee", true);
+          this.afterPurchase();
+          return;
+        }
         await this.say([["Gopal-bhai", "Desi gir-cow ghee, for the diyas. Jai Shri Krishna!"]]);
         if (!this.spend(PRICES.ghee)) return;
         F().ghee = true;
@@ -405,6 +436,19 @@ export class SandhyaAarti {
         this.walletMan.walkTo(POI.walletManEnd);
       },
     });
+  }
+
+  /** The bazaar's shop is open to Arjun now (without the bazaar, always). */
+  private shopOpen(id: ShopKind) {
+    const sh = this.g.shops;
+    return !sh || sh.brain.canEngage(id) || sh.brain.shop(id)?.arjun === true;
+  }
+
+  /** The bazaar's keepers the mission has right now (at the aarti, or walking back to their shops). */
+  private keepersOut = new Set<Npc>();
+  keeperBusy(id: ShopKind) {
+    const n = id === "chai" ? this.chaiwala : id === "flowers" ? this.flowerSeller : id === "dairy" ? this.dairyman : null;
+    return !!n && this.keepersOut.has(n);
   }
 
   private afterPurchase() {
@@ -536,6 +580,7 @@ export class SandhyaAarti {
     g.player.model.setPose("pranam");
     // townsfolk gather
     const gather = [this.chaiwala, this.flowerSeller, this.dairyman, this.walletMan, this.dadi];
+    for (const n of [this.chaiwala, this.flowerSeller, this.dairyman]) this.keepersOut.add(n);
     // they leave the middle clear: the darshan camera looks in over their heads
     const spots: [number, number][] = [[-2.0, 12.6], [2.0, 12.75], [2.9, 12.1], [-1.6, 11.6], [-2.7, 11.3]];
     gather.forEach((n, i) => {
@@ -575,6 +620,7 @@ export class SandhyaAarti {
     const g = this.g;
     const done = new Set<string>();
     const gather = [this.chaiwala, this.flowerSeller, this.dairyman, this.walletMan, this.dadi];
+    for (const n of [this.chaiwala, this.flowerSeller, this.dairyman]) this.keepersOut.add(n);
     for (;;) {
       const opts: { id: string; label: string }[] = [];
       if (!done.has("clap")) opts.push({ id: "clap", label: "Clap along with the aarti" });
@@ -699,6 +745,18 @@ export class SandhyaAarti {
         }
         // across the mandapa, down the front steps, out through the gate and home
         const x = n.position.x * 0.6;
+        const shop: ShopKind | null = n === this.chaiwala ? "chai" : n === this.flowerSeller ? "flowers" : n === this.dairyman ? "dairy" : null;
+        const sh = this.g.shops;
+        if (shop && sh) {
+          // the bazaar's keepers: into the market street and along its lane to their own front, where the bazaar takes
+          // them back (in at the flap and on with the evening)
+          const f = sh.brain.frontOf(shop);
+          const side = Math.sign(f.x);
+          this.walkChain(n, [new Vector3(x, h, 4.6), new Vector3(x, 0.05, 0.6), new Vector3(x * 0.5, 0.05, -14.5), new Vector3(side * 3, 0.05, -50), new Vector3(side * 6.55, 0.05, -56), new Vector3(f.x, 0.05, f.z)], () => {
+            this.keepersOut.delete(n);
+          });
+          return;
+        }
         this.walkChain(n, [new Vector3(x, h, 4.6), new Vector3(x, 0.05, 0.6), new Vector3(x * 0.5, 0.05, -14.5), at], back);
       });
     });
