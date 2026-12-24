@@ -167,6 +167,20 @@ export class Npc {
     return new Promise((res) => (this.turnDone = res));
   }
 
+  /** Turn on the spot to face `yaw`, then `done` (called from update, the same frame). */
+  turn(yaw: number, done?: () => void) {
+    this.turnDone?.();
+    this.wantYaw = yaw;
+    this.turnDone = done ?? null;
+  }
+
+  /** Carried a short way without walking (easing back onto a seat as they sit down), over `secs`; then `done`. */
+  private slide: { from: Vector3; to: Vector3; secs: number; t: number; done: (() => void) | null } | null = null;
+  slideTo(p: Vector3, secs: number, done?: () => void) {
+    this.target = null;
+    this.slide = { from: this.position.clone(), to: p.clone(), secs, t: 0, done: done ?? null };
+  }
+
   /** After a knock-down: lying, getting up (through a crouch), then going to have it out with the driver. */
   private fallStage: "lie" | "rise" | "argue" = "lie";
   private fallT = 0;
@@ -175,6 +189,8 @@ export class Npc {
   private argueN = 0;
   private argueNext = 0;
   private walkBefore = 0;
+  /** what they were doing when knocked down: carry on walking there after, or go back to their place */
+  private fallResume: { target: Vector3 | null; onArrive: (() => void) | null; pos: Vector3; yaw: number } | null = null;
   static ARGUE = ["Andha hai kya? Dekh ke chalao!", "Gaadi chalana seekho pehle!", "Meri taang tod di! Ab ilaaj ke paise kaun dega?", "Sharam nahi aati? Abhi police bulaata hoon!", "Bas! Aage se dhyaan rakhna, samjhe?"];
 
   /**
@@ -191,7 +207,10 @@ export class Npc {
     this.walkBefore = this.walkSpeed;
     this.argueN = 0;
     this.argueNext = 0;
+    // (a walk's arrival must not fire where they end up arguing: kept, and given back after, as a leap does)
+    this.fallResume ??= { target: this.target, onArrive: this.onArrive, pos: this.position.clone(), yaw: this.yaw };
     this.target = null;
+    this.onArrive = null;
     this.model.onFallen ??= (shift) => this.place(this.position.add(shift));
     this.model.fall(push ?? Vector3.Zero());
   }
@@ -206,6 +225,18 @@ export class Npc {
       this.target = null;
       if (this.walkBefore > 0) this.walkSpeed = this.walkBefore;
       if (this.model.pose !== "none") this.model.setPose("none");
+      // on their way again, or back to their place (a seated one sat down wherever the row ended; a story walker's
+      // arrival fired beside Arjun)
+      const r = this.fallResume;
+      this.fallResume = null;
+      if (r?.target) this.walkTo(r.target, r.onArrive ?? undefined);
+      else if (r && !this.frozen && dist2D(this.position, r.pos) > 0.3) {
+        const yaw = r.yaw;
+        this.walkTo(r.pos, () => {
+          this.yaw = yaw;
+          r.onArrive?.();
+        });
+      }
       return false;
     };
     if (this.fallStage === "lie") {
@@ -232,11 +263,17 @@ export class Npc {
     // arguing: to within two metres of the driver, then at them, line by line, with angry gestures
     const p = this.grudge!();
     const d = dist2D(this.position, p);
-    if (d > 30 || this.fallenTimer <= 0 || this.argueN >= Npc.ARGUE.length) {
-      if (d > 30) this.say("Bhaag gaya! Darpok!", 2.5);
+    // (the last line is given its time before they go: it ended the moment it was said)
+    const said = this.argueN >= Npc.ARGUE.length && this.argueNext <= 0;
+    // someone held at their post (a story's) argues from where they stand, and lets it go if he is far
+    const away = this.frozen ? 12 : 30;
+    if (d > away || this.fallenTimer <= 0 || said) {
+      if (d > away) this.say("Bhaag gaya! Darpok!", 2.5);
       return done();
     }
-    if (d > 2.2) {
+    // (walking on only once he is past 3 m: they stopped 2.15-2.25 m off and anything past 2.2 sent them stepping
+    // to and fro between every line)
+    if (!this.frozen && (d > 3 || (this.target && d > 2.2))) {
       const to = p.subtract(this.position);
       to.y = 0;
       to.normalize();
@@ -247,7 +284,7 @@ export class Npc {
     this.target = null;
     this.wantYaw = Math.atan2(p.x - this.position.x, p.z - this.position.z);
     this.argueNext -= dt;
-    if (this.argueNext <= 0) {
+    if (this.argueNext <= 0 && this.argueN < Npc.ARGUE.length) {
       this.say(Npc.ARGUE[this.argueN++], 2.6);
       this.model.setPose(this.argueN % 2 ? "talk" : "call");
       this.model.express("angry", 3);
@@ -403,6 +440,21 @@ export class Npc {
       }
     }
     if (this.fallenTimer > 0 && this.fallAfter(dt)) return;
+    if (this.slide) {
+      const s = this.slide;
+      s.t += dt;
+      const u = Math.min(1, s.t / s.secs);
+      Vector3.LerpToRef(s.from, s.to, u * u * (3 - 2 * u), this.position);
+      this.speed = 0;
+      this.moving = false;
+      this.sync();
+      this.anim(dt, 0);
+      if (u >= 1) {
+        this.slide = null;
+        s.done?.();
+      }
+      return;
+    }
     if (this.leapCd > 0) this.leapCd -= dt;
     if (this.leapT >= 0) {
       this.leapStep(dt);

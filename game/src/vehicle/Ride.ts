@@ -37,7 +37,12 @@ export type Move =
 /** How far the hips' joint sits above the bottom of the seat, for a body of scale s (measured on the worn bodies:
  *  tests/riders.test.ts). */
 export function seatDrop(npc: Npc) {
-  return 0.1 * (npc.model.height / 1.7) + (SEAT_FIT[npc.model.spec.glb ?? ""] ?? 0);
+  return seatDropOf(npc.model);
+}
+
+/** seatDrop for a body (the player's too). */
+export function seatDropOf(model: Npc["model"]) {
+  return 0.1 * (model.height / 1.7) + (SEAT_FIT[model.spec.glb ?? ""] ?? 0);
 }
 
 /** Each body's own seat, measured (tests/riders.test.ts): how much higher (+) or lower its hips sit than the rule, so

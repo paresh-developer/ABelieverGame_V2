@@ -1,7 +1,7 @@
 import { Mesh, MeshBuilder, PhysicsBody, PhysicsMotionType, PhysicsShapeBox, Quaternion, Scene, Vector3 } from "@babylonjs/core";
 import { GROUP, angleDiff, dist2D } from "../core/helpers";
 import { Driver, type DriverKind } from "./Driver";
-import { BUS, BUS_STAND, INNER, LoopSampler, OUTER, RING, loopPath } from "../world/layout";
+import { BUS, BUS_STAND, INNER, LoopSampler, OUTER, RING, SCHOOL_STOP, loopPath } from "../world/layout";
 import { autoRickshaw, car, type CarBody, type VehicleModel } from "./VehicleModels";
 import { schoolBus, stBus } from "./BusBody";
 import { motorbike, schoolVan, scooter } from "./SmallVehicles";
@@ -39,6 +39,8 @@ export interface TrafficCar {
   driver: Driver | null;
   /** stand-in passengers (cheap): children in the school bus and van, people in cars and autos, a pillion */
   sitters: Driver[];
+  /** the bus's seats (Cabin.seats indices) those stand-ins sit in */
+  sitterSeats?: number[];
   yaw: number;
   /** An auto with the FM radio on, loud (or a car with its stereo playing). */
   radio: boolean;
@@ -60,7 +62,8 @@ const SPEEDS: Record<TrafficKind, number> = { car: 9, auto: 7, bus: 6, van: 7.5,
  * Vehicles brake for anything in front. Cars, autos, scooters, motorbikes, the school bus and van, and the S.T. bus,
  * each with its driver and (stand-ins for) passengers; brake lamps when slowing or standing, indicators into the bends
  * and at the kerb, headlamps at dusk. Three of them pull up at the kerb on each lap and wait while people get on and
- * off (Boarding runs that): the S.T. bus at the bus stand, an auto by the market mouth and a car on the east road.
+ * off (Boarding runs that): the S.T. bus at the bus stand, an auto by the market mouth and a car on the east road; and
+ * (not on phones) the school bus on the north road, where a brother and sister get down and walk home.
  */
 export class Traffic {
   cars: TrafficCar[] = [];
@@ -78,6 +81,8 @@ export class Traffic {
   readonly stbus: TrafficCar;
   readonly pickupAuto: TrafficCar;
   readonly pickupCar: TrafficCar;
+  /** The school bus, and where it lets children down (not on phones: null then). */
+  readonly schoolbus: TrafficCar | null = null;
 
   constructor(scene: Scene, private low = false) {
     // clockwise (seen from above) on the outer lane = driving on the left, Indian style
@@ -97,6 +102,7 @@ export class Traffic {
     let n = 0;
     let pickupCar: TrafficCar | null = null;
     let pickupAuto: TrafficCar | null = null;
+    let school = null as TrafficCar | null;
     for (const [li, lane] of this.lanes.entries()) {
       const list = plan[li].filter((p) => !(low && (p.kind === "bike" || p.kind === "scooter" || p.kind === "van")));
       list.forEach((p, i) => {
@@ -112,11 +118,13 @@ export class Traffic {
         if (p.pickup && p.kind === "car") pickupCar = c;
         if (p.pickup && p.kind === "auto") pickupAuto = c;
         else this.seatSitters(scene, c, n);
+        if (p.kind === "bus" && !low) school = c;
         n++;
       });
     }
     this.pickupCar = pickupCar!;
     this.pickupAuto = pickupAuto!;
+    this.schoolbus = school;
     // the S.T. bus to Ahmedabad: round the ring on the outer lane, pulling up at the bus stand on the south road
     // (heading west) each time round, with its conductor and passengers (Boarding)
     this.stbus = this.add(scene, stBus(scene, "stBus", low), outer, outer.length * 0.47, "bus", 6.5, n++);
@@ -124,6 +132,8 @@ export class Traffic {
     // the auto stops by the market mouth on the south road, the car on the east road (heading south)
     this.pickupAuto.stop = this.makeStop("auto stop", outer, new Vector3(12, 0, -(RING + 2.2)), this.pickupAuto.d, 6);
     this.pickupCar.stop = this.makeStop("car stop", outer, new Vector3(RING + 2.2, 0, 12), this.pickupCar.d, 6);
+    // the school bus: on the north road (heading east), by the flats at x 8 (SCHOOL_STOP), its door to the footpath
+    if (school) school.stop = this.makeStop("school stop", outer, new Vector3(SCHOOL_STOP.x, 0, RING + 2.2), school.d, 9);
     // the radio is on, loud, in about half the autos, and a stereo plays in some cars (which ones
     // changes every visit); each has its own station, its own playlist of songs
     const autos = this.cars.filter((c) => c.kind === "auto").sort(() => Math.random() - 0.5);
@@ -162,9 +172,11 @@ export class Traffic {
       // the school bus: children at the windows down both sides
       const seats = m.cabin.seats.filter((s) => s.inner !== undefined || Math.abs(s.x) > 0.8);
       const take = this.low ? 3 : 8;
+      c.sitterSeats = [];
       for (let k = 0; k < take && k < seats.length; k++) {
         const s = seats[Math.floor((k * seats.length) / take)];
         add({ x: s.x, y: s.top + 0.1, z: s.z, floor: s.floor }, true, false, k);
+        c.sitterSeats.push(s.i);
       }
       return;
     }

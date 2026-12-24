@@ -1,4 +1,4 @@
-import { PhysicsEngineV2, PhysicsRaycastResult, Scene, UniversalCamera, Vector3 } from "@babylonjs/core";
+import { type AbstractMesh, PhysicsEngineV2, PhysicsRaycastResult, Scene, type TransformNode, UniversalCamera, Vector3 } from "@babylonjs/core";
 import { GROUP, angleDiff, clamp, lerp } from "../core/helpers";
 import type { Input } from "../input/Input";
 import { camBlockFraction } from "./camBlockers";
@@ -19,6 +19,8 @@ export class ThirdPersonCamera {
   private current = new Vector3();
   private idle = 0;
   private ray = new PhysicsRaycastResult();
+  /** per collider: too thin to hide him (a lamp post, a sign's pole, a trunk under its crown), or the world's edge */
+  private seeThrough = new WeakMap<TransformNode, boolean>();
   /** the distance actually used: in at once when something comes between, back out slowly once clear */
   private dNow = -1;
   sensitivity = 0.0025;
@@ -64,8 +66,7 @@ export class ThirdPersonCamera {
       const side = new Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).scale(0.35);
       for (const s of [0, 1, -1]) {
         const to = focus.subtract(dir.scale(this.distance)).add(side.scale(s));
-        engine.raycastToRef(focus, to, this.ray, { collideWith: GROUP.STATIC | GROUP.PROP });
-        if (this.ray.hasHit) d = Math.min(d, Vector3.Distance(focus, this.ray.hitPointWorld) - 0.35);
+        d = Math.min(d, this.clearTo(engine, focus, to) - 0.35);
       }
     }
     // and the trees' leafy crowns (no colliders): in front of the leaves
@@ -74,14 +75,49 @@ export class ThirdPersonCamera {
     if (f < 1) d = Math.min(d, this.distance * f - 0.3);
     d = Math.max(0.7, d);
     if (this.dNow < 0) this.dNow = d;
-    this.dNow = d < this.dNow ? d + (this.dNow - d) * Math.exp(-dt * 18) : this.dNow + (d - this.dNow) * Math.min(1, dt * 2.5);
+    // in at once (eased in over ~8 frames, the wall stood between them all that time), out slowly
+    const coming = d < this.dNow - 0.01;
+    this.dNow = coming ? d : this.dNow + (d - this.dNow) * Math.min(1, dt * 2.5);
     const want = focus.subtract(dir.scale(this.dNow));
     if (want.y < 0.3) want.y = 0.3;
-    const k = Math.min(1, dt * 14);
+    const k = coming ? 1 : Math.min(1, dt * 14);
     if (this.current.lengthSquared() === 0) this.current.copyFrom(want);
     this.current.set(lerp(this.current.x, want.x, k), lerp(this.current.y, want.y, k), lerp(this.current.z, want.z, k));
     this.camera.position.copyFrom(this.current);
     this.camera.setTarget(focus);
+  }
+
+  /** How far the view goes from `from` toward `to` before something that hides him (thin posts and the world's
+   *  invisible edge are looked past). */
+  private clearTo(engine: PhysicsEngineV2, from: Vector3, to: Vector3) {
+    const len = Vector3.Distance(from, to);
+    const dir = to.subtract(from).scaleInPlace(1 / len);
+    let start = 0;
+    for (let n = 0; n < 4; n++) {
+      engine.raycastToRef(from.add(dir.scale(start)), to, this.ray, { collideWith: GROUP.STATIC | GROUP.PROP });
+      if (!this.ray.hasHit) return len;
+      const at = Vector3.Distance(from, this.ray.hitPointWorld);
+      const node = this.ray.body?.transformNode;
+      if (!node || !this.passes(node)) return at;
+      start = at + 0.3; // past it (a post is 0.1-0.3 m across)
+      if (start >= len) return len;
+    }
+    return start;
+  }
+
+  private passes(node: TransformNode) {
+    let v = this.seeThrough.get(node);
+    if (v === undefined) {
+      v = !!node.metadata?.bound;
+      const m = node as AbstractMesh;
+      if (!v && m.getBoundingInfo) {
+        m.computeWorldMatrix(true);
+        const b = m.getBoundingInfo().boundingBox;
+        v = b.maximumWorld.x - b.minimumWorld.x < 0.45 && b.maximumWorld.z - b.minimumWorld.z < 0.45;
+      }
+      this.seeThrough.set(node, v);
+    }
+    return v;
   }
 
   /** Camera-relative forward on the ground plane. */

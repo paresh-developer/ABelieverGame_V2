@@ -104,6 +104,13 @@ export function addStatic(m: Mesh, type: PhysicsShapeType = PhysicsShapeType.BOX
   return agg;
 }
 
+/** The world's invisible edge: a collider the car is stopped by without crashing (nothing is there to see). */
+export function bound(scene: Scene, w: number, h: number, d: number, x: number, y: number, z: number, rotY = 0) {
+  const m = collider(scene, w, h, d, x, y, z, 0, rotY);
+  m.metadata = { ...(m.metadata ?? {}), bound: true };
+  return m;
+}
+
 /** An invisible static collider box (bottom-centre positioned). */
 export function collider(scene: Scene, w: number, h: number, d: number, x: number, y: number, z: number, rotX = 0, rotY = 0) {
   const m = MeshBuilder.CreateBox("collider", { width: w, height: h, depth: d }, scene);

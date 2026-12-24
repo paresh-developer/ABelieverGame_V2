@@ -28,7 +28,7 @@ import {
   Vector3,
   VertexData,
 } from "@babylonjs/core";
-import { addStatic, collider, rng, sign } from "../../core/helpers";
+import { addStatic, bound, collider, rng, sign } from "../../core/helpers";
 import { Stairs } from "../Stairs";
 import { vnoise } from "../Terrain";
 import { Wind } from "../Wind";
@@ -52,6 +52,15 @@ export function beachY(x: number, z: number) {
 export const CART = { x: 106.2, z: 10.5, yaw: -Math.PI / 2 };
 /** The nets drying on poles (and the fishermen mending them) north of the jetty. */
 export const NETS = { x: 108.5, z: 62 };
+/** The coconut-water seller's barrow, across the lane's mouth from the bhel cart. */
+export const NARIYAL = { x: 104.6, z: -2.6 };
+/** Coconut palms along the back of the beach (x, z, height, lean): clear of the lane's mouth, the carts and the jetty. */
+export const PALMS: [number, number, number, number][] = [
+  [102.2, -42, 7.8, 0.22], [103.6, -35.5, 6.6, 0.3], [101.8, -27, 8.6, 0.16], [103.2, -19.5, 7.2, 0.28],
+  [102.0, -11, 8.2, 0.2], [103.9, 14.5, 6.9, 0.32], [101.9, 21, 8.8, 0.18], [103.4, 27.5, 7.4, 0.26],
+  [102.3, 40.5, 8.0, 0.22], [103.8, 46, 6.4, 0.34], [101.9, 53, 8.4, 0.18], [103.1, 74, 7.6, 0.25],
+  [102.0, 81.5, 8.9, 0.15], [103.7, 88, 6.8, 0.3],
+];
 /** Where the old man feeds the birds. */
 export const FEEDER = { x: 119, z: -34 };
 
@@ -92,6 +101,8 @@ export class Shore {
     this.groyne();
     this.nets(g);
     this.cart(g);
+    this.palms(g);
+    this.nariyal(g);
     const mesh = g.mesh("shore", scene);
     mesh.material = m;
     mesh.receiveShadows = true;
@@ -198,7 +209,7 @@ export class Shore {
     collider(this.scene, 0.2, 1.4, J.headW / 2 - halfW, headX0 - 0.1, top, (J.z + J.headW / 2 + zN) / 2);
     collider(this.scene, 0.2, 1.4, J.headW / 2 - halfW, headX0 - 0.1, top, (J.z - J.headW / 2 + zS) / 2);
     // closed underneath only where it crosses the town's bound in the surf (on the beach you walk under it)
-    collider(this.scene, 4, top - 0.15 + 4, J.w + 0.4, 133, -4, J.z);
+    bound(this.scene, 4, top - 0.15 + 4, J.w + 0.4, 133, -4, J.z);
     for (const s of [1, -1]) collider(this.scene, J.x1 + 1.2 - J.x0, top + 0.55, 0.6, (J.x0 + J.x1 + 1.2) / 2, 0, J.z + s * (halfW + 0.3));
     collider(this.scene, 1.2, top, J.w + 1.2, J.x1 + 0.6, -0.4, J.z);
     Stairs.add({ axis: "x", a0: J.x0, a1: J.x1, c0: J.z - halfW, c1: J.z + halfW, y0: foot, y1: top, n });
@@ -386,6 +397,105 @@ export class Shore {
     const board = sign(this.scene, ["ભેળ · ચણા", "Bhel · Chana · Sing"], 1.0, 0.42, new Vector3(x - 0.51, y + 0.62, z), -Math.PI / 2, "#7b241c");
     board.isPickable = false;
     collider(this.scene, 1.1, 1.1, 1.9, x, y, z);
+  }
+
+  // ------------------------------------------------------------------ coconut palms
+
+  /**
+   * A row of coconut palms along the back of the sand, as on any beach of this coast: tall ringed trunks curving out
+   * towards the sea, a crown of drooping fronds (a dry brown one hanging among them), a bunch of coconuts under it.
+   */
+  private palms(g: Geo) {
+    const R = rng(3107);
+    const bark = hex("#7d6b55"), ring = hex("#5e5040"), nut = hex("#5f7d2a"), nutOld = hex("#8a6a3a");
+    const greens = [hex("#3d6b2c"), hex("#4f7d31"), hex("#5a8a36"), hex("#466f2a")];
+    for (const [x, z, H, lean] of PALMS) {
+      const y = beachY(x, z);
+      const dir = Math.PI / 2 + (R() - 0.5) * 0.7; // leaning seaward (+x), a little to either side
+      const dx = Math.sin(dir), dz = Math.cos(dir);
+      // the trunk: a curve, straight at the foot and leaning more towards the top
+      const N = 9;
+      const at = (t: number) => {
+        const off = lean * H * t * t;
+        return [x + dx * off, y + H * t, z + dz * off];
+      };
+      for (let i = 0; i < N; i++) {
+        const a = at(i / N), b = at((i + 1) / N);
+        const r = 0.2 - 0.07 * (i / N);
+        g.rod(a, b, r, i % 2 ? bark : ring);
+      }
+      g.cyl(x, y - 0.05, z, 0.3, 0.35, ring, 7, 0.2); // the root flare
+      const top = at(1);
+      // the crown: fronds round the top, arching out and drooping, leaflets either side of the rib
+      const n = 10 + Math.floor(R() * 3);
+      for (let f = 0; f < n; f++) {
+        const a = (f / n) * Math.PI * 2 + R() * 0.3;
+        const ux = Math.cos(a), uz = Math.sin(a);
+        const L = 2.6 + R() * 1.1;
+        const rise = 0.5 + R() * 0.5; // how far up the frond reaches before it droops
+        const dry = f === 3 && R() < 0.7;
+        const col = dry ? hex("#8a7647") : greens[Math.floor(R() * greens.length)];
+        const pt = (t: number) => {
+          const h = dry ? -2.2 * t : rise * Math.sin(t * Math.PI * 0.75) - 1.4 * t * t;
+          const out = dry ? L * 0.35 * t : L * t;
+          return [top[0] + ux * out, top[1] + h, top[2] + uz * out];
+        };
+        const S = 6;
+        for (let s = 0; s < S; s++) {
+          const t0 = s / S, t1 = (s + 1) / S;
+          const p0 = pt(t0), p1 = pt(t1);
+          const w0 = 0.55 * Math.sin(Math.max(0.15, t0) * Math.PI) * (dry ? 0.4 : 1), w1 = 0.55 * Math.sin(Math.max(0.15, t1) * Math.PI) * (dry ? 0.4 : 1);
+          // the leaflets hang a little below the rib on each side (a shallow V)
+          for (const side of [1, -1]) {
+            const sx = -uz * side, sz = ux * side;
+            g.quad(p0, p1, [p1[0] + sx * w1, p1[1] - 0.16 * w1, p1[2] + sz * w1], [p0[0] + sx * w0, p0[1] - 0.16 * w0, p0[2] + sz * w0], col);
+          }
+        }
+      }
+      // the coconuts, bunched under the crown
+      const k = 3 + Math.floor(R() * 4);
+      for (let c = 0; c < k; c++) {
+        const a = (c / k) * Math.PI * 2 + R();
+        g.ball(top[0] + Math.cos(a) * 0.22, top[1] - 0.25 - R() * 0.15, top[2] + Math.sin(a) * 0.22, 0.12, R() < 0.3 ? nutOld : nut, 6);
+      }
+      collider(this.scene, 0.42, 2.2, 0.42, x, y, z);
+      this.piles.push({ x, z }); // (people walking on the sand go round the trunk)
+    }
+  }
+
+  /** The coconut-water seller's barrow: green coconuts heaped on it and on a sack beside, a sickle, a shade. */
+  private nariyal(g: Geo) {
+    const { x, z } = NARIYAL;
+    const y = beachY(x, z);
+    const R = rng(3111);
+    const wood = hex("#7a5230"), green = [hex("#5f8a2a"), hex("#6f9a30"), hex("#557d26")], sack = hex("#b9a27a");
+    // the barrow: a plank bed on four legs, waist high
+    g.box(x, y + 0.72, z, 1.0, 0.08, 1.6, wood);
+    for (const [sx, sz] of [[-0.42, -0.7], [0.42, -0.7], [-0.42, 0.7], [0.42, 0.7]]) g.box(x + sx, y + 0.34, z + sz, 0.07, 0.68, 0.07, wood);
+    // the heap on it: a pyramid of coconuts
+    for (let layer = 0; layer < 3; layer++) {
+      const nx = 3 - layer, nz = 5 - layer;
+      for (let i = 0; i < nx; i++)
+        for (let j = 0; j < nz; j++) {
+          const cx = x + (i - (nx - 1) / 2) * 0.26 + (R() - 0.5) * 0.04;
+          const cz = z + (j - (nz - 1) / 2) * 0.28 + (R() - 0.5) * 0.04;
+          g.ball(cx, y + 0.89 + layer * 0.2, cz, 0.13, green[Math.floor(R() * 3)], 10, 1.15);
+        }
+    }
+    // more on a sack on the sand, and a few cut ones (the white tops) by the seller's place
+    g.box(x - 1.0, y + 0.03, z + 0.3, 0.9, 0.06, 0.8, sack);
+    for (let i = 0; i < 9; i++) g.ball(x - 1.0 + (R() - 0.5) * 0.7, y + 0.16, z + 0.3 + (R() - 0.5) * 0.6, 0.13, green[i % 3], 10, 1.15);
+    for (let i = 0; i < 3; i++) g.cyl(x + 0.32, y + 0.76, z - 0.45 + i * 0.2, 0.06, 0.03, hex("#efe9d8"), 6);
+    g.rod([x + 0.25, y + 0.77, z + 0.55], [x + 0.3, y + 0.77, z + 0.85], 0.015, hex("#3a3a3a")); // the sickle's blade
+    // a big shade on a pole, in faded blue and white
+    g.cyl(x - 0.2, y + 0.76, z, 0.03, 1.9, hex("#444444"), 5);
+    for (let k = 0; k < 8; k++) {
+      const a0 = (k / 8) * Math.PI * 2, a1 = ((k + 1) / 8) * Math.PI * 2;
+      g.sheet([[x - 0.2, y + 2.8, z], [x - 0.2 + Math.cos(a0) * 1.4, y + 2.35, z + Math.sin(a0) * 1.4], [x - 0.2 + Math.cos(a1) * 1.4, y + 2.35, z + Math.sin(a1) * 1.4]], k % 2 ? hex("#e8eef2") : hex("#3d7fb0"));
+    }
+    const board = sign(this.scene, ["નારિયેળ પાણી", "Nariyal Pani · ₹40"], 0.95, 0.4, new Vector3(x - 0.51, y + 0.5, z), -Math.PI / 2, "#1d6b4a");
+    board.isPickable = false;
+    collider(this.scene, 1.05, 1.1, 1.65, x, y, z);
   }
 
   // ------------------------------------------------------------------ lamps

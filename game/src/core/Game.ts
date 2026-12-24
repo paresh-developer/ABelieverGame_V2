@@ -1169,7 +1169,10 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
       }
       // thrown with the car (a ragdoll fall for people; the animals have their own)
       // (people get up and come to have it out with Arjun, at the car or wherever he has got out)
-      who.knockDown(this.car.body.getLinearVelocity().scale(0.8), () => (this.player.inVehicle ? this.car.position : this.player.feet()));
+      // (in the car: at the driver's door, so they come round to his window rather than into the bonnet)
+      who.knockDown(this.car.body.getLinearVelocity().scale(0.8), () =>
+        this.player.inVehicle ? this.car.position.add(new Vector3(-Math.cos(this.car.yaw), 0, Math.sin(this.car.yaw)).scale(0.9)) : this.player.feet(),
+      );
       who.say("Aaah! Dekh ke chala!", 2.5);
       this.audio.at(this.car.position.clone(), 45).crash();
       this.deed(who.name === "Gau mata" ? "hit_animal" : who.name === "Street dog" ? "hit_dog" : "hit_person");
@@ -1287,6 +1290,8 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     const left = new Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
     const back = new Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
     const r = this.exitRay;
+    // (parked in the surf every spot is wet: then the shallowest one he can reach, on the sea bed it found)
+    let wet: Vector3 | null = null;
     for (const off of [left.scale(1.7), left.scale(-1.7), back.scale(3.2), left.scale(2.6), left.scale(-2.6)]) {
       const at = c.add(off);
       // nothing solid between the seat and the spot (a wall, a stall, a tree)
@@ -1296,9 +1301,15 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
       engine.raycastToRef(new Vector3(at.x, c.y + 2.5, at.z), new Vector3(at.x, c.y - 4, at.z), r, { collideWith: GROUP.STATIC });
       if (!r.hasHit) continue;
       const y = r.hitPointWorld.y;
-      if (y < SEA_Y + 0.05 || y > c.y + 1.2) continue; // in the water, or up on something tall
+      if (y > c.y + 1.2) continue; // up on something tall
+      if (y < SEA_Y + 0.05) {
+        // in the water
+        if (!wet || y > wet.y) wet = new Vector3(at.x, y, at.z);
+        continue;
+      }
       return new Vector3(at.x, y + 0.03, at.z);
     }
+    if (wet) return wet.addInPlaceFromFloats(0, 0.03, 0);
     const p = this.car.exitPoint();
     return new Vector3(p.x, Math.max(p.y, c.y - 0.3), p.z);
   }
