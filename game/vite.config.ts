@@ -34,7 +34,8 @@ export default defineConfig({
   // the music comes straight from the project's music folder (BelieverGame/music), one level up
   server: { port: 5173, strictPort: true, fs: { allow: [".."] }, allowedHosts: [".trycloudflare.com"] },
   // public tunnels: a cloudflared quick tunnel (random *.trycloudflare.com address) to either server,
-  // and the named tunnel "believer-game" (~/.cloudflared/game.yml) serving the build at game.gayatrisanatanvedicfoundation.org
+  // and the named tunnel "believer-game". game.gayatrisanatanvedicfoundation.org is now served from the foundation's server
+  // (tools/deploy-server.ps1). ~/.cloudflared/game.yml on this PC can still point the same tunnel at this preview.
   preview: { port: 4173, strictPort: true, allowedHosts: [".trycloudflare.com", "game.gayatrisanatanvedicfoundation.org"] },
   optimizeDeps: { exclude: ["@babylonjs/havok"] },
   // two pages: the game, and the admin page (a panel of live settings for the game in another tab)
