@@ -371,8 +371,9 @@ export class StreetLife {
       board([[l[0], 1, W], [l[1], 1, W]], "#196f3d", 2.0, 0.8, x, z, 2.75, yaw);
     }
     // Swachh Ratnapur reminder by the market
-    pole(-(MARKET.halfW + 2.6), -64, 2.4);
-    board([["स्वच्छ रत्नपुर", 3, "#1e8449"], ["Keep Ratnapur clean · use the dustbin", 2, "#333"]], "#fdfefe", 1.5, 0.7, -(MARKET.halfW + 2.6), -64, 2.1, Math.PI / 2, "#1e8449");
+    // (by the kerb: the forecourt behind is the bazaar's walking lanes)
+    pole(-(MARKET.halfW + 0.35), -64, 2.4);
+    board([["स्वच्छ रत्नपुर", 3, "#1e8449"], ["Keep Ratnapur clean · use the dustbin", 2, "#333"]], "#fdfefe", 1.5, 0.7, -(MARKET.halfW + 0.35), -64, 2.1, Math.PI / 2, "#1e8449");
 
     // hoardings on tall frames at the ring's corners, facing the road
     const ads: [[string, number, string][], string][] = [

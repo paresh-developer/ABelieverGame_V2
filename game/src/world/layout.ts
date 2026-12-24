@@ -47,9 +47,9 @@ export const POI = {
   dadiStart: new Vector3(-2, 0.1, -44.5),
   dadiEnd: new Vector3(-2, 0.1, -57.5),
   /** Shopkeepers stand behind their counters (shop fronts at |x| = 11, counters at |x| = 9.4). */
-  chai: new Vector3(-10.4, 0.05, -61),
-  flowers: new Vector3(-10.4, 0.05, -73),
-  dairy: new Vector3(10.4, 0.05, -85),
+  chai: new Vector3(-10.08, 0.05, -61),
+  flowers: new Vector3(-10.08, 0.05, -73),
+  dairy: new Vector3(10.08, 0.05, -85),
   cow: new Vector3(2.5, 0, -68),
   walletManStart: new Vector3(6, 0.1, -58),
   walletManEnd: new Vector3(6, 0.1, -95),

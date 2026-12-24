@@ -64,6 +64,9 @@
     { "id": "went_along",         "label": "Went along when a neighbour was treated as lower", "punya": 0,  "paap": 6,  "sh": -5,  "once": true },
     { "id": "lead_aarti",         "label": "Led the sandhya aarti with Pappa watching",      "punya": 15, "paap": 0,  "sh": 10,  "once": true },
     { "id": "sabzi_change",       "label": "Let the sabzi-wala keep the change",             "punya": 2,  "paap": 0,  "sh": 2,   "cooldown": 600 },
-    { "id": "sabzi_haggle",       "label": "Haggled a street vendor below his cost",         "punya": 0,  "paap": 2,  "sh": -1,  "cooldown": 600 }
+    { "id": "sabzi_haggle",       "label": "Haggled a street vendor below his cost",         "punya": 0,  "paap": 2,  "sh": -1,  "cooldown": 600 },
+    { "id": "shop_pay",           "label": "Paid the shopkeeper honestly",                   "punya": 1,  "paap": 0,  "sh": 1,   "cooldown": 300 },
+    { "id": "shop_steal",         "label": "Walked off from a shop without paying",          "punya": 0,  "paap": 8,  "sh": -6,  "cooldown": 120 },
+    { "id": "khata_clear",        "label": "Cleared his khata at the shop, unasked",         "punya": 3,  "paap": 0,  "sh": 2,   "cooldown": 600 }
   ]
 }

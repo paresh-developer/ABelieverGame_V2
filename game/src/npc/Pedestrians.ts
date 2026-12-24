@@ -151,18 +151,9 @@ export class Pedestrians {
       npc.rank = 0;
       this.walkers.push({ ...this.base(npc, spec), role: "labourer", route, d, dir: k ? 1 : -1 });
     }
-    // shopkeepers behind their counters: Jay Ambe Kirana and Shree Ganesh Sweets (west side, facing the street)
-    for (const [glb, z, name] of [
-      ["shop_halfshirt", -95, "Kantilal-bhai"],
-      ["shop_kurta", -86, "Haridas-bhai"],
-    ] as const) {
-      if (low && glb === "shop_kurta") continue;
-      const spec: PersonSpec = { ...businessman(F, n++), name, glb, extras: [] };
-      const at = new Vector3(-10.4, 0.05, z);
-      const npc = new Npc(scene, spec, at, Math.PI / 2);
-      npc.rank = 1;
-      this.walkers.push({ ...this.base(npc, spec), role: "shopkeeper", seated: true, rest: "none", route: [at, at], d: 0, dir: 1 });
-    }
+    // (the shopkeepers are the bazaar's now: world/Bazaar.ts; their two looks are still drawn so the rest keep theirs)
+    businessman(F, n++);
+    businessman(F, n++);
     // the old man by the mandir gate, with his steel bowl
     {
       const spec = poorElder(F, n++);
@@ -235,18 +226,20 @@ export class Pedestrians {
     // ---- chai stall: two on the bench with their glasses, a few standing about the counter's end
     {
       const ch = POI.chai;
-      const benchZ = ch.z - 1.6;
+      const benchZ = ch.z + 4.8; // (north of the stall, out of the bazaar's lanes: District)
       const sit = [put(towns(), new Vector3(-7.0 - 0.45, 0, benchZ - 0.06), Math.PI, "bench")];
       if (more) sit.push(put(towns(), new Vector3(-7.0 + 0.45, 0, benchZ - 0.06), Math.PI, "bench"));
-      const spots: [number, number][] = [[-8.15, ch.z - 2.95], [-7.25, ch.z - 3.55]];
-      if (more) spots.push([-8.35, ch.z + 2.6]);
-      if (most) spots.push([-6.7, ch.z - 2.7]);
+      // standing at the counter's wall end with their glasses, clear of Ramesh's way to his flap and the lanes
+      // (bazaar.ts: the counter line u 2.5, the lanes from u 3.4 out)
+      const spots: [number, number][] = [[-8.55, ch.z - 2.6], [-8.45, ch.z - 1.6]];
+      if (more) spots.push([-8.5, ch.z - 3.45]);
+      if (most) spots.push([-8.55, ch.z - 0.7]);
       const standing = spots.map(([x, z]) => {
         const at = new Vector3(x, 0.1, z);
-        return put(towns(), at, face(at, new Vector3(-7.6, 0, ch.z - 3.1)), "none");
+        return put(towns(), at, face(at, new Vector3(-7.4, 0, ch.z - 1.9)), "none");
       });
       const all = [...sit, ...standing];
-      this.groups.push({ members: all, centre: new Vector3(-7.6, 0, ch.z - 2.4), t: 3, lines: [], next: 0 });
+      this.groups.push({ members: all, centre: new Vector3(-7.9, 0, ch.z - 1.9), t: 3, lines: [], next: 0 });
     }
 
     // ---- the S.T. bus stand: sitting on the benches, standing at the kerb looking for the bus
