@@ -8,7 +8,7 @@ Update the **Change log** and **Roadmap** sections whenever something changes.
 | | |
 |---|---|
 | **Status** | Playable browser prototype (Babylon.js, greybox art). Next: Blender art pass with Indian characters (M5). |
-| **Last updated** | 2026-12-23 |
+| **Last updated** | 2026-12-24 |
 | **Origin** | MCA Semester 6 project, 2019–20 (Unity 2019, reached Mission 1) |
 
 ---
@@ -218,6 +218,7 @@ Controls: WASD move, Shift run, Space jump, E interact, F car, H horn, Q prana s
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | **Three sessions merged: the game guide, the sabzi lane and the QA pass; steps fixed again** (rows below, 2026-12-23). The QA pass put the level walk's feet on the ground, which showed that on the temple's steps the planted foot had always stood about 2 cm above its tread and the leading foot hung 6–9 cm over the lower tread for a few frames coming down (`stairs.test` measures against the level walk). The stair IK's hip height is corrected (`STAIR_HIP` in `PersonModel.ts`), the hips come down until the leg carrying the weight reaches its tread, and they follow faster going down than up. The level walk's new hip pin is off on a flight of steps (the stair gait sets each foot there). The guide's parikrama step now describes Shiva's half round to the pranala and back, and its PDF was reprinted. Checked: 485/485 tests, `tsc`, `check-offline` on a scratch build. |
 | 2020-03 to 2020-05 | MCA Sem 6 project: Unity 2019 prototype up to Mission 1, report and demo videos. |
 | 2026-11-04 | Scripted Brahman priest character in Blender (body, costume, renders). |
 | 2026-12-08 | Reviewed the old and new material; added this README index. |
