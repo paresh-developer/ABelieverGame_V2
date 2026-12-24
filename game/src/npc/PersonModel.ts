@@ -251,6 +251,16 @@ const LIMIT_KEYS = Object.keys(LIMITS) as (keyof J)[];
 const RATE: Partial<Record<keyof J, number>> = { hy: 1.6, hz: 1.6, cL: 5, cR: 5, tL: 5, tR: 5, iL: 5, iR: 5, fsL: 6, fsR: 6, skirt: 4 };
 const RATE_ANGLE = 12;
 /**
+ * The stride's joints. Running, they swing through a whole cycle about 1.5 times a second, and the knee's target moves
+ * up to ~0.4 rad a frame: the usual blend (dt*11, a jump eased in over 0.25 s whenever a target moves past JUMP_ANGLE
+ * in a frame) cut the run to a shuffle, measured on Arjun at 4.5 m/s: the knee stayed 0.42-0.63 rad (its target folds
+ * to 1.7), the feet swung +-25 cm and never planted. While a run is steady these follow their targets closely
+ * (see gaitK); the walk keeps the usual blend, which its tuning assumes.
+ */
+// (the hands keep the usual blend: the run's hand shapes were tuned through it, and followed closely their turns
+// read as finger snaps)
+const GAIT_KEYS = new Set<string>(["hy", "hz", "sp", "py", "pr", "tw", "sz", "sLx", "sLz", "eL", "sRx", "sRz", "eR", "tLx", "kL", "tRx", "kR", "aL", "aR", "toeL", "toeR"]);
+/**
  * A joint's target that moves more than this in one frame has jumped (a new pose, a move or habit starting or ending,
  * an animation handing back to standing), rather than moving as part of a motion: radians, or metres for the hips.
  */
@@ -403,6 +413,8 @@ class PartBuilder {
 
 /** the stair IK's hip joint height over the hips node's place (measured on the bodies: at -0.02 the planted foot stood 2.2 cm over its tread, at +0.002 a climbing foot pressed 2.3 cm into it) */
 const STAIR_HIP = -0.008;
+/** the same for the run's IK (measured: at the stairs' value the planted foot stood 1.0 cm over the ground) */
+const RUN_HIP = 0.002;
 
 export class PersonModel {
   readonly root: TransformNode;
@@ -513,6 +525,8 @@ export class PersonModel {
   private moving = false;
   /** the blend speed, smoothed (apply) */
   private kNow = -1;
+  /** how far a steady run's stride joints follow their targets directly (0 walking or posing .. 1 running; eased) */
+  private gaitK = 0;
   /** each joint's target last frame, and how far into its ease-in a joint is after its target jumped (apply) */
   private lastTarget = new Map<keyof J, number>();
   private easeT = new Map<keyof J, number>();
@@ -1288,14 +1302,17 @@ export class PersonModel {
       stairSwing = Math.asin(Math.min(0.6, f0 / (0.84 * this.s)));
     } else {
       this.stairPhase = false;
-      if (moving) this.phase += dt * (3.2 + Math.min(speed, 4.5) * 1.7 - r * 1.2);
+      if (moving) this.phase += dt * this.cadence(speed, r);
     }
     const swing = flight ? stairSwing : moving ? Math.min(0.75, 0.32 + speed * 0.1) * (1 - r) + 0.8 * r : 0;
     const ph = this.phase;
     const sw = Math.sin(ph) * swing;
     if (moving) {
       // thighs (+x = back). Run: more reach in front than behind (hip extension stays small).
-      const runTh = (p: number) => -0.2 + 0.55 * Math.sin(p);
+      // the sweep is what carries the body at this speed over the planted foot (leg ~0.91 s long, at this cadence),
+      // so the foot stays put from 3 m/s to the prana sprint (a fixed 0.55 rad skidded it 10 m/s at 7 m/s)
+      const runA = Math.max(0.42, Math.min(0.75, speed / (0.91 * this.s * this.cadence(speed, 1))));
+      const runTh = (p: number) => -0.2 + runA * Math.sin(p);
       // walk: the thigh sweeps back at an even pace while its foot is down (a sine swing sped up in mid-stance past the
       // body's own speed and the planted foot slid back ~0.6 m/s): the first two terms of a triangle wave
       const even = (Math.sin(ph) - Math.sin(3 * ph) / 9) / (1 + 1 / 9);
@@ -1337,10 +1354,13 @@ export class PersonModel {
       j.sRx = walkR * (1 - r) + runR * r;
       // the swinging hand passes the thigh just clear of it (the standing arm's angle let the thumb and fingertips
       // brush 2.5-3 cm into the thigh and dhoti as they went by, measured on the worn bodies' skin)
-      const out = (0.06 + 0.07 * Math.sin(Math.PI * r)) * Math.min(1, speed / 1.2); // (most mid walk-to-run: the hand is half closed)
+      const out = (0.06 + 0.07 * Math.sin(Math.PI * r) + 0.12 * r) * Math.min(1, speed / 1.2); // (+ running: the knee now drives up through the hand's path) // (most mid walk-to-run: the hand is half closed)
       j.sLz -= out; j.sRz += out;
-      j.eL = (-0.2 - swing * 0.35 - Math.max(0, -sw) * 0.4) * (1 - r) + r * (-1.4 - Math.max(0, w) * 0.18);
-      j.eR = (-0.2 - swing * 0.35 - Math.max(0, sw) * 0.4) * (1 - r) + r * (-1.4 - Math.max(0, -w) * 0.18);
+      // (the elbows bend into the run ahead of the legs: half way to a run the knee already drives up past a hand
+      // still hanging half straight, and the fingertips went 2 cm into the thigh)
+      const rE = Math.min(1, r * 1.6);
+      j.eL = (-0.2 - swing * 0.35 - Math.max(0, -sw) * 0.4) * (1 - rE) + rE * (-1.4 - Math.max(0, w) * 0.18);
+      j.eR = (-0.2 - swing * 0.35 - Math.max(0, sw) * 0.4) * (1 - rE) + rE * (-1.4 - Math.max(0, -w) * 0.18);
       // hands: loose and soft on a walk (wrists trail the swing a little). On a run the hand changes
       // through the swing, as in a run-cycle breakdown: it closes into a loose fist as the arm comes
       // up in front (thumb on top, palm to the body: RUN_HAND, the studio's running-hand sliders),
@@ -1625,6 +1645,10 @@ export class PersonModel {
       j.sp += this.laughK * 0.035 * this.laughP;
     }
     this.runK = r;
+    this.runSpeed = speed;
+    // a steady run's stride joints follow their targets closely (eased in and out over ~1/4 s, so starting, stopping
+    // and turning into a pose still blend)
+    this.gaitK += ((moving && this.pose === "none" && this.stairK === 0 ? r : 0) - this.gaitK) * Math.min(1, dt * 4);
     // development: joint values to try live from the console, e.g. game.player.model.tune = { wfR: 0.5 }
     if (this.tune) Object.assign(j, this.tune);
     // sitting down cross-legged: the shins fold across only as the thighs come up, the left a little before the right
@@ -2182,10 +2206,12 @@ export class PersonModel {
         // a jump in the target: the joint sets off gently instead of at full speed in the first frame (a smoothed
         // blend starts at its fastest, which read as a snap whenever a pose, a habit or a warm-up began or ended)
         const last = this.lastTarget.get(key);
-        if (last !== undefined && Math.abs(goal - last) > (key === "hy" || key === "hz" ? JUMP_HIPS : JUMP_ANGLE)) this.easeT.set(key, 0);
+        const gk = this.gaitK > 0 && GAIT_KEYS.has(key) ? this.gaitK : 0;
+        if (last !== undefined && Math.abs(goal - last) > (key === "hy" || key === "hz" ? JUMP_HIPS : JUMP_ANGLE) * (1 + 5 * gk)) this.easeT.set(key, 0);
         this.lastTarget.set(key, goal);
+        if (gk > 0.5) this.easeT.delete(key); // (a steady run's targets move fast; nothing there is a new pose)
         let e = this.easeT.get(key);
-        let ke = kk;
+        let ke = kk + (Math.min(1, dt * 45) - kk) * gk;
         if (e !== undefined) {
           e += dt / EASE_IN;
           if (e >= 1) this.easeT.delete(key);
@@ -2194,7 +2220,7 @@ export class PersonModel {
             ke *= e * e * (3 - 2 * e);
           }
         }
-        const lim = (RATE[key] ?? RATE_ANGLE) * dt;
+        const lim = ((RATE[key] ?? RATE_ANGLE) + 30 * gk) * dt;
         const d = (goal - j[key]) * ke;
         j[key] += d > lim ? lim : d < -lim ? -lim : d;
       }
@@ -2203,11 +2229,12 @@ export class PersonModel {
     this.j = j;
     // on a flight of steps each foot finds its own tread (set on the smoothed joints, so the feet land exactly)
     this.stairGait(j, this.moving, this.runK, dt);
+    this.runGait(j);
     this.place(j);
     // while a pose blends in, the feet can pass under the floor on the way (the hips drop faster than the legs fold):
     // the hips are lifted so the soles stay on it. The dandavat is left alone (knees and hands on the floor).
     // (a scripted fall only while it tips over: lying, the toes rest on the ground)
-    if (j !== target && k < 1 && this.pose !== "dandavat" && !(this.pose === "fallen" && this.poseT > 1) && this.stairK === 0) {
+    if (j !== target && k < 1 && this.pose !== "dandavat" && !(this.pose === "fallen" && this.poseT > 1) && this.stairK === 0 && this.runLegK === 0) {
       const low = this.soleLow() - this.hipPin; // (the walk's own sole correction below is not a blend's sinking)
       // (every pose's own soles rest at or above -1.3 cm: measured on the steady poses, the squat the lowest)
       if (low < -0.02) {
@@ -2238,7 +2265,7 @@ export class PersonModel {
 
   /** Each joint node set from the joint angles. */
   private place(j: J) {
-    this.hips.position.set(0, j.hy + this.footLift + this.stairLift + this.hipPin, j.hz);
+    this.hips.position.set(0, j.hy + this.footLift + this.stairLift + this.hipPin + this.runLift, j.hz);
     this.hips.rotation.set(j.hx, j.py, j.pr);
     this.spine.rotation.set(j.sp, j.tw, j.sz);
     this.head.rotation.set(j.hd, j.hdy, 0);
@@ -2249,7 +2276,7 @@ export class PersonModel {
     this.shR.rotation.set(j.sRx, j.sRy, j.sRz + ao);
     this.elL.rotation.set(j.eL, 0, j.eLz);
     this.elR.rotation.set(j.eR, 0, j.eRz);
-    const L = this.stairK > 0 ? this.stairLegs : null;
+    const L = this.stairK > 0 ? this.stairLegs : this.runLegK > 0 ? this.runLegs : null;
     this.thL.rotation.set(L ? L.tLx : j.tLx, j.tLy, 0);
     this.thR.rotation.set(L ? L.tRx : j.tRx, j.tRy, 0);
     this.knL.rotation.set(L ? L.kL : j.kL, 0, j.kLz);
@@ -2351,6 +2378,123 @@ export class PersonModel {
    * foot that carries the weight (blended through the double support, so the body rises a step at a time).
    * Standing on two treads, the hips sit on the lower foot and the upper knee bends. The stride is the walk's own.
    */
+  /** the run's legs and hips as runGait sets them (place uses them while runLegK > 0) */
+  private runLegs = { tLx: 0, kL: 0, aL: 0, tRx: 0, kR: 0, aR: 0 };
+  private runLegK = 0;
+  private runLift = 0;
+  private runSpeed = 0;
+  /**
+   * The run, leg by leg (two-bone IK in each leg's forward plane, on the smoothed joints, as on the stairs). A fixed
+   * sine for thigh and knee could not run: the hips were highest just as the front leg reached out, so it touched
+   * down ~3 frames close under the body, the planted foot was dragged along, and the swinging foot scraped the ground
+   * mid-swing. Here, from each leg's place in the stride (mid-stance at phase 0, the left; the right half a cycle on):
+   *  - stance: the ball of the foot stays where it landed (it moves back under the hips at the running speed); the
+   *    foot is flat, then rolls onto the ball and the toes push off (heel up to 0.8 rad);
+   *  - swing: the heel kicks up behind, the knee drives through high in front, the shin swings out and draws back a
+   *    little onto the next landing, ~20 cm in front of the hip;
+   *  - the hips: highest at touchdown and toe-off with the leg nearly straight, giving 2 cm through the stance, and
+   *    on a short arc through the flight (both feet off the ground, gravity's height for its time).
+   * The stance takes as long as the leg's reach allows at this speed and cadence (~22% of the stride at 4.5 m/s,
+   * ~16% sprinting), so the planted foot never slides.
+   */
+  private runGait(j: J) {
+    const K = this.gaitK;
+    if (K < 0.01 || this.stairK > 0) {
+      this.runLegK = 0;
+      this.runLift = 0;
+      return;
+    }
+    this.runLegK = K;
+    const s = this.s;
+    const T = 0.42 * s, S = 0.42 * s, A = 0.07 * s, FB = 0.13 * s;
+    const v = Math.max(2.4, this.runSpeed);
+    const w = this.cadence(v, 1);
+    const reach = (T + S) * 0.97;
+    const PUSH = 1.0; // the foot's pitch at toe-off (rad, toes down)
+    const xTd = 0.25 * s; // the ankle lands this far in front of the hip joint
+    const xTo = -0.40 * s; // and leaves the ground this far behind it, up on the ball
+    const ballTd = xTd + FB;
+    // (rolling onto the ball, the foot turns about the ball of the sole, 7 cm under the ankle: the ankle stands at
+    //  A cos + FB sin over the ground, and FB cos - A sin behind the ball)
+    const ballTo = xTo + FB * Math.cos(PUSH) - A * Math.sin(PUSH);
+    const D = Math.max(0.12, Math.min(0.42, ((ballTd - ballTo) * w) / (2 * Math.PI * v))); // stance share of a stride
+    const hEdge = A + Math.sqrt(reach * reach - xTd * xTd); // the hip joint at touchdown: the leg at its reach
+    const yTo = A * Math.cos(PUSH) + FB * Math.sin(PUSH);
+    const hPeak = Math.max(0.2, Math.min(0.45, 0.25 + 0.06 * (v - 3))) * s; // the heel's kick, higher when faster
+    const ss = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+    // (smootherstep: it also starts and ends without a change of acceleration)
+    const ss5 = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * x * (x * (6 * x - 15) + 10));
+    const ROLL = 0.35; // the heel starts to rise this far through the stance
+    const wrap = (a: number) => ((((a + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
+    const legs = [
+      { th: "tLx", kn: "kL", an: "aL", a: wrap(this.phase) },
+      { th: "tRx", kn: "kR", an: "aR", a: wrap(this.phase + Math.PI) },
+    ] as const;
+    const half = Math.PI * D;
+    const tf = (Math.PI * (1 - 2 * D)) / w; // a flight's time (s)
+    const tSt = (2 * half) / w; // a stance's time (s)
+    const tSw = (2 * Math.PI - 2 * half) / w; // a swing's time (s)
+    // the hips' dip through a stance: as deep as makes them meet and leave the ground at the flight's own vertical
+    // speed (a spring), so they never change speed in a frame
+    const drop = Math.min(0.06 * s, (9.81 * tf * tSt) / (2 * Math.PI));
+    // a cubic from a to b over the swing, leaving at speed ma and arriving at speed mb (m/s; Hermite)
+    const herm = (q: number, a: number, b: number, ma: number, mb: number) => {
+      const q2 = q * q, q3 = q2 * q;
+      return (2 * q3 - 3 * q2 + 1) * a + (q3 - 2 * q2 + q) * ma * tSw + (-2 * q3 + 3 * q2) * b + (q3 - q2) * mb * tSw;
+    };
+    let hJ = hEdge;
+    const feet = legs.map((L) => {
+      let x: number, y: number, pitch: number, toe: number;
+      if (Math.abs(L.a) <= half) {
+        const q = (L.a + half) / (2 * half);
+        const ball = ballTd - (v * (L.a + half)) / w;
+        // (eased in and out, over most of the stance: squeezed into its second half, a child's short stance jolted the
+        //  foot 15 deg in a frame as the heel came up)
+        const roll = ss5((q - ROLL) / (1 - ROLL));
+        pitch = PUSH * roll;
+        toe = 0.75 * roll; // the toes stay on the ground as the heel rises: bent up at the ball
+        x = ball - FB * Math.cos(pitch) + A * Math.sin(pitch);
+        y = A * Math.cos(pitch) + FB * Math.sin(pitch);
+        hJ = hEdge - drop * Math.sin(Math.PI * q);
+      } else {
+        const u = (((L.a - half) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+        const qs = u / (2 * Math.PI - 2 * half);
+        // forward: the foot keeps going back a little after toe-off (at half the running speed it left the ground
+        // with), comes through, and draws back onto the landing (a third of it)
+        x = herm(qs, xTo, xTd, -0.5 * v, -0.3 * v);
+        // up: the heel's kick, highest ~40% of the way through, leaving the ground and settling onto the landing with
+        // no vertical jolt (q^1.5 (1-q)^2, its peak scaled to hPeak; a lift starting at full speed jolted the thigh
+        // ~20 deg in a frame at every toe-off)
+        y = yTo + (A - yTo) * ss(qs) + hPeak * 10.9 * qs ** 1.5 * (1 - qs) * (1 - qs);
+        // the foot straightens through the swing, its toes tipping up a little (most at 60%) and coming back level just
+        // as it lands flat (ending at -0.1 rad, the old swing snapped 6 deg onto the flat landing in a frame)
+        pitch = PUSH * (1 - ss(qs * 1.4)) - 0.1 * 28.9 * qs ** 3 * (1 - qs) * (1 - qs);
+        toe = 0.75 * (1 - ss(qs * 2.5)); // and straighten after toe-off (the old bend dropped 0.75 rad in a frame)
+        // in the flight just after this foot left the ground: the hips on gravity's arc to the other's touchdown
+        const tUp = u / w;
+        if (tUp < tf) hJ = hEdge + 0.5 * 9.81 * tUp * (tf - tUp);
+      }
+      return { x, y, pitch, toe };
+    });
+    j.toeL += (feet[0].toe - j.toeL) * K;
+    j.toeR += (feet[1].toe - j.toeR) * K;
+    legs.forEach((L, i) => {
+      const { x, y, pitch } = feet[i];
+      const d = hJ - y;
+      const Dl = Math.max(0.3 * s, Math.min((T + S) * 0.997, Math.hypot(x, d)));
+      const knee = Math.PI - Math.acos(Math.max(-1, Math.min(1, (T * T + S * S - Dl * Dl) / (2 * T * S))));
+      const a1 = Math.atan2(x, Math.max(0.05, d)) + Math.acos(Math.max(-1, Math.min(1, (T * T + Dl * Dl - S * S) / (2 * T * Dl))));
+      const o = this.runLegs;
+      o[L.th] = j[L.th] + (-a1 - j[L.th]) * K;
+      o[L.kn] = j[L.kn] + (knee - j[L.kn]) * K;
+      o[L.an] = j[L.an] + (a1 - knee + pitch - j[L.an]) * K;
+    });
+    this.runLift = (hJ - RUN_HIP - (j.hy + this.footLift + this.hipPin)) * K;
+  }
+  /** strides a second (radians of the gait phase): a sprint quickens past the run's ~185 steps a minute to ~215 */
+  private cadence(speed: number, r: number) {
+    return 3.2 + Math.min(speed, 4.5) * 1.7 - r * 1.2 + Math.max(0, speed - 4.5) * 0.6;
+  }
   private stairGait(j: J, moving: boolean, r: number, dt: number) {
     const P = this.root.position;
     const on = (this.pose === "none" || this.pose === "talk" || this.pose === "call") && r < 0.5 && Stairs.near(P.x, P.z);
