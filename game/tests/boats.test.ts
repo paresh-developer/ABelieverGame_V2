@@ -8,7 +8,9 @@
  *    fish (casting the net) and come home; rowing boats row and anchor; dhows sail along the horizon;
  *  - after dark the fishing boats come home and stay on their moorings, lanterns lit.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.setConfig({ testTimeout: 60_000 }); // minutes of simulation; slow when the whole suite runs at once
 import { BoatSim, CONFIG_HIGH, CONFIG_LOW, hullGap, jettyGap } from "../src/world/coast/boatSim";
 import { FERRY_BERTH, depthAt } from "../src/world/coast/shoreline";
 

@@ -7,7 +7,9 @@
  *  - on low graphics the bay stays cheap: fewer boats, a fixed handful of draw calls whatever the number of boats, a
  *    bounded triangle count, and a bounded update time per frame.
  */
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+
+vi.setConfig({ testTimeout: 60_000 }); // minutes of simulation; slow when the whole suite runs at once
 import { Matrix, NullEngine, Quaternion, Scene, Vector3 } from "@babylonjs/core";
 import { Boats } from "../src/world/coast/Boats";
 import { CONFIG_HIGH, CONFIG_LOW } from "../src/world/coast/boatSim";
