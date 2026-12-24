@@ -4,7 +4,7 @@ import { type Role, businessman, labourer, poorElder, schoolKid, tourist, villag
 import { Bidi } from "./Bidi";
 import type { PersonSpec } from "./PersonModel";
 import { dist2D, rng } from "../core/helpers";
-import { BUS, BUS_STAND, INNER, LoopSampler, MARKET, OUTER, POI, WALK_W, loopPath } from "../world/layout";
+import { BUS_STAND, INNER, LoopSampler, MARKET, OUTER, POI, WALK_W, loopPath } from "../world/layout";
 import { HILL } from "../world/Terrain";
 import { Npc } from "./Npc";
 import { randomTownsperson } from "./PersonModel";
@@ -36,8 +36,8 @@ export interface Walker {
   rest?: "sit" | "none" | "bench" | "squat";
   /** Seconds left of a gesture (talking in a group) before the rest pose comes back. */
   gestureT?: number;
-  /** Waiting at the bus stand: where they wait, and whether they are walking to the bus, riding it, or getting off. */
-  stand?: { home: Vector3; yaw: number; state: "wait" | "board" | "gone" | "alight" };
+  /** Waiting at the bus stand: where they wait, and whether they are waiting or out of the crowd's hands (Boarding moves them). */
+  stand?: { home: Vector3; yaw: number; state: "wait" | "ride" };
   route: LoopSampler | Vector3[];
   d: number;
   dir: 1 | -1;
@@ -56,7 +56,6 @@ export class Pedestrians {
   private low: boolean;
   /** People standing (or sitting) together talking: one speaks a line now and then. */
   private groups: { members: Walker[]; centre: Vector3; t: number; lines: string[]; next: number }[] = [];
-  private busSeen = 0;
   private scene: Scene;
   /** Common sense on the footpath: parked cars, traffic, people in the way, someone fallen. */
   private sense = new StreetSense();
@@ -327,45 +326,6 @@ export class Pedestrians {
     }
   }
 
-  /** The bus stand: when the S.T. bus pulls up, riders get off and a couple of those waiting get on. */
-  private busStand() {
-    const waiting = this.walkers.filter((w) => w.stand);
-    if (BUS.dwelling && BUS.arrivals !== this.busSeen) {
-      this.busSeen = BUS.arrivals;
-      // whoever rode off last time comes back on this bus
-      for (const w of waiting) {
-        if (w.stand!.state !== "gone") continue;
-        w.stand!.state = "alight";
-        w.npc.place(BUS.door.clone(), Math.PI);
-        w.npc.model.root.setEnabled(true);
-        w.npc.walkTo(w.stand!.home);
-      }
-      const ready = waiting.filter((w) => w.stand!.state === "wait" && w !== this.talking).sort(() => Math.random() - 0.5);
-      for (const w of ready.slice(0, Math.min(2, Math.max(1, ready.length - 2)))) {
-        w.stand!.state = "board";
-        w.npc.walkTo(BUS.door.clone());
-      }
-    }
-    for (const w of waiting) {
-      const st = w.stand!;
-      if (st.state === "board") {
-        if (!BUS.dwelling) {
-          st.state = "alight"; // missed it: back to their place
-          w.npc.walkTo(st.home);
-        } else if (dist2D(w.npc.position, BUS.door) < 0.7) {
-          st.state = "gone";
-          w.npc.target = null;
-          w.npc.model.root.setEnabled(false);
-          w.npc.place(new Vector3(st.home.x, -30, -70), st.yaw); // out of everyone's way while riding
-        } else if (!w.npc.target) w.npc.walkTo(BUS.door.clone());
-      } else if (st.state === "alight" && dist2D(w.npc.position, st.home) < 0.3) {
-        st.state = "wait";
-        w.npc.target = null;
-        void w.npc.turnTo(w.npc.position.add(new Vector3(Math.sin(st.yaw), 0, Math.cos(st.yaw))));
-      } else if (st.state === "alight" && !w.npc.target) w.npc.walkTo(st.home);
-    }
-  }
-
   private base(npc: Npc, spec: PersonSpec) {
     return {
       npc,
@@ -386,7 +346,7 @@ export class Pedestrians {
     let best: Walker | null = null;
     let bd = max;
     for (const w of this.walkers) {
-      if (w.chat || w.npc.fallenTimer > 0 || !w.npc.model.root.isEnabled()) continue;
+      if (w.chat || w.npc.fallenTimer > 0 || !w.npc.model.root.isEnabled() || w.stand?.state === "ride") continue;
       const d = dist2D(w.npc.position, p);
       if (d < bd) {
         bd = d;
@@ -400,13 +360,17 @@ export class Pedestrians {
     return this.walkers.map((w) => w.npc);
   }
 
+  /** Those on their feet in the town (not the ones Boarding has on a bus). */
+  onFoot() {
+    return this.walkers.filter((w) => w.stand?.state !== "ride").map((w) => w.npc);
+  }
+
   /**
    * mood: "greet" (high SH: people greet Arjun), "avoid" (low SH: people step away), "normal".
    */
   update(dt: number, player: Vector3, mood: "greet" | "avoid" | "normal") {
     this.startChats(dt);
     this.groupTalk(dt, player);
-    this.busStand();
     this.sense.begin(dt, player);
     const cull = this.low ? 55 : 80;
     // where the camera looks: people behind it are posed only now and then
@@ -415,7 +379,7 @@ export class Pedestrians {
     const fw = cam?.getDirection(Vector3.Forward());
     for (const w of this.walkers) {
       const npc = w.npc;
-      if (w.stand?.state === "gone") continue; // riding the bus
+      if (w.stand?.state === "ride") continue; // getting on, riding or getting off: Boarding moves them
       // far away (and lost in the haze anyway): not drawn, and not posed
       const vis = Math.abs(npc.position.x - player.x) < cull && Math.abs(npc.position.z - player.z) < cull && dist2D(npc.position, player) < cull;
       if (npc.model.root.isEnabled() !== vis) npc.model.root.setEnabled(vis);
@@ -432,11 +396,6 @@ export class Pedestrians {
           // outside a cone wider than the view (and not right beside the camera)
           if (len > 4 && (vx * fw.x + vz * fw.z) / (len * Math.hypot(fw.x, fw.z) || 1) < 0.35) npc.animEvery = 8;
         }
-      }
-      if (w.stand && w.stand.state !== "wait") {
-        // getting on or off the bus: just walking
-        npc.update(dt);
-        continue;
       }
       if (w.seated) {
         const rest = w.rest ?? "sit";

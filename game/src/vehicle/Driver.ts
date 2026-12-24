@@ -3,6 +3,18 @@ import { skinMerge } from "../core/rigidMerge";
 import type { VehicleModel } from "./VehicleModels";
 
 type Idle = "look" | "phone" | "elbow" | "tap" | "wipe" | "chat" | "none";
+export type DriverKind = "car" | "auto" | "bus" | "bike";
+
+export interface PassengerOpts {
+  /** Sit here as a passenger (not at the wheel). */
+  place?: { x: number; y: number; z: number; floor: number; yaw?: number };
+  child?: boolean;
+  woman?: boolean;
+  /** A child's school bag colour. */
+  bag?: string;
+}
+
+const WOMEN = ["#c0392b", "#8e44ad", "#16a085", "#d35400", "#2e86c1", "#b7950b", "#c2185b"];
 
 const SKINS = ["#8d5a3b", "#a0683f", "#6e4328", "#b67a4e", "#7c4a2e"];
 const SHIRTS = ["#f2f0e8", "#9fb7d1", "#d8c9a8", "#5b6e8c", "#c9d6c2", "#e8e1d0", "#7d2f2f"];
@@ -30,23 +42,35 @@ export class Driver {
   private glance = 0;
   private glanceT = 2 + Math.random() * 4;
   private readonly seat: NonNullable<VehicleModel["seat"]>;
-  private readonly kind: "car" | "auto" | "bus";
+  private readonly kind: DriverKind;
 
-  constructor(scene: Scene, vehicle: VehicleModel, kind: "car" | "auto" | "bus", seed: number) {
-    this.seat = vehicle.seat!;
+  /** A passenger rather than the driver: hands in the lap, no wheel; looks out, chats, sways with the ride. */
+  readonly passenger: boolean;
+
+  constructor(scene: Scene, vehicle: VehicleModel, kind: DriverKind, seed: number, opts: PassengerOpts = {}) {
+    this.passenger = !!opts.place;
+    const pl = opts.place;
+    // a passenger's place: their pelvis, a pretend grip (unused) and the floor under their feet
+    this.seat = pl ? { x: pl.x, y: pl.y, z: pl.z, grip: "bar", gy: pl.y, gz: pl.z + 0.3, tilt: 0, radius: 0.2, floor: pl.floor } : vehicle.seat!;
     this.kind = kind;
     const s = this.seat;
     const skin = SKINS[seed % SKINS.length];
-    // auto-wallahs wear khaki; bus drivers a uniform shirt
-    const shirt = kind === "auto" ? "#a88f5a" : kind === "bus" ? "#c9d6e3" : SHIRTS[seed % SHIRTS.length];
-    const pants = kind === "auto" ? "#8c7748" : "#2d2f36";
-    const root = new TransformNode(`driver${seed}`, scene);
+    const woman = !!opts.woman;
+    // auto-wallahs wear khaki; bus drivers a uniform shirt; children their school uniform; women a bright kurti or saree
+    const shirt = opts.child ? "#f4f6f6" : woman ? WOMEN[seed % WOMEN.length] : pl ? SHIRTS[seed % SHIRTS.length] : kind === "auto" ? "#a88f5a" : kind === "bus" ? "#c9d6e3" : SHIRTS[seed % SHIRTS.length];
+    const pants = opts.child ? "#1b2a4a" : woman ? shirt : pl ? "#2d2f36" : kind === "auto" ? "#8c7748" : "#2d2f36";
+    const root = new TransformNode(`${pl ? "rider" : "driver"}${seed}`, scene);
     root.parent = vehicle.root;
     root.position.set(s.x, s.y, s.z);
-    // the auto's cab is low: a smaller, wirier man fits under its roof
-    this.sc = kind === "auto" ? 0.84 : 1;
+    if (pl?.yaw) root.rotation.y = pl.yaw;
+    // the auto's cab is low: a smaller, wirier man fits under its roof; children are small
+    this.sc = opts.child ? 0.68 : woman ? 0.92 : kind === "auto" && !pl ? 0.84 : 1;
     root.scaling.setAll(this.sc);
     this.root = root;
+    // how far the feet reach down to the floor (or hang, for a child)
+    const drop = Math.max(0.22, ((s.y - (s.floor ?? s.y - 0.41)) / this.sc) - 0.05);
+    const shin = Math.min(0.42, drop - 0.03);
+    const legX = s.astride ? 0.17 : 0.1;
     const node = (name: string, parent: TransformNode, x: number, y: number, z: number) => {
       const n = new TransformNode(name, scene);
       n.parent = parent;
@@ -71,20 +95,26 @@ export class Driver {
     const cap = (h: number, r: number) => MeshBuilder.CreateCapsule("dp", { height: h, radius: r, tessellation: 6, capSubdivisions: 1 }, scene);
     const sph = (d: number) => MeshBuilder.CreateSphere("dp", { diameter: d, segments: 5 }, scene);
 
-    // legs (fixed): thighs forward on the seat, shins down to the pedals
+    // legs (fixed): thighs forward on the seat, shins down to the floor or pedals (or hanging: a child's)
     part(box(0.34, 0.16, 0.3), root, pants, 0, 0.04, 0);
-    for (const x of [-0.1, 0.1]) {
+    for (const x of [-legX, legX]) {
       part(box(0.14, 0.14, 0.42), root, pants, x, 0.03, 0.24);
-      part(box(0.12, 0.42, 0.12), root, pants, x, -0.17, 0.44);
-      part(box(0.11, 0.07, 0.22), root, "#1d1b19", x, -0.37, 0.5);
+      part(box(0.12, shin, 0.12), root, woman ? skin : pants, x, 0.04 - shin / 2, 0.44);
+      part(box(0.11, 0.07, 0.22), root, woman ? "#6b3a1f" : "#1d1b19", x, 0.04 - shin + 0.005, 0.5);
     }
+    if (woman) {
+      // the saree's (or the dupatta's) fall over the knees, her hair in a bun
+      part(box(0.38, 0.06, 0.5), root, shirt, 0, 0.1, 0.22);
+    }
+    if (opts.child) part(box(0.26, 0.3, 0.12), root, opts.bag ?? "#1f618d", 0, 0.32, -0.2); // school bag on the back
     this.chest = node("chest", root, 0, 0.1, -0.02);
     part(cap(0.56, 0.17), this.chest, shirt, 0, 0.27, 0).scaling.set(1.1, 1, 0.68);
     this.head = node("head", this.chest, 0, 0.56, 0.01);
     part(MeshBuilder.CreateCylinder("dp", { diameter: 0.1, height: 0.1, tessellation: 6 }, scene), this.head, skin, 0, 0.02, 0);
     part(sph(0.21), this.head, skin, 0, 0.13, 0.01).scaling.set(0.9, 1.1, 1);
     part(sph(0.22), this.head, "#16110d", 0, 0.17, -0.02).scaling.set(0.95, 0.85, 1); // hair
-    part(box(0.07, 0.015, 0.02), this.head, "#16110d", 0, 0.1, 0.105); // moustache
+    if (!woman && !opts.child) part(box(0.07, 0.015, 0.02), this.head, "#16110d", 0, 0.1, 0.105); // moustache
+    if (woman) part(sph(0.1), this.head, "#16110d", 0, 0.16, -0.12); // bun
     for (const side of [-1, 1]) {
       const sh = node(side < 0 ? "shL" : "shR", this.chest, side * 0.2, 0.47, 0);
       part(cap(0.3, 0.052), sh, shirt, 0, -0.13, 0);
@@ -94,7 +124,7 @@ export class Driver {
       this.sh.push(sh);
       this.el.push(el);
     }
-    if (s.grip === "wheel") {
+    if (s.grip === "wheel" && !pl) {
       // the steering wheel rides on its own joint so it can turn
       const col = new TransformNode("wheelPivot", scene);
       col.parent = root;
@@ -162,6 +192,12 @@ export class Driver {
     this.t += dt;
     const t = this.t;
     const moving = speed > 0.3;
+    // passengers look about now and then even while moving (out of the window, at the shops going by)
+    if (this.passenger && moving && this.idle === "none" && Math.random() < dt * 0.08) {
+      this.idle = Math.random() < 0.6 ? "look" : "chat";
+      this.idleT = 0;
+      this.idleLen = 2.5 + Math.random() * 3;
+    }
     // steering follows how hard the vehicle is turning (wheel turns ~4x the road wheels)
     const want = Math.max(-1.6, Math.min(1.6, -yawRate * (this.seat.grip === "bar" ? 0.9 : 2.2)));
     this.steer += (want - this.steer) * Math.min(1, dt * 4);
@@ -169,9 +205,9 @@ export class Driver {
 
     // bored at a standstill: pick something to do
     this.stillT = moving ? 0 : this.stillT + dt;
-    if (moving) this.idle = "none";
+    if (moving && !this.passenger) this.idle = "none";
     else if (this.stillT > 1.2 && this.idle === "none") {
-      const pool: Idle[] = this.kind === "auto" ? ["look", "chat", "wipe", "phone", "tap"] : this.kind === "bus" ? ["look", "tap", "wipe", "elbow"] : ["look", "phone", "elbow", "tap", "wipe"];
+      const pool: Idle[] = this.passenger ? ["look", "chat", "look", "phone"] : this.kind === "bike" ? ["look", "wipe"] : this.kind === "auto" ? ["look", "chat", "wipe", "phone", "tap"] : this.kind === "bus" ? ["look", "tap", "wipe", "elbow"] : ["look", "phone", "elbow", "tap", "wipe"];
       this.idle = pool[Math.floor(Math.random() * pool.length)];
       this.idleT = 0;
       this.idleLen = 3 + Math.random() * 4;
@@ -203,7 +239,8 @@ export class Driver {
     let hy = this.glance + this.steer * 0.15;
     let hx = 0.02;
 
-    const g = this.grips();
+    // a passenger's hands rest in the lap, on the thighs
+    const g: [number, number, number][] = this.passenger ? [[-0.13, 0.12, 0.3], [0.13, 0.12, 0.3]] : this.grips();
     const hands = [g[0].slice() as [number, number, number], g[1].slice() as [number, number, number]];
     switch (this.idle) {
       case "look": {

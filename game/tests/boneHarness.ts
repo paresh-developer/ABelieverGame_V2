@@ -91,6 +91,9 @@ export function setupBodies() {
   });
 }
 
+/** The harness's headless scene (after setupBodies' beforeAll), for tests that build more than bodies in it. */
+export const bodyScene = () => scene;
+
 export async function person(spec: PersonSpec): Promise<{ m: PersonModel; bones: Bones }> {
   const m = new PersonModel(scene, spec);
   for (let i = 0; i < 400 && !m.skin; i++) await new Promise((r) => setTimeout(r, 5));

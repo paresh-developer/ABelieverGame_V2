@@ -37,6 +37,7 @@ import { Hud } from "../ui/Hud";
 import { Minimap } from "../ui/Minimap";
 import { Car, type CarHit } from "../vehicle/Car";
 import { Traffic } from "../vehicle/Traffic";
+import { Boarding } from "../vehicle/Boarding";
 import { setCharacterTextures } from "../npc/SkinnedBody";
 import { Cow } from "../npc/Cow";
 import { BENCHES, buildDistrict, type District } from "../world/District";
@@ -80,6 +81,7 @@ export class Game implements GameCtx {
   /** the soft fill on the people that comes up as the daylight goes */
   charLight!: CharacterLight;
   traffic!: Traffic;
+  boarding!: Boarding;
   peds!: Pedestrians;
   dhyana!: Dhyana;
   puja!: PujaScene;
@@ -202,12 +204,14 @@ export class Game implements GameCtx {
     this.car.onHit = (h) => this.onCarHit(h);
     this.car.onHorn = () => this.onHorn();
 
-    this.traffic = new Traffic(scene);
+    this.traffic = new Traffic(scene, lowGfx);
     this.traffic.honk = (p) => {
       // heard from the car that honks: its own volume close by, fading over 45 m, panned
       this.audio.at(p.clone(), 45).horn(0.18, 0.3, 0.9 + Math.random() * 0.2);
     };
     this.peds = new Pedestrians(scene, lowGfx);
+    // people getting on and off the S.T. bus, the auto and the car at their stops
+    this.boarding = new Boarding(scene, this.traffic, this.peds, lowGfx);
     // what people on foot keep clear of: Arjun's car (parked or driven) and the traffic
     // (yaw: the way each one is moving, so a car reversing at someone is seen coming too)
     StreetSense.vehicles = () => [
@@ -231,7 +235,8 @@ export class Game implements GameCtx {
     this.registerBenches();
     this.story = new Story(this, lowGfx);
     this.bodiesAround = () => [
-      ...this.peds.npcs().map((n) => n.position),
+      ...this.peds.onFoot().map((n) => n.position),
+      ...this.boarding.npcs().map((n) => n.position),
       ...this.mission.npcs().map((n) => n.position),
       ...this.temple.npcs().map((n) => n.position),
       ...this.animals.obstacles(),
@@ -240,7 +245,9 @@ export class Game implements GameCtx {
     this.traffic.obstacles = () => {
       const o: Vector3[] = [this.car.position];
       if (!this.player.inVehicle) o.push(this.player.feet());
-      for (const n of this.peds.npcs()) o.push(n.position);
+      // (not those riding: the bus would stop for its own passengers)
+      for (const n of this.peds.onFoot()) o.push(n.position);
+      o.push(...this.boarding.onFoot());
       o.push(...this.mission.trafficObstacles());
       o.push(...this.animals.obstacles());
       return o;
@@ -253,6 +260,7 @@ export class Game implements GameCtx {
         ...this.car.model.root.getChildMeshes(),
         ...this.traffic.meshes(),
         ...this.peds.npcs().flatMap((n) => n.model.meshes()),
+        ...this.boarding.npcs().flatMap((n) => n.model.meshes()),
         ...this.mission.npcs().flatMap((n) => n.model.meshes()),
         ...this.temple.npcs().flatMap((n) => n.model.meshes()),
         ...this.animals.meshes(),
@@ -1140,7 +1148,9 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     const src = this.engineSources;
     src.length = 0;
     for (const c of this.traffic.cars) {
-      src.push({ key: c, kind: c.kind, pos: c.model.root.position, speed: c.speed, load: c.speed < c.maxSpeed - 0.3 && c.speed > 0.2 ? 0.6 : 0.15 });
+      // (two-wheelers sound like the small engines, the van like a car)
+      const kind = c.kind === "van" ? "car" : c.kind === "bike" || c.kind === "scooter" ? "auto" : c.kind;
+      src.push({ key: c, kind, pos: c.model.root.position, speed: c.speed, load: c.speed < c.maxSpeed - 0.3 && c.speed > 0.2 ? 0.6 : 0.15 });
     }
     if (this.car.driven) src.push({ key: this.car, kind: "car", pos: this.car.model.root.position, speed: this.car.speed, load: Math.abs(this.car.throttle), own: true });
     // distance from Arjun (or the car), like every sound in the world; the camera's right for the pan
@@ -1277,7 +1287,10 @@ ${tr(priestWordEn)}`, blessed || !this.karma.low);
     this.story.update(dt);
 
     // world
+    this.traffic.dark = Atmosphere.dark;
+    this.traffic.focus = this.focus();
     this.traffic.update(dt);
+    this.boarding.update(dt, this.focus());
     const mood = this.karma.blessed ? "greet" : this.karma.low ? "avoid" : "normal";
     this.peds.update(dt, this.focus(), mood);
     Npc.player = this.focus();

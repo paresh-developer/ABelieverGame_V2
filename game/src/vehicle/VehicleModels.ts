@@ -1,6 +1,8 @@
 import { Color3, Mesh, MeshBuilder, Scene, StandardMaterial, TransformNode, Vector3, VertexBuffer, VertexData } from "@babylonjs/core";
 import { mat, sign } from "../core/helpers";
 import { rigidMerge } from "../core/rigidMerge";
+import { AUTO_DIM, type Cabin, autoCabin, carCabin } from "./Cabin";
+import { buildLamps, type LampBox, type Lamps } from "./Lamps";
 
 /**
  * Vehicles, original designs in the spirit of everyday Indian traffic: a small hatchback, a
@@ -19,13 +21,22 @@ export interface VehicleModel {
   width: number;
   height: number;
   /** Where the driver sits (pelvis, vehicle-local) and what he holds: a steering wheel
-   *  (centre height/forward, tilt back from vertical) or an auto's handlebar. */
-  seat?: { x: number; y: number; z: number; grip: "wheel" | "bar"; gy: number; gz: number; tilt: number; radius: number };
+   *  (centre height/forward, tilt back from vertical) or an auto's (or a two-wheeler's) handlebar; `floor`: where his
+   *  feet rest (default 0.41 m under the pelvis). */
+  seat?: { x: number; y: number; z: number; grip: "wheel" | "bar"; gy: number; gz: number; tilt: number; radius: number; floor?: number; astride?: boolean };
+  /** Doors that open: a pivot (a bone in the merged body) turned about y to `open` radians; k = how open now (0..1). */
+  doors?: { pivot: TransformNode; open: number; k: number }[];
+  /** Lamps that light (brake, indicators, headlamps). */
+  lamps?: Lamps;
+  /** Seats people really get into (the S.T. bus, the auto, the car's back seat). */
+  cabin?: Cabin;
+  /** Other places a (cheap, stand-in) passenger may sit: pelvis (x, y, z), the floor under the feet, and which way. */
+  places?: { x: number; y: number; z: number; floor: number; yaw?: number; pillion?: boolean }[];
 }
 
 let vMat: StandardMaterial | null = null;
 /** Glossy vertex-colour material shared by every vehicle (paint and glass catch the sun). */
-function vehicleMat(scene: Scene) {
+export function vehicleMat(scene: Scene) {
   if (vMat && vMat.getScene() === scene) return vMat;
   vMat = new StandardMaterial("vehicleMat", scene);
   vMat.diffuseColor = Color3.White();
@@ -34,7 +45,7 @@ function vehicleMat(scene: Scene) {
   return vMat;
 }
 
-const C = (h: string) => Color3.FromHexString(h);
+export const C = (h: string) => Color3.FromHexString(h);
 const UNDER = C("#141414");
 const SEAL = C("#18191b");
 const CLAD = C("#2b2c2e");
@@ -96,7 +107,10 @@ function bandColour(kind: Kind, b: number, paint: Color3, clad: boolean): ["pain
 }
 
 /** Build the lofted body: smooth normals from the shared grid, flat colour per panel. */
-function loftBody(scene: Scene, secs: Sec[], paint: Color3, clad: boolean) {
+/** `cut`: a segment (from section `cut` to the next) whose left side, sill to window, is taken out of the shell as a
+ *  door of its own (metadata.door: its panel with a dark lining inside, hinged at its front edge; the window above it
+ *  open, rolled down). */
+export function loftBody(scene: Scene, secs: Sec[], paint: Color3, clad: boolean, cut = -1) {
   const rings = secs.map(ringOf);
   const nR = rings[0].length; // 9 per side
   // full ring: right side bottom→top, then left side top→bottom
@@ -127,6 +141,7 @@ function loftBody(scene: Scene, secs: Sec[], paint: Color3, clad: boolean) {
   const Cc: number[] = [];
   const I: number[] = [];
   const GI: number[] = []; // glass: its own see-through mesh, so the driver shows inside
+  const DI: number[] = []; // the cut door's faces (grid vertex indices)
   const put = (gidx: number, col: Color3, look: "paint" | "glass" | "flat") => {
     const ny = gn[gidx * 3 + 1];
     let c = col;
@@ -141,6 +156,11 @@ function loftBody(scene: Scene, secs: Sec[], paint: Color3, clad: boolean) {
     for (let a = 0; a < W - 1; a++) {
       const band = a < nR - 1 ? a : W - 2 - a;
       const [look, col] = bandColour(secs[i].kind, band, paint, clad);
+      if (i === cut && a >= nR - 1 && band >= 1 && band <= 5) {
+        // the door: its panel, and nothing in the window (rolled down)
+        if (band <= 4) DI.push(i * W + a, (i + 1) * W + a + 1, i * W + a + 1, i * W + a, (i + 1) * W + a, (i + 1) * W + a + 1);
+        continue;
+      }
       const v00 = put(i * W + a, col, look);
       const v01 = put(i * W + a + 1, col, look);
       const v10 = put((i + 1) * W + a, col, look);
@@ -180,25 +200,67 @@ function loftBody(scene: Scene, secs: Sec[], paint: Color3, clad: boolean) {
   vd.indices = I;
   const m = new Mesh("carShell", scene);
   vd.applyToMesh(m);
+  const door = DI.length ? doorPanel(scene, gp, gn, DI, secs[cut + 1].z, paint) : null;
   const gd = new VertexData();
   gd.positions = P;
   gd.normals = N;
   gd.indices = GI;
   if (!GI.length) {
-    m.metadata = { keepColours: true };
+    m.metadata = { keepColours: true, door };
     return m;
   }
   const glass = new Mesh("carGlass", scene);
   gd.applyToMesh(glass);
   glass.material = glassMat(scene);
   glass.isPickable = false;
-  m.metadata = { keepColours: true, glass };
+  m.metadata = { keepColours: true, glass, door };
   return m;
+}
+
+/** The door cut from a loft: its faces (paint shaded as the shell's), a dark lining 2 cm inside them facing in, all
+ *  about the hinge at its front edge, placed there (a mover for rigidMerge). */
+function doorPanel(scene: Scene, gp: number[], gn: number[], DI: number[], hingeZ: number, paint: Color3) {
+  let hx = 0, hy = 0;
+  for (const v of DI) {
+    hx = Math.min(hx, gp[v * 3]);
+    hy += gp[v * 3 + 1] / DI.length;
+  }
+  const P: number[] = [];
+  const N: number[] = [];
+  const Cc: number[] = [];
+  const I: number[] = [];
+  const LIN = C("#3a332e");
+  for (let f = 0; f < DI.length; f += 3) {
+    for (const inside of [false, true]) {
+      const tri = inside ? [DI[f], DI[f + 2], DI[f + 1]] : [DI[f], DI[f + 1], DI[f + 2]];
+      for (const v of tri) {
+        const nx = gn[v * 3], ny = gn[v * 3 + 1], nz = gn[v * 3 + 2];
+        const o = inside ? -0.02 : 0;
+        P.push(gp[v * 3] + nx * o - hx, gp[v * 3 + 1] + ny * o, gp[v * 3 + 2] + nz * o - hingeZ);
+        N.push(inside ? -nx : nx, inside ? -ny : ny, inside ? -nz : nz);
+        const c = inside ? LIN : paint.scale(0.9 + 0.16 * Math.max(-0.4, ny));
+        Cc.push(Math.min(1, c.r), Math.min(1, c.g), Math.min(1, c.b), 1);
+        I.push(I.length);
+      }
+    }
+  }
+  void hy;
+  const vd = new VertexData();
+  vd.positions = P;
+  vd.normals = N;
+  vd.colors = Cc;
+  vd.uvs = new Array((P.length / 3) * 2).fill(0);
+  vd.indices = I;
+  const d = new Mesh("carDoor", scene);
+  vd.applyToMesh(d);
+  d.metadata = { keepColours: true };
+  d.position.set(hx, 0, hingeZ);
+  return d;
 }
 
 let gMat: StandardMaterial | null = null;
 /** Tinted, glossy, see-through glass shared by every car. */
-function glassMat(scene: Scene) {
+export function glassMat(scene: Scene) {
   if (gMat && gMat.getScene() === scene) return gMat;
   gMat = new StandardMaterial("carGlassMat", scene);
   gMat.diffuseColor = new Color3(0.1, 0.15, 0.2);
@@ -212,16 +274,29 @@ function glassMat(scene: Scene) {
 
 // ------------------------------------------------------------------------------------------ parts
 
-function part(m: Mesh, root: TransformNode, hex: string, x: number, y: number, z: number, emissive = 0) {
+export function part(m: Mesh, root: TransformNode, hex: string, x: number, y: number, z: number, emissive = 0) {
   m.material = mat(m.getScene(), hex, emissive ? { emissive } : {});
   m.position.set(x, y, z);
   m.parent = root;
   return m;
 }
-const boxP = (scene: Scene, root: TransformNode, hex: string, w: number, h: number, d: number, x: number, y: number, z: number, emissive = 0) =>
+export const boxP = (scene: Scene, root: TransformNode, hex: string, w: number, h: number, d: number, x: number, y: number, z: number, emissive = 0) =>
   part(MeshBuilder.CreateBox("p", { width: w, height: h, depth: d }, scene), root, hex, x, y, z, emissive);
 
-function paintMesh(m: Mesh, c: Color3) {
+/** Geometry made relative to `pivot` and the mesh placed there (rigidMerge turns a mover about its position). */
+export function rebase(m: Mesh, pivot: Vector3) {
+  const pos = m.getVerticesData(VertexBuffer.PositionKind)!;
+  for (let i = 0; i < pos.length; i += 3) {
+    pos[i] -= pivot.x;
+    pos[i + 1] -= pivot.y;
+    pos[i + 2] -= pivot.z;
+  }
+  m.updateVerticesData(VertexBuffer.PositionKind, pos);
+  m.refreshBoundingInfo();
+  m.position.copyFrom(pivot);
+}
+
+export function paintMesh(m: Mesh, c: Color3) {
   const n = m.getTotalVertices();
   const cols = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) cols.set([c.r, c.g, c.b, 1], i * 4);
@@ -229,7 +304,7 @@ function paintMesh(m: Mesh, c: Color3) {
 }
 
 /** Tyre + alloy/steel rim + hub as one coloured mesh, centred on its axle (a mover for rigidMerge). */
-function wheel(scene: Scene, root: TransformNode, x: number, z: number, r: number, w: number, rimHex = "#b9bdc1", tess = 16) {
+export function wheel(scene: Scene, root: TransformNode, x: number, z: number, r: number, w: number, rimHex = "#b9bdc1", tess = 16) {
   const tyre = MeshBuilder.CreateCylinder("tyre", { diameter: r * 2, height: w, tessellation: tess }, scene);
   paintMesh(tyre, C("#1b1b1c"));
   const rim = MeshBuilder.CreateCylinder("rim", { diameter: r * 1.25, height: w + 0.012, tessellation: tess }, scene);
@@ -257,7 +332,7 @@ function wheel(scene: Scene, root: TransformNode, x: number, z: number, r: numbe
 }
 
 /** A dark wheel-arch liner on the body side, so the wheel sits in a visible dark opening. */
-function arch(scene: Scene, root: TransformNode, x: number, z: number, r: number) {
+export function arch(scene: Scene, root: TransformNode, x: number, z: number, r: number) {
   const a = MeshBuilder.CreateCylinder("arch", { diameter: r * 2.5, height: 0.01, tessellation: 16 }, scene);
   a.rotation.z = Math.PI / 2;
   return part(a, root, "#0e0e0e", x, r, z);
@@ -331,11 +406,21 @@ const DESIGNS = {
 };
 export type CarBody = keyof typeof DESIGNS;
 
-export function car(scene: Scene, body: CarBody, colour: string, name = "car"): VehicleModel {
+export interface CarOpts {
+  /** Number plate text, and a taxi's yellow plate instead of a private car's white one. */
+  plate?: string;
+  taxi?: boolean;
+  /** Fewer small parts (phones). */
+  low?: boolean;
+}
+
+export function car(scene: Scene, body: CarBody, colour: string, name = "car", opts: CarOpts = {}): VehicleModel {
   const d = DESIGNS[body]();
   const root = new TransformNode(name, scene);
   const paint = C(colour);
-  const shell = loftBody(scene, d.secs, paint, d.clad);
+  // the rear door on the kerb (left) side is a door of its own: it opens to let someone in or out
+  const cutAt = d.secs.findIndex((s) => s.kind === "roof");
+  const shell = loftBody(scene, d.secs, paint, d.clad, cutAt);
   shell.parent = root;
   const front = d.secs[d.secs.length - 1];
   const back = d.secs[0];
@@ -343,35 +428,32 @@ export function car(scene: Scene, body: CarBody, colour: string, name = "car"): 
   const zb = back.z;
   const nose = d.secs[d.secs.length - 3];
   const hw = Math.max(...d.secs.map((s) => s.hw));
+  const B = (hex: string, w: number, h: number, dd: number, x: number, y: number, z: number, em = 0) => boxP(scene, root, hex, w, h, dd, x, y, z, em);
 
   // ---- front: grille, lamps, bumper lip, plate
   const gy = front.top - 0.07; // grille just under the bonnet edge
-  boxP(scene, root, "#121314", front.hw * 1.15, 0.1, 0.06, 0, gy, zf - 0.01);
-  boxP(scene, root, "#3a3d40", front.hw * 1.1, 0.015, 0.07, 0, gy + 0.03, zf);
-  boxP(scene, root, "#1a1a1a", front.hw * 1.7, 0.09, 0.1, 0, front.yb + 0.02, zf - 0.02);
+  B("#121314", front.hw * 1.15, 0.1, 0.06, 0, gy, zf - 0.01);
+  B("#3a3d40", front.hw * 1.1, 0.015, 0.07, 0, gy + 0.03, zf);
+  B("#1a1a1a", front.hw * 1.7, 0.09, 0.1, 0, front.yb + 0.02, zf - 0.02);
   for (const s of [-1, 1]) {
     // swept headlamp: chrome-backed lens + LED strip
-    const hl = boxP(scene, root, "#aeb9c1", 0.36, 0.09, 0.3, s * (nose.hw - 0.22), nose.top - 0.06, zf - 0.2);
+    const hl = B("#aeb9c1", 0.36, 0.09, 0.3, s * (nose.hw - 0.22), nose.top - 0.06, zf - 0.2);
     hl.rotation.y = s * 0.42;
-    const drl = boxP(scene, root, "#fffbe8", 0.24, 0.02, 0.3, s * (nose.hw - 0.22), nose.top - 0.1, zf - 0.19, 0.9);
+    const drl = B("#fffbe8", 0.24, 0.02, 0.3, s * (nose.hw - 0.22), nose.top - 0.1, zf - 0.19, 0.9);
     drl.rotation.y = s * 0.42;
-    // fog lamp
-    boxP(scene, root, "#d6d9db", 0.1, 0.06, 0.04, s * (front.hw - 0.12), front.yb + 0.1, zf - 0.02);
+    B("#d6d9db", 0.1, 0.06, 0.04, s * (front.hw - 0.12), front.yb + 0.1, zf - 0.02); // fog lamp
+    B("#d9811e", 0.08, 0.04, 0.05, s * (nose.hw - 0.05), nose.top - 0.11, zf - 0.32); // indicator
   }
-  boxP(scene, root, "#f3f3ef", 0.5, 0.12, 0.02, 0, front.yb + 0.13, zf + 0.04);
-  for (let k = 0; k < 4; k++) boxP(scene, root, "#2a2a2a", 0.07, 0.05, 0.01, -0.17 + k * 0.11, front.yb + 0.13, zf + 0.055);
 
-  // ---- rear: wrap-around tail lamps, plate, bumper, reflectors, exhaust
+  // ---- rear: wrap-around tail lamps, bumper, reflectors, exhaust
   const ty = back.top - 0.12;
   for (const s of [-1, 1]) {
-    const tl = boxP(scene, root, "#b0151a", 0.3, 0.16, 0.12, s * (back.hw - 0.16), ty, zb + 0.03, 0.35);
+    const tl = B("#b0151a", 0.3, 0.16, 0.12, s * (back.hw - 0.16), ty, zb + 0.03, 0.35);
     tl.rotation.y = -s * 0.3;
-    boxP(scene, root, "#f0f0f0", 0.08, 0.05, 0.02, s * (back.hw - 0.1), ty - 0.03, zb - 0.02);
-    boxP(scene, root, "#8c0d10", 0.07, 0.04, 0.02, s * (back.hw - 0.08), back.yb + 0.08, zb - 0.02, 0.2);
+    B("#f0f0f0", 0.08, 0.05, 0.02, s * (back.hw - 0.1), ty - 0.03, zb - 0.02);
+    B("#8c0d10", 0.07, 0.04, 0.02, s * (back.hw - 0.08), back.yb + 0.08, zb - 0.02, 0.2);
   }
-  boxP(scene, root, "#f3f3ef", 0.5, 0.12, 0.02, 0, back.yb + 0.28, zb - 0.02);
-  for (let k = 0; k < 4; k++) boxP(scene, root, "#2a2a2a", 0.07, 0.05, 0.01, -0.17 + k * 0.11, back.yb + 0.28, zb - 0.035);
-  boxP(scene, root, "#1a1a1a", back.hw * 1.8, 0.1, 0.1, 0, back.yb + 0.02, zb + 0.02);
+  B("#1a1a1a", back.hw * 1.8, 0.1, 0.1, 0, back.yb + 0.02, zb + 0.02);
   const ex = part(MeshBuilder.CreateCylinder("exhaust", { diameter: 0.07, height: 0.18, tessellation: 6 }, scene), root, "#6b6f73", back.hw - 0.3, back.yb - 0.04, zb + 0.05);
   ex.rotation.x = Math.PI / 2;
 
@@ -381,54 +463,68 @@ export function car(scene: Scene, body: CarBody, colour: string, name = "car"): 
   // tyres flush with the body side, the arch liner just behind them
   d.track = hw - 0.09;
   const pillar = d.secs.find((s) => s.kind === "pillar")!;
+  const rearDoor = { z0: d.secs[cutAt].z, z1: d.secs[cutAt + 1].z };
   for (const s of [-1, 1]) {
     const mz = cowlZ - 0.22;
-    boxP(scene, root, "#1b1b1b", 0.14, 0.05, 0.06, s * (hw + 0.04), ws.belt + 0.04, mz);
-    boxP(scene, root, colour, 0.08, 0.13, 0.19, s * (hw + 0.12), ws.belt + 0.1, mz);
-    boxP(scene, root, "#9fa6ad", 0.01, 0.1, 0.15, s * (hw + 0.165), ws.belt + 0.1, mz - 0.01);
-    for (const hz of [pillar.z + 0.35, pillar.z - 0.55]) boxP(scene, root, "#2b2b2b", 0.02, 0.035, 0.16, s * (hw + 0.005), pillar.belt - 0.12, hz);
+    B("#1b1b1b", 0.14, 0.05, 0.06, s * (hw + 0.04), ws.belt + 0.04, mz);
+    B(colour, 0.08, 0.13, 0.19, s * (hw + 0.12), ws.belt + 0.1, mz);
+    B("#9fa6ad", 0.01, 0.1, 0.15, s * (hw + 0.165), ws.belt + 0.1, mz - 0.01);
+    // the handles (the kerb side's rear one rides on its door)
+    B("#2b2b2b", 0.02, 0.035, 0.16, s * (hw + 0.005), pillar.belt - 0.12, pillar.z + 0.35);
+    if (s > 0) B("#2b2b2b", 0.02, 0.035, 0.16, s * (hw + 0.005), pillar.belt - 0.12, pillar.z - 0.55);
     // door shut-lines
-    for (const sz of [cowlZ - 0.05, pillar.z + 0.05, pillar.z - 0.85]) boxP(scene, root, "#1f1f1f", 0.012, pillar.belt - pillar.yb - 0.12, 0.012, s * (hw + 0.002), pillar.yb + 0.08 + (pillar.belt - pillar.yb - 0.12) / 2, sz);
+    for (const sz of [cowlZ - 0.05, pillar.z + 0.05, pillar.z - 0.85]) {
+      if (s < 0 && sz < pillar.z) continue;
+      B("#1f1f1f", 0.012, pillar.belt - pillar.yb - 0.12, 0.012, s * (hw + 0.002), pillar.yb + 0.08 + (pillar.belt - pillar.yb - 0.12) / 2, sz);
+    }
     for (const wz of d.wheelZ) arch(scene, root, s * (hw - 0.002), wz, d.wheelR);
   }
   // wipers
   for (const x of [-0.25, 0.3]) {
-    const wp = boxP(scene, root, "#111", 0.5, 0.015, 0.02, x, ws.belt + 0.02, cowlZ - 0.05);
+    const wp = B("#111", 0.5, 0.015, 0.02, x, ws.belt + 0.02, cowlZ - 0.05);
     wp.rotation.z = 0.15;
   }
-  // ---- cabin: without it the glass showed an empty shell (and the road through the far door).
-  // Dark door linings and floor up to the beltline, front seats, a rear bench and the dashboard;
-  // all merged into the body, so it costs no draw calls.
-  {
-    const firstRoof = d.secs.find((s) => s.kind === "roof")!;
-    const belt = ws.belt;
-    const yb = ws.yb;
-    const inW = Math.min(...d.secs.filter((s) => GLASSY.includes(s.kind)).map((s) => s.hw)) - 0.05;
-    const z0 = firstRoof.z - 0.08;
-    const z1 = cowlZ - 0.05;
-    boxP(scene, root, "#26211e", inW * 2, belt - yb - 0.1, z1 - z0, 0, (yb + 0.06 + belt - 0.04) / 2, (z0 + z1) / 2);
-    const seatCol = "#4a3f37";
-    const seatZ = ws.z - 0.22; // where the driver sits (see `seat` below)
-    for (const sx of [-0.36, 0.36]) {
-      const back = boxP(scene, root, seatCol, 0.48, 0.5, 0.1, sx, belt + 0.18, seatZ - 0.36);
-      back.rotation.x = -0.14;
-      boxP(scene, root, seatCol, 0.26, 0.15, 0.08, sx, belt + 0.52, seatZ - 0.42);
-    }
-    const rearZ = firstRoof.z + 0.2;
-    const rearHalf = Math.min(firstRoof.rw - 0.06, inW - 0.04);
-    const bench = boxP(scene, root, seatCol, rearHalf * 2, 0.46, 0.12, 0, belt + 0.16, rearZ);
-    bench.rotation.x = -0.12;
-    for (const sx of [-0.38, 0.38]) boxP(scene, root, seatCol, 0.24, 0.14, 0.08, sx, belt + 0.46, rearZ - 0.05);
-    // dashboard under the windscreen, with the instrument hood on the driver's (right) side
-    boxP(scene, root, "#1c1c1d", inW * 2, 0.16, 0.34, 0, belt + 0.02, ws.z + 0.36);
-    boxP(scene, root, "#121213", 0.34, 0.07, 0.14, 0.36, belt + 0.12, ws.z + 0.26);
+  // ---- cabin: a floor, door linings, front seats with their cushions, the back seat (cushion and back), the
+  // dashboard; seen through the glass and through the open rear door. Merged into the body: no draw calls.
+  const firstRoof = d.secs[cutAt];
+  const belt = ws.belt;
+  const inW = Math.min(...d.secs.filter((s) => GLASSY.includes(s.kind)).map((s) => s.hw)) - 0.05;
+  const floor = ws.yb + 0.04;
+  const z0 = firstRoof.z - 0.3;
+  const z1 = cowlZ - 0.05;
+  const span = (hex: string, x0: number, y0: number, za: number, x1: number, y1: number, zb2: number) =>
+    B(hex, Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(zb2 - za), (x0 + x1) / 2, (y0 + y1) / 2, (za + zb2) / 2);
+  span("#2a2522", -inW, floor - 0.04, z0, inW, floor, z1);
+  span("#26211e", inW, floor, z0, inW + 0.03, belt - 0.03, z1);
+  span("#26211e", -inW - 0.03, floor, rearDoor.z1, -inW, belt - 0.03, z1);
+  span("#26211e", -inW - 0.03, floor, z0, -inW, belt - 0.03, rearDoor.z0);
+  span("#2a2522", -inW, floor, z0 - 0.02, inW, belt + 0.02, z0); // behind the back seat
+  const seatCol = "#4a3f37";
+  const seatZ = ws.z - 0.22; // where the driver sits (see `seat` below)
+  const cushTop = floor + 0.18;
+  for (const sx of [-0.36, 0.36]) {
+    span(seatCol, sx - 0.24, floor + 0.08, seatZ - 0.3, sx + 0.24, cushTop + 0.02, seatZ + 0.14);
+    const bk = B(seatCol, 0.48, 0.55, 0.1, sx, cushTop + 0.3, seatZ - 0.34);
+    bk.rotation.x = -0.14;
+    B(seatCol, 0.26, 0.15, 0.08, sx, cushTop + 0.66, seatZ - 0.42);
   }
+  const rearCz = rearDoor.z0 + 0.33;
+  const rearHalf = Math.min(firstRoof.rw - 0.04, inW - 0.02);
+  span(seatCol, -rearHalf, cushTop - 0.12, rearCz - 0.23, rearHalf, cushTop, rearCz + 0.23);
+  span("#2f2824", -rearHalf + 0.05, floor, rearCz - 0.12, rearHalf - 0.05, cushTop - 0.12, rearCz + 0.1);
+  const rb = span(seatCol, -rearHalf, cushTop, rearCz - 0.35, rearHalf, cushTop + 0.55, rearCz - 0.23);
+  rb.rotation.x = -0.1;
+  if (!opts.low) for (const sx of [-0.38, 0.38]) B(seatCol, 0.24, 0.14, 0.08, sx, cushTop + 0.6, rearCz - 0.33);
+  // dashboard under the windscreen, with the instrument hood on the driver's (right) side
+  B("#1c1c1d", inW * 2, 0.16, 0.34, 0, belt + 0.02, ws.z + 0.36);
+  B("#121213", 0.34, 0.07, 0.14, 0.36, belt + 0.12, ws.z + 0.26);
+  if (!opts.low) B("#e8c25a", 0.05, 0.08, 0.02, 0, belt + 0.16, ws.z + 0.2); // a little Ganesha on the dash
 
   // roof: antenna, rails on the SUV
   const roof = d.secs.filter((s) => s.kind === "roof" || s.kind === "pillar");
   const roofTop = Math.max(...roof.map((s) => s.top));
-  boxP(scene, root, "#111", 0.04, 0.06, 0.1, 0, roofTop + 0.03, roof[0].z + 0.15);
-  if (d.rails) for (const s of [-1, 1]) boxP(scene, root, "#202124", 0.04, 0.05, Math.abs(ws.z - roof[0].z) - 0.1, s * (roof[0].rw - 0.12), roofTop + 0.02, (ws.z + roof[0].z) / 2);
+  B("#111", 0.04, 0.06, 0.1, 0, roofTop + 0.03, roof[0].z + 0.15);
+  if (d.rails) for (const s of [-1, 1]) B("#202124", 0.04, 0.05, Math.abs(ws.z - roof[0].z) - 0.1, s * (roof[0].rw - 0.12), roofTop + 0.02, (ws.z + roof[0].z) / 2);
 
   const wheels = [
     wheel(scene, root, -d.track, d.wheelZ[1], d.wheelR, 0.2),
@@ -440,14 +536,72 @@ export function car(scene: Scene, body: CarBody, colour: string, name = "car"): 
   // merge: merging disposes the shell, which wipes its metadata, and the glass was then left behind
   // at the world origin (no windows on any car; stray glass in the mandir courtyard).
   const glass = (shell.metadata as { glass?: Mesh })?.glass;
+  const doorMesh = (shell.metadata as { door?: Mesh | null })?.door ?? null;
   if (glass) glass.parent = root;
-  const merged = rigidMerge(scene, root, wheels, glass ? [glass] : []);
+  const movers = [...wheels];
+  if (doorMesh) {
+    doorMesh.parent = root;
+    // its handle rides on it
+    const hd = MeshBuilder.CreateBox("handle", { width: 0.02, height: 0.035, depth: 0.16 }, scene);
+    paintMesh(hd, C("#2b2b2b"));
+    hd.parent = doorMesh;
+    hd.position.set(-0.012, pillar.belt - 0.12, -(rearDoor.z1 - rearDoor.z0) + 0.2);
+    const hinge = doorMesh.position.clone();
+    const withHandle = Mesh.MergeMeshes([doorMesh, hd], true, true)!;
+    withHandle.metadata = { keepColours: true };
+    rebase(withHandle, hinge);
+    withHandle.parent = root;
+    movers.push(withHandle);
+  }
+  const merged = rigidMerge(scene, root, movers, glass ? [glass] : []);
   merged.mesh.material = vehicleMat(scene);
+
+  // ---- number plates (white, a taxi's yellow), one merged mesh on the sign atlas
+  const plate = opts.plate ?? "GJ 18 AB 1234";
+  const pc = opts.taxi ? "#f4d03f" : "#f3f3ef";
+  const plates = [
+    sign(scene, [plate], 0.5, 0.12, new Vector3(0, front.yb + 0.13, zf + 0.045), Math.PI, pc, "#111111"),
+    sign(scene, [plate], 0.5, 0.12, new Vector3(0, back.yb + 0.28, zb - 0.025), 0, pc, "#111111"),
+  ];
+  const pm = plates.every((p) => p.material === plates[0].material) ? Mesh.MergeMeshes(plates, true, true) : null;
+  for (const p of pm ? [pm] : plates) {
+    p.parent = root;
+    p.isPickable = false;
+  }
+
+  // ---- lamps that light
+  const lamps: LampBox[] = [];
+  for (const s of [-1, 1]) {
+    const g = s < 0 ? "left" : "right";
+    lamps.push({ g: "brake", hex: "#ff2a1f", w: 0.31, h: 0.17, d: 0.02, x: s * (back.hw - 0.16), y: ty, z: zb - 0.04, ry: -s * 0.3 });
+    lamps.push({ g, hex: "#ffb02e", w: 0.09, h: 0.05, d: 0.06, x: s * (nose.hw - 0.05), y: nose.top - 0.11, z: zf - 0.3 });
+    lamps.push({ g, hex: "#ffb02e", w: 0.1, h: 0.05, d: 0.02, x: s * (back.hw - 0.1), y: ty + 0.05, z: zb - 0.05 });
+    lamps.push({ g, hex: "#ffb02e", w: 0.02, h: 0.03, d: 0.07, x: s * (hw + 0.17), y: ws.belt + 0.1, z: cowlZ - 0.24 });
+    lamps.push({ g: "head", hex: "#fffbe6", w: 0.34, h: 0.08, d: 0.04, x: s * (nose.hw - 0.22), y: nose.top - 0.06, z: zf - 0.05, ry: s * 0.42 });
+  }
+  const lit = buildLamps(scene, root, lamps);
+
   // right-hand drive: the driver sits on the right, a little behind the windscreen's foot
   const wsSec = d.secs.find((x) => x.kind === "windshield")!;
-  const floor = wsSec.yb + 0.24;
-  const seat = { x: 0.36, y: floor + 0.06, z: wsSec.z - 0.22, grip: "wheel" as const, gy: floor + 0.42, gz: wsSec.z + 0.3, tilt: 0.45, radius: 0.18 };
-  return { root, wheels: merged.pivots, length: d.length, width: d.width, height: d.height, seat };
+  const seat = { x: 0.36, y: cushTop + 0.1, z: seatZ - 0.08, grip: "wheel" as const, gy: cushTop + 0.42, gz: wsSec.z + 0.3, tilt: 0.45, radius: 0.18, floor };
+  const places = [
+    { x: -0.36, y: cushTop + 0.1, z: seatZ - 0.08, floor },
+    { x: -0.38, y: cushTop + 0.1, z: rearCz - 0.06, floor },
+    { x: 0.38, y: cushTop + 0.1, z: rearCz - 0.06, floor },
+  ];
+  return {
+    root,
+    wheels: merged.pivots.slice(0, 4),
+    length: d.length,
+    width: d.width,
+    height: d.height,
+    seat,
+    places,
+    // (hinged at its front edge, it swings out from the side)
+    doors: doorMesh ? [{ pivot: merged.pivots[4], open: 1.15, k: 0 }] : [],
+    lamps: lit,
+    cabin: body === "sedan" ? carCabin() : undefined,
+  };
 }
 
 /** Kept for older call sites. */
@@ -457,19 +611,29 @@ export function hatchback(scene: Scene, colour: string, name = "car"): VehicleMo
 
 // ------------------------------------------------------------------------------------------ auto-rickshaw
 
-/** Auto-rickshaw: green CNG tub, yellow canvas hood, open sides, one front wheel. */
-export function autoRickshaw(scene: Scene, name = "auto"): VehicleModel {
+/**
+ * Auto-rickshaw: green CNG tub, yellow canvas hood, open sides, one front wheel. The cab has a low floor (30 cm) and
+ * the bench across the back at sitting height, so a passenger sits on its end from the kerb and swings the legs in;
+ * the fare meter by the driver, a mirror, "HORN OK PLEASE" painted on the back, a yellow commercial plate.
+ */
+export function autoRickshaw(scene: Scene, name = "auto", low = false): VehicleModel {
   const root = new TransformNode(name, scene);
   const green = "#1e7a3c";
   const yellow = "#f1c40f";
-  // lower tub (lofted, so it has the rounded, pressed-steel look)
+  const A = AUTO_DIM;
+  const B = (hex: string, w: number, h: number, d: number, x: number, y: number, z: number, em = 0) => boxP(scene, root, hex, w, h, d, x, y, z, em);
+  const span = (hex: string, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) =>
+    B(hex, Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0), (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  // the tub (lofted: the rounded, pressed-steel look): the engine box behind the bench, the low floor pan of the
+  // cab, and the front rising to the cowl
   const tub = loftBody(
     scene,
     [
-      { z: -1.32, hw: 0.62, yb: 0.32, belt: 0.86, top: 0.86, rw: 0.5, kind: "tail" },
-      { z: -1.2, hw: 0.68, yb: 0.3, belt: 0.92, top: 0.92, rw: 0.5, kind: "trunk" },
-      { z: 0.45, hw: 0.66, yb: 0.3, belt: 0.82, top: 0.82, rw: 0.5, kind: "hood" },
-      { z: 0.8, hw: 0.5, yb: 0.32, belt: 0.92, top: 0.92, rw: 0.4, kind: "hood" },
+      { z: -1.34, hw: 0.62, yb: 0.32, belt: 0.84, top: 0.84, rw: 0.5, kind: "tail" },
+      { z: -1.24, hw: 0.68, yb: 0.3, belt: 0.86, top: 0.86, rw: 0.5, kind: "trunk" },
+      { z: -1.1, hw: 0.68, yb: 0.26, belt: A.floor, top: A.floor, rw: 0.5, kind: "trunk" },
+      { z: 0.45, hw: 0.66, yb: 0.26, belt: A.floor, top: A.floor, rw: 0.5, kind: "hood" },
+      { z: 0.8, hw: 0.5, yb: 0.3, belt: 0.9, top: 0.9, rw: 0.4, kind: "hood" },
       { z: 1.2, hw: 0.32, yb: 0.38, belt: 1.02, top: 1.02, rw: 0.28, kind: "nose" },
       { z: 1.36, hw: 0.2, yb: 0.45, belt: 0.95, top: 0.95, rw: 0.18, kind: "nose" },
     ],
@@ -477,175 +641,105 @@ export function autoRickshaw(scene: Scene, name = "auto"): VehicleModel {
     false,
   );
   tub.parent = root;
+  span("#2c2a27", -0.62, A.floor - 0.01, -1.08, 0.62, A.floor + 0.005, 0.42); // the floor's rubber mat
   // front cowl rising to the windscreen, with the single headlamp
   const cowl = part(MeshBuilder.CreateCylinder("cowl", { diameterTop: 0.5, diameterBottom: 0.78, height: 0.62, tessellation: 10 }, scene), root, green, 0, 1.25, 0.98);
   cowl.rotation.x = -0.32;
-  boxP(scene, root, "#e8edf0", 0.2, 0.2, 0.08, 0, 1.12, 1.2);
-  boxP(scene, root, "#fffbe8", 0.15, 0.15, 0.02, 0, 1.12, 1.245, 0.9);
-  for (const s of [-1, 1]) boxP(scene, root, "#f39c12", 0.07, 0.05, 0.03, s * 0.25, 1.05, 1.18, 0.5);
-  // windscreen + frame
-  const ws = boxP(scene, root, "#24313d", 1.08, 0.62, 0.02, 0, 1.6, 0.78);
+  B("#e8edf0", 0.2, 0.2, 0.08, 0, 1.12, 1.2);
+  B("#fffbe8", 0.15, 0.15, 0.02, 0, 1.12, 1.245, 0.9);
+  for (const s of [-1, 1]) B("#d9811e", 0.07, 0.05, 0.03, s * 0.25, 1.05, 1.18);
+  // windscreen + frame, a sticker along its top
+  const ws = B("#24313d", 1.08, 0.62, 0.02, 0, 1.6, 0.78);
   ws.rotation.x = -0.18;
-  boxP(scene, root, "#111", 1.14, 0.04, 0.05, 0, 1.92, 0.74);
+  B("#111", 1.14, 0.04, 0.05, 0, 1.92, 0.74);
   // canvas hood: rounded roof shell over the cabin
-  const hood = MeshBuilder.CreateCylinder("hood", { diameter: 1.48, height: 2.05, tessellation: 18, arc: 0.5, enclose: false, sideOrientation: Mesh.DOUBLESIDE }, scene);
+  const hood = MeshBuilder.CreateCylinder("hood", { diameter: 1.48, height: 2.05, tessellation: low ? 10 : 18, arc: 0.5, enclose: false, sideOrientation: Mesh.DOUBLESIDE }, scene);
   hood.rotation.set(Math.PI / 2, 0, Math.PI / 2);
   hood.bakeCurrentTransformIntoVertices();
   hood.rotation.set(0, 0, 0);
   hood.scaling.set(1, 0.32, 1);
   part(hood, root, "#1b1b1b", 0, 1.9, -0.28);
-  // yellow band and rear panel of the hood
-  boxP(scene, root, yellow, 1.5, 0.16, 2.06, 0, 1.86, -0.28);
-  boxP(scene, root, yellow, 1.4, 0.9, 0.06, 0, 1.4, -1.3);
-  boxP(scene, root, "#24313d", 0.6, 0.22, 0.02, 0, 1.6, -1.34);
-  boxP(scene, root, "#111", 1.44, 0.04, 0.08, 0, 0.95, -1.3);
-  // pillars and grab rails (open sides)
+  // yellow band and rear panel of the hood, its little back window
+  B(yellow, 1.5, 0.16, 2.06, 0, 1.86, -0.28);
+  B(yellow, 1.4, 0.9, 0.06, 0, 1.4, -1.3);
+  B("#24313d", 0.6, 0.22, 0.02, 0, 1.6, -1.34);
+  B("#111", 1.44, 0.04, 0.08, 0, 0.95, -1.3);
+  // pillars, a grab rail high under the hood's edge, the rolled side curtains (open sides)
   for (const s of [-1, 1]) {
-    boxP(scene, root, "#202020", 0.04, 1.0, 0.04, s * 0.66, 1.33, 0.7);
-    boxP(scene, root, "#202020", 0.04, 1.0, 0.04, s * 0.68, 1.33, -1.25);
-    boxP(scene, root, "#c9ccce", 0.025, 0.025, 1.0, s * 0.66, 1.25, -0.55);
-    // rolled side curtain
+    B("#202020", 0.04, 1.5, 0.04, s * 0.66, 1.08, 0.7);
+    B("#202020", 0.04, 1.0, 0.04, s * 0.68, 1.33, -1.25);
+    B("#c9ccce", 0.025, 0.025, 1.0, s * 0.68, 1.72, -0.55);
     const roll = part(MeshBuilder.CreateCylinder("roll", { diameter: 0.1, height: 1.6, tessellation: 6 }, scene), root, "#2b2b2b", s * 0.72, 1.74, -0.3);
     roll.rotation.x = Math.PI / 2;
-    // mudguard over rear wheel
-    boxP(scene, root, green, 0.24, 0.05, 0.62, s * 0.6, 0.62, -0.85);
+    // the mudguard over the rear wheel, low and tucked in
+    span(green, s * 0.5, 0.44, -1.25, s * 0.72, 0.5, -0.65);
+    // the floor's edge: a rubber strip along the pan
+    span("#151515", s * 0.66, A.floor - 0.03, -1.08, s * 0.69, A.floor + 0.01, 0.42);
   }
-  // seats: driver's saddle and the rear bench
-  boxP(scene, root, "#3b2a1e", 0.42, 0.12, 0.42, 0, 1.0, 0.25);
-  boxP(scene, root, "#3b2a1e", 1.22, 0.14, 0.5, 0, 0.98, -0.85);
-  boxP(scene, root, "#3b2a1e", 1.22, 0.5, 0.1, 0, 1.25, -1.12);
-  // handlebar
-  boxP(scene, root, "#222", 0.6, 0.04, 0.04, 0, 1.2, 0.68);
+  // the bench: cushion, its support, the back; the engine box behind it
+  const bz0 = A.benchZ - A.cushD / 2, bz1 = A.benchZ + A.cushD / 2;
+  span("#3b2a1e", -A.halfW, A.top - 0.12, bz0, A.halfW, A.top, bz1);
+  span("#2a1f17", -A.halfW + 0.04, A.floor, bz0 + 0.04, A.halfW - 0.04, A.top - 0.12, bz1 - 0.12);
+  span("#3b2a1e", -A.halfW, A.top, bz0 - 0.1, A.halfW, A.top + 0.5, bz0);
+  span(green, -0.68, 0.3, -1.34, 0.68, 0.86, bz0 - 0.1);
+  // the driver's saddle on its post, the handlebar, the fare meter on its arm by his left hand, a mirror
+  span("#3b2a1e", -0.2, 0.73, 0.05, 0.2, 0.85, 0.45);
+  span("#222", -0.05, A.floor, 0.18, 0.05, 0.73, 0.3);
+  B("#222", 0.6, 0.04, 0.04, 0, 1.2, 0.68);
+  if (!low) {
+    span("#222", -0.42, 1.05, 0.55, -0.4, 1.3, 0.57);
+    span("#1b1b1b", -0.5, 1.28, 0.5, -0.32, 1.42, 0.6);
+    B("#ff5a2a", 0.12, 0.04, 0.005, -0.41, 1.37, 0.603, 0.6);
+    span("#222", 0.3, 1.88, 0.66, 0.32, 1.98, 0.68);
+    B("#a7b1b8", 0.16, 0.06, 0.01, 0.31, 1.86, 0.65);
+  }
   // front fork + mudguard
-  boxP(scene, root, "#222", 0.06, 0.6, 0.06, 0, 0.6, 1.25);
-  boxP(scene, root, green, 0.22, 0.05, 0.4, 0, 0.6, 1.26);
-  // commercial (yellow) number plates
-  boxP(scene, root, "#f4d03f", 0.36, 0.14, 0.02, 0, 0.62, -1.34);
-  for (let k = 0; k < 3; k++) boxP(scene, root, "#222", 0.07, 0.06, 0.01, -0.09 + k * 0.09, 0.62, -1.355);
-  for (const s of [-1, 1]) boxP(scene, root, "#b0151a", 0.12, 0.08, 0.03, s * 0.5, 0.8, -1.34, 0.35);
+  B("#222", 0.06, 0.6, 0.06, 0, 0.6, 1.25);
+  B(green, 0.22, 0.05, 0.4, 0, 0.6, 1.26);
+  for (const s of [-1, 1]) B("#8c1014", 0.12, 0.08, 0.03, s * 0.5, 0.78, -1.35);
+  for (const s of [-1, 1]) B("#d9811e", 0.08, 0.06, 0.03, s * 0.5, 0.68, -1.35);
 
-  const wheels = [wheel(scene, root, 0, 1.25, 0.25, 0.16, "#9aa0a6", 12), wheel(scene, root, -0.6, -0.85, 0.25, 0.16, "#9aa0a6", 12), wheel(scene, root, 0.6, -0.85, 0.25, 0.16, "#9aa0a6", 12)];
+  const wheels = [wheel(scene, root, 0, 1.25, 0.25, 0.16, "#9aa0a6", 12), wheel(scene, root, -0.6, -0.95, 0.25, 0.16, "#9aa0a6", 12), wheel(scene, root, 0.6, -0.95, 0.25, 0.16, "#9aa0a6", 12)];
   const merged = rigidMerge(scene, root, wheels);
   merged.mesh.material = vehicleMat(scene);
-  return { root, wheels: merged.pivots, length: 2.75, width: 1.42, height: 2.1, seat: { x: 0, y: 1.1, z: 0.2, grip: "bar", gy: 1.2, gz: 0.68, tilt: 0, radius: 0.27 } };
-}
 
-/**
- * The school bus: a long yellow bus with a brown band, a row of windows with bars, a big
- * windscreen, "SCHOOL BUS / સ્કૂલ બસ" boards front and back. Body is one merged draw; the
- * lettered boards share the sign atlas.
- */
-/** How a bus is painted and lettered (the body is the same for all). */
-interface BusLivery {
-  /** Main paint (lower panels, pillars, roof, back wall). */
-  body: string;
-  /** The band under the windows. */
-  band: string;
-  /** Number plate colour (yellow: commercial). */
-  plate: string;
-  /** Lettered boards: front (above the windscreen), back, and the two sides. */
-  front: [string, string];
-  back: [string, string];
-  side: [string, string];
-  board: string;
-  ink: string;
-  length?: number;
-}
-
-export function schoolBus(scene: Scene, name = "schoolBus"): VehicleModel {
-  return busModel(scene, name, {
-    body: "#f1b40f",
-    band: "#6e3b17",
-    plate: "#f4d03f",
-    front: ["SCHOOL BUS", "સ્કૂલ બસ · स्कूल बस"],
-    back: ["SCHOOL BUS", "Ratnapur Vidyalaya"],
-    side: ["RATNAPUR VIDYALAYA", "રત્નપુર વિદ્યાલય"],
-    board: "#f1b40f",
-    ink: "#3b1f0b",
-  });
-}
-
-/**
- * The State Transport (S.T.) bus: the long red-and-cream intercity bus that stops at the bus stand
- * on its way to Ahmedabad, its destination on the board above the windscreen in Gujarati.
- */
-export function stBus(scene: Scene, name = "stBus"): VehicleModel {
-  return busModel(scene, name, {
-    body: "#b3261e",
-    band: "#efe6cf",
-    plate: "#f4d03f",
-    front: ["અમદાવાદ", "AHMEDABAD · अहमदाबाद"],
-    back: ["S.T. · એસ.ટી.", "GJ-RT · Ratnapur Depot"],
-    side: ["RATNAPUR – AHMEDABAD", "રત્નપુર – અમદાવાદ · एक्सप्रेस"],
-    board: "#1b1b1b",
-    ink: "#ffd54f",
-    length: 10,
-  });
-}
-
-function busModel(scene: Scene, name: string, liv: BusLivery): VehicleModel {
-  const root = new TransformNode(name, scene);
-  const Y = liv.body;
-  const BR = liv.band;
-  const L = liv.length ?? 8.4;
-  const W = 2.3;
-  const hl = L / 2;
-  const hw = W / 2;
-  // boxP places a box by its CENTRE. Layers, bottom to top: lower panel 0.38-1.37 (clear of the
-  // road, so the wheels show below it), brown band 1.37-1.53, window band 1.53-2.45, roof 2.45-2.6.
-  boxP(scene, root, Y, W, 0.99, L, 0, 0.875, 0);
-  boxP(scene, root, BR, W + 0.02, 0.16, L + 0.02, 0, 1.45, 0);
-  boxP(scene, root, Y, W, 0.15, L, 0, 2.525, 0);
-  boxP(scene, root, Y, W - 0.12, 0.12, L - 0.2, 0, 2.66, 0); // roof crown
-  boxP(scene, root, "#d9d9d4", 0.9, 0.12, 1.4, 0, 2.76, -0.8); // roof hatch
-  // windows: dark glass with yellow pillars and bars, filling the band right up to the roof
-  for (const s of [-1, 1]) {
-    boxP(scene, root, "#1d2833", 0.02, 0.92, L - 0.2, s * (hw + 0.005), 1.99, 0);
-    const pillars = Math.round(L) + 1;
-    for (let k = 0; k < pillars; k++) boxP(scene, root, Y, 0.05, 0.92, 0.12, s * (hw + 0.02), 1.99, -hl + 0.2 + k * ((L - 0.4) / (pillars - 1)));
-    for (const y of [1.8, 2.15]) boxP(scene, root, "#9aa0a6", 0.03, 0.025, L - 0.4, s * (hw + 0.03), y, 0);
-    // front corner pillars, so the windscreen meets the side glass with no gap
-    boxP(scene, root, Y, 0.14, 0.92, 0.12, s * (hw - 0.07), 1.99, hl - 0.06);
-  }
-  // wheels stand a little proud of the body sides, each in a dark arch
-  const wx = hw - 0.1;
-  const wz = [hl - 1.5, -hl + 1.8];
-  for (const s of [-1, 1]) for (const z of wz) arch(scene, root, s * (hw + 0.006), z, 0.48);
-  // front: windscreen, wiper, grille, lamps, bumper; door on the left (kerb) side
-  boxP(scene, root, "#1d2833", W - 0.26, 0.9, 0.02, 0, 1.99, hl + 0.005);
-  boxP(scene, root, "#111", W - 0.3, 0.04, 0.05, 0, 1.58, hl + 0.02);
-  boxP(scene, root, "#2b2b2b", 1.0, 0.35, 0.03, 0, 0.75, hl + 0.01);
-  for (const s of [-1, 1]) boxP(scene, root, "#fffbe8", 0.26, 0.18, 0.03, s * 0.8, 0.78, hl + 0.015, 0.9);
-  boxP(scene, root, "#1b1b1b", W + 0.06, 0.2, 0.14, 0, 0.32, hl + 0.06);
-  boxP(scene, root, "#1d2833", 0.02, 1.95, 0.8, -(hw + 0.006), 1.42, hl - 0.75); // door
-  // back: yellow back wall with its window, lamps, bumper, plate
-  boxP(scene, root, Y, W, 0.92, 0.04, 0, 1.99, -hl + 0.02);
-  boxP(scene, root, "#1d2833", W - 0.5, 0.7, 0.02, 0, 1.97, -hl - 0.005);
-  for (const s of [-1, 1]) boxP(scene, root, "#b0151a", 0.18, 0.28, 0.03, s * 0.92, 0.85, -hl - 0.01, 0.4);
-  boxP(scene, root, "#1b1b1b", W + 0.06, 0.2, 0.14, 0, 0.32, -hl - 0.06);
-  boxP(scene, root, liv.plate, 0.5, 0.16, 0.02, 0, 0.6, -hl - 0.02); // yellow commercial plate
-  for (const s of [-1, 1]) boxP(scene, root, "#1b1b1b", 0.05, 0.4, 0.2, s * (hw + 0.1), 2.0, hl - 0.1); // mirrors
-  const wheels = [
-    wheel(scene, root, -wx, wz[0], 0.48, 0.3, "#c9ccce", 14),
-    wheel(scene, root, wx, wz[0], 0.48, 0.3, "#c9ccce", 14),
-    wheel(scene, root, -wx, wz[1], 0.48, 0.3, "#c9ccce", 14),
-    wheel(scene, root, wx, wz[1], 0.48, 0.3, "#c9ccce", 14),
-  ];
-  const merged = rigidMerge(scene, root, wheels);
-  merged.mesh.material = vehicleMat(scene);
-  // the lettered boards (one merged mesh on the sign atlas)
+  // lettering: the plate, "HORN OK PLEASE" painted on the back, a sticker on the windscreen
   const boards = [
-    // the front board stands on the roof, above the windscreen
-    sign(scene, liv.front, 1.6, 0.42, new Vector3(0, 2.83, hl - 0.04), Math.PI, liv.board, liv.ink),
-    sign(scene, liv.back, 1.6, 0.42, new Vector3(0, 1.2, -hl - 0.03), 0, liv.board, liv.ink),
-    sign(scene, liv.side, 3.4, 0.36, new Vector3(-(hw + 0.03), 1.12, 0), Math.PI / 2, liv.board, liv.ink),
-    sign(scene, liv.side, 3.4, 0.36, new Vector3(hw + 0.03, 1.12, 0), -Math.PI / 2, liv.board, liv.ink),
+    sign(scene, [plateFor(name, "AU")], 0.4, 0.12, new Vector3(0, 0.55, -1.36), 0, "#f4d03f", "#111111"),
+    sign(scene, ["HORN OK PLEASE", "જય માતાજી"], 0.9, 0.28, new Vector3(0, 1.12, -1.337), 0, "#c0392b", "#fff2a8"),
+    sign(scene, ["शुभ यात्रा · શુભ યાત્રા"], 0.62, 0.08, new Vector3(0, 1.85, 0.735), Math.PI, "#1b1b1b", "#ffd54f"),
   ];
-  const sameMat = boards.every((b) => b.material === boards[0].material);
-  const lettering = sameMat ? Mesh.MergeMeshes(boards, true, true) : null;
-  for (const b of lettering ? [lettering] : boards) {
+  const lt = boards.every((b) => b.material === boards[0].material) ? Mesh.MergeMeshes(boards, true, true) : null;
+  for (const b of lt ? [lt] : boards) {
     b.parent = root;
     b.isPickable = false;
   }
-  return { root, wheels: merged.pivots, length: L, width: W, height: 3.05, seat: { x: 0.62, y: 1.0, z: hl - 1.25, grip: "wheel", gy: 1.38, gz: hl - 0.72, tilt: 1.05, radius: 0.23 } };
+  const lamps: LampBox[] = [
+    { g: "head", hex: "#fffbe6", w: 0.16, h: 0.16, d: 0.02, x: 0, y: 1.12, z: 1.26 },
+    ...[-1, 1].flatMap((s): LampBox[] => [
+      { g: "brake", hex: "#ff2a1f", w: 0.13, h: 0.09, d: 0.02, x: s * 0.5, y: 0.78, z: -1.375 },
+      { g: s < 0 ? "left" : "right", hex: "#ffb02e", w: 0.08, h: 0.06, d: 0.03, x: s * 0.25, y: 1.05, z: 1.2 },
+      { g: s < 0 ? "left" : "right", hex: "#ffb02e", w: 0.09, h: 0.07, d: 0.02, x: s * 0.5, y: 0.68, z: -1.375 },
+    ]),
+  ];
+  const lit = buildLamps(scene, root, lamps);
+  const cab = autoCabin();
+  return {
+    root,
+    wheels: merged.pivots,
+    length: 2.75,
+    width: 1.42,
+    height: 2.1,
+    seat: { x: 0, y: 0.96, z: 0.22, grip: "bar", gy: 1.2, gz: 0.68, tilt: 0, radius: 0.27, floor: A.floor },
+    places: cab.seats.map((st) => ({ x: st.x, y: st.top + 0.1, z: st.z, floor: st.floor })),
+    lamps: lit,
+    cabin: cab,
+  };
+}
+
+/** A made-up Gujarat number for a vehicle, steady for its name: "GJ 18 AU 3392". */
+export function plateFor(name: string, series: string) {
+  let h = 7;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return `GJ ${[1, 5, 18, 23, 27][h % 5].toString().padStart(2, "0")} ${series} ${1000 + (h % 9000)}`;
 }

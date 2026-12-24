@@ -1,6 +1,6 @@
 import { type AbstractMesh, Mesh, MeshBuilder, type Scene, Vector3 } from "@babylonjs/core";
 import { atlasPlane, box, collider, cyl, mat, rng, sign, sphere } from "../core/helpers";
-import { stBus } from "../vehicle/VehicleModels";
+import { stBus } from "../vehicle/BusBody";
 import type { Facades } from "./Facades";
 import type { Forest, Species } from "./Foliage";
 import { Grime } from "./Grime";
