@@ -39,6 +39,8 @@ export default defineConfig({
   preview: { port: 4173, strictPort: true, allowedHosts: [".trycloudflare.com", "game.gayatrisanatanvedicfoundation.org"] },
   optimizeDeps: { exclude: ["@babylonjs/havok"] },
   // two pages: the game, and the admin page (a panel of live settings for the game in another tab)
-  build: { chunkSizeWarningLimit: 8000, rollupOptions: { input: { main: "index.html", admin: "admin.html" } } },
+  // built files (with a content hash in the name) go to build/, apart from public/assets, whose names never change:
+  // the server caches build/ for a year and the rest for an hour (tools/deploy-server.ps1)
+  build: { assetsDir: "build", chunkSizeWarningLimit: 8000, rollupOptions: { input: { main: "index.html", admin: "admin.html" } } },
   test: { environment: "node", include: ["tests/**/*.test.ts"] },
 } as any);
